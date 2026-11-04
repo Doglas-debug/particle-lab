@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>colorBlock 粒子预览</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1>colorBlock 粒子预览</h1>
+    <div class="sub">P0 · 几何与颜色预览，不含贴图与光影</div>
+    <div class="tabs">
+      <button id="tab-examples" class="on">官方案例</button>
+      <button id="tab-seq">连招</button>
+    </div>
+    <div id="list"></div>
+  </aside>
+
+  <main>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="overlay">
+        <span id="status">等待指令</span>
+      </div>
+      <div id="notices"></div>
+      <div class="hint">左键拖拽旋转 · 右键平移 · 滚轮缩放</div>
+    </div>
+
+    <section class="bottom">
+      <div class="command-row">
+        <textarea id="command" spellcheck="false" placeholder="particleex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 &quot;x=t;y=sin(t)&quot; 0.1 0 null"></textarea>
+        <div class="actions">
+          <button class="primary" id="run">运行</button>
+          <button class="ghost" id="fit">对准</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label>速度 <input type="range" id="speed" min="0.05" max="4" step="0.05" value="1"></label>
+        <label><input type="checkbox" id="playing" checked> 播放</label>
+        <label class="toggle"><input type="checkbox" id="loop" checked> 循环</label>
+        <span class="tickbox" id="tickbox">tick 0 / 0</span>
+        <span class="spacer"></span>
+        <label class="toggle"><input type="checkbox" id="glow"> 叠加发光</label>
+        <button class="ghost" id="rewind">回到 0</button>
+      </div>
+
+      <div id="errorbar"></div>
+    </section>
+  </main>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

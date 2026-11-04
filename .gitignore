@@ -1,0 +1,30 @@
+# 依赖与产物
+
+node_modules/
+*.log
+
+# 运行时/临时
+.tmp/
+.dsh-pilot/
+
+# 下载的大件二进制素材：全部可从 URL 重新取，仓库里只留解出来的文本
+_research/tools/*.jar
+_research/tools/*.txt
+_research/tools/mappings.tiny
+_research/jars/*.jar
+ref/lib/*.jar
+
+# 解包出来的模组字节码：用 `unzip _research/jars/xxx.jar` 重新解压即可，源码副本在 _research/decomp/
+_research/**/*.class
+_research/pack/pack.png
+
+# PCL 启动器源码副本：属于 PCL 自动更新那个任务，与本项目无关
+_research/pclsrc/
+_research/pcl_*.vb
+
+# Java 参考实现的编译产物（javac 可重新生成）
+ref/classes/
+
+# Python
+__pycache__/
+*.py[cod]

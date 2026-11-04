@@ -1,0 +1,2 @@
+Summary for D:/PCL/.minecraft/libraries/com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar
+Decompiled with CFR 0.152

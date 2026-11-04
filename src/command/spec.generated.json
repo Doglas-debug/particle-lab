@@ -1,0 +1,937 @@
+{
+  "root": {
+    "hasRequires": true,
+    "literals": [],
+    "entries": []
+  },
+  "functionlist": {
+    "hasRequires": false,
+    "literals": [
+      "functionlist"
+    ],
+    "entries": [
+      {
+        "literal": "functionlist",
+        "executes": true,
+        "args": []
+      }
+    ]
+  },
+  "clearparticle": {
+    "hasRequires": false,
+    "literals": [
+      "clearparticle"
+    ],
+    "entries": [
+      {
+        "literal": "clearparticle",
+        "executes": true,
+        "args": []
+      }
+    ]
+  },
+  "clearcache": {
+    "hasRequires": false,
+    "literals": [
+      "clearcache"
+    ],
+    "entries": [
+      {
+        "literal": "clearcache",
+        "executes": true,
+        "args": []
+      }
+    ]
+  },
+  "normal": {
+    "hasRequires": false,
+    "literals": [
+      "normal"
+    ],
+    "entries": [
+      {
+        "literal": "normal",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "range",
+            "typeExpr": "Range3ArgumentType.range3()",
+            "executes": false
+          },
+          {
+            "name": "count",
+            "typeExpr": "SuggestIntegerArgumentType.integer(0, Integer.MAX_VALUE, 1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  },
+  "conditional": {
+    "hasRequires": false,
+    "literals": [
+      "conditional"
+    ],
+    "entries": [
+      {
+        "literal": "conditional",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "range",
+            "typeExpr": "Range3ArgumentType.range3()",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"y>0.25|y<-0.25\\\"\", \"\\\"dis>0.5&dis<1\\\"\", \"\\\"s1>0&s1<0.5&s2>0&dis<1\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  },
+  "parameter": {
+    "hasRequires": false,
+    "literals": [
+      "parameter",
+      "polarparameter",
+      "tickparameter",
+      "tickpolarparameter",
+      "rgbaparameter",
+      "rgbapolarparameter",
+      "rgbatickparameter",
+      "rgbatickpolarparameter"
+    ],
+    "entries": [
+      {
+        "literal": "parameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y=t,sin(t)\\\"\", \"\\\"x=t;y=t^2\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "polarparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "tickparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y=t,sin(t)\\\"\", \"\\\"x=t;y=t^2\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "cpt",
+            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "tickpolarparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "color",
+            "typeExpr": "Color4ArgumentType.color4()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "cpt",
+            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "rgbaparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y,cr,cg,cb=t,sin(t),sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "rgbapolarparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1;cr,cg,cb=sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "rgbatickparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y,cr,cg,cb=t,sin(t),sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "cpt",
+            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      },
+      {
+        "literal": "rgbatickpolarparameter",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": false
+          },
+          {
+            "name": "begin",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
+            "executes": false
+          },
+          {
+            "name": "end",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1;cr,cg,cb=sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "step",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "cpt",
+            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  },
+  "image": {
+    "hasRequires": false,
+    "literals": [
+      "image"
+    ],
+    "entries": [
+      {
+        "literal": "image",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "path",
+            "typeExpr": "StringArgumentType.string()",
+            "executes": true
+          },
+          {
+            "name": "scaling",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "xRotate",
+            "typeExpr": "RotateArgumentType.rotate()",
+            "executes": true
+          },
+          {
+            "name": "yRotate",
+            "typeExpr": "RotateArgumentType.rotate()",
+            "executes": true
+          },
+          {
+            "name": "zRotate",
+            "typeExpr": "RotateArgumentType.rotate()",
+            "executes": true
+          },
+          {
+            "name": "flip",
+            "typeExpr": "FlipArgumentType.flip()",
+            "executes": true
+          },
+          {
+            "name": "dpb",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 10.0)",
+            "executes": true
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  },
+  "imageMatrix": {
+    "hasRequires": false,
+    "literals": [
+      "imagematrix"
+    ],
+    "entries": [
+      {
+        "literal": "imagematrix",
+        "executes": false,
+        "args": [
+          {
+            "name": "name",
+            "typeExpr": "class_2223.method_9417()",
+            "executes": false
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": false
+          },
+          {
+            "name": "path",
+            "typeExpr": "StringArgumentType.string()",
+            "executes": true
+          },
+          {
+            "name": "scaling",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 0.1)",
+            "executes": true
+          },
+          {
+            "name": "matrix",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"E3\", \"E4\", \"\\\"(1,0,0,0,,0,1,0,0,,0,0,1,-100,,0,0,0,1)\\\"\", \"\\\"(0.5,-0.5,0.7071,-0.7071,,0.1464466,0.8535534,0.5,-5,,-0.8535534,-0.1464466,0.5,-5,,0,0,0,1)\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "dpb",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 10.0)",
+            "executes": true
+          },
+          {
+            "name": "speed",
+            "typeExpr": "Speed3ArgumentType.speed3()",
+            "executes": true
+          },
+          {
+            "name": "age",
+            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
+            "executes": true
+          },
+          {
+            "name": "speedExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "speedStep",
+            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
+            "executes": true
+          },
+          {
+            "name": "group",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  },
+  "group": {
+    "hasRequires": false,
+    "literals": [
+      "group"
+    ],
+    "entries": [
+      {
+        "literal": "group",
+        "executes": false,
+        "args": [
+          {
+            "literal": "remove",
+            "executes": false
+          },
+          {
+            "name": "group",
+            "typeExpr": "StringArgumentType.string()",
+            "executes": true
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"age>100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": true
+          },
+          {
+            "literal": "change",
+            "executes": false
+          },
+          {
+            "name": "type",
+            "typeExpr": "GroupChangeTypeArgumentType.type()",
+            "executes": false
+          },
+          {
+            "name": "group",
+            "typeExpr": "StringArgumentType.string()",
+            "executes": false
+          },
+          {
+            "name": "expression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"vy=0.1\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "conditionalExpression",
+            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"age>100\\\"\"})",
+            "executes": true
+          },
+          {
+            "name": "pos",
+            "typeExpr": "class_2277.method_9737()",
+            "executes": true
+          }
+        ]
+      }
+    ]
+  }
+}

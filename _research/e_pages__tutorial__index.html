@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title></title>
+		<link rel="stylesheet" href="../../assets/plugins/bootstrap/css/bootstrap-4.4.1.css">
+		<link rel="stylesheet" href="../../assets/plugins/bootstrap/font/bootstrap-icons.min.css">
+		<link rel="stylesheet" href="../../assets/plugins/jQuery/jquery-ui.min.css">
+		<script src="../../assets/plugins/jQuery/jQuery v3.6.0.min.js"></script>
+		<script src="../../assets/plugins/jQuery/jquery-ui.min.js"></script>
+		<!-- 高亮 -->
+		<link rel="stylesheet" href="../../assets/plugins/highlight/styles/arduino-light.min.css">
+		<script src="../../assets/plugins/highlight/highlight.min.js"></script>
+
+		<!-- my style -->
+		<link rel="stylesheet" href="css/loading.css">
+		<link rel="stylesheet" href="css/myStyle.css">
+		<link rel="stylesheet" href="css/index.css">
+	</head>
+	<body>
+		<div class="custom-loader"></div>
+		<div id="app">
+			<nav>
+				<div class="path">目录</div>
+				<ul>
+					
+				</ul>
+			</nav>
+			<content>
+				<h2 class="item" id="introduce">介绍</h2>
+				<div>
+					<p>
+						colorBlock（色块）是 Java版 Minecraft 的粒子特效制作模组，
+						它允许玩家通过<a href="https://zh.minecraft.wiki/w/%E5%91%BD%E4%BB%A4%E6%96%B9%E5%9D%97"
+							target="_blank">命令方块</a>自定义的各种数学函数，同时可以让一些抽象难懂的函数可视化，
+						使其变得更加生动有趣。具备直角坐标、极坐标、条件打印、图像打印等功能，
+						非常易学，你会爱上它的！
+					</p>
+
+					
+					参考 colorBlock mod 作者原帖：<del><a href="https://www.mcbbs.net/thread-917845-1-1.html"
+							target="_blank">https://www.mcbbs.net/thread-917845-1-1.html</a></del>已失效
+					
+
+					<div class="tip Information">
+						<i class="fa fa-exclamation-circle" style="font-size:18px;color: #0085f2;"></i>
+						<strong> 声明： </strong>1. 本教程所有内容均用 Java 1.16.5 版本来演示。本教程所有内容均由 UP 个人经验所出，所以内容可以会含有诸多问题，如有任何问题，还请大家指出
+						(●'◡'●)。本人 QQ: 2197793742
+					</div>
+					<p>以下是如何在游戏中使用这个模组的教程：</p>
+				</div>
+
+				<h2 class="item" id="install">下载与安装</h2>
+				<div>
+					<h5>步骤：</h5>
+					<ol type="I">
+						<li>
+							下载并安装 <a
+								href="https://javadl.oracle.com/webapps/download/AutoDL?BundleId=249203_b291ca3e0c8548b5a51d5a5f50063037"
+								title="点击下载">JRE 8</a>
+						</li>
+						<li> 下载 <a href="https://www.mcnav.net/sites/216.html/">PCL2</a> 并安装 Minecraft</li>
+						<li> 附加光影、模组驱动器 </li>
+						<li> 启用 JRE 8 </li>
+						<li> 安装 colorBlock 模组</li>
+					</ol>
+					<button class="openSteps">
+						查看详细步骤
+					</button>
+					<div class="steps">
+						
+						<div class="navLine">
+							<div class="header">下载与安装</div>
+							<div class="progress">0%</div>
+							<div class="navPoint"></div>
+						</div>
+						<div class="contents">
+							<div class="sildeBox">
+								<h2 class="title">第一步</h2>
+								<p>
+									安装 <a
+										href="https://javadl.oracle.com/webapps/download/AutoDL?BundleId=249203_b291ca3e0c8548b5a51d5a5f50063037"
+										title="点击下载">JRE 8</a>。
+									JRE8（Java Runtime Environment 8）是 Java 运行环境，也是Java版 Minecraft 的基础，没有它游戏就无法运行。
+								</p>
+								<img class="img-big" src="img/show_image/jre install.png" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<h2 class="title">第二步</h2>
+								<p>下载 PCL2 并安装游戏。我推荐使用免费的第三方启动器<a href="https://www.mcnav.net/sites/216.html/">PCL2</a>来安装和配置您的游戏环境。</p>
+								<img class="img-big" src="img/show_image/pcl install mc.png" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<h2 class="title">第三步</h2>
+								<p>此处选择附加 optifine、OptiFabirc 和 Fabric、Fabric API 是为了您的游戏可以使用光影和模组。</p>
+								<img class="img-big" src="img/show_image/pcl install mc2.png" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<h2 class="title">第四步</h2>
+								<p>
+									在PCL2或HMCL中，将游戏Java的选项从"选择自动选择"或其他改为JRE 8。
+								</p>
+								<img class="img-big" src="img/show_image/install_java8.webp" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<h2 class="title">第五步</h2>
+								<p>
+									安装 colorBlock 模组。单机此处下载
+									<a href="../resource/demos/download/file/mods/colorBlock-1.16.5 fabric.jar">
+										colorBlock 1.16.5 Fabrc
+									</a>，若是 1.12.2 版本请点此处
+									<a href="../resource/demos/download/file/mods/colorBlock-1.12.2 forge.jar">
+										colorBlock 1.12.2 Forge
+									</a>，然后将下载的文件放在游戏根目录的 mods 文件夹下就完成环境搭建了。
+								</p>
+								<img class="img-big" src="img/show_image/mod install.png" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<h2 class="title">最后</h2>
+								<p>
+									完成以上步骤，就可以启动游戏了，您也可以使用本网站的colorBlock指令生成器和资源中心的案例了，而不是仅限于原版的 particle 指令。
+								</p>
+								<img class="img-big" src="img/show_image/play game.png" alt="jre install">
+							</div>
+							<div class="sildeBox">
+								<div class="lastStep">
+									<span class="closeSteps">×</span>
+									<div class="error-back">问题尚未得到解决？反馈给作者本人 QQ: 2197793742</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<h2 class="item" id="TryTheFirst">尝试第一个实例</h2>
+				<div>
+					<p>粒子特效是用指令表示出来的，因此第一步是获取命令方块。</p>
+
+					<caption>获取命令方块</caption>
+					<p class="command">
+						/give @s command_block
+					</p>
+					<caption>绘制二次函数 <math xmlns='http://www.w3.org/1998/Math/MathML'>
+							<mi> y </mi>
+							<mo> = </mo>
+							<msup>
+								<mrow>
+									<mi> x </mi>
+								</mrow>
+								<mrow>
+									<mn> 2 </mn>
+								</mrow>
+							</msup>
+						</math></caption>
+					<p class="command">
+						/particleex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 <blue>"x=t;y=t^2"</blue> 0.1 0 null
+					</p>
+
+					<p>效果图：</p>
+					<div class="center">
+						<img src="img/show_image/quadratic function.webp" alt="">
+					</div>
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td> parameter </td>
+							<td>直角坐标式</td>
+						</tr>
+						<tr>
+							<td> end_rod </td>
+							<td>粒子名称</td>
+						</tr>
+						<tr>
+							<td> ~ ~1 ~ </td>
+							<td>相对坐标</td>
+						</tr>
+						<tr>
+							<td> 1 1 1 1 </td>
+							<td>颜色（rgba）</td>
+						</tr>
+						<tr>
+							<td> 0 0 0 </td>
+							<td>速度</td>
+						</tr>
+						<tr>
+							<td> -10.0 10.0 </td>
+							<td>定义域（tick）</td>
+						</tr>
+						<tr>
+							<td> 'x=t;y=t^2' </td>
+							<td>表达式</td>
+						</tr>
+						<tr>
+							<td> 0.1 </td>
+							<td>间隔</td>
+						</tr>
+						<tr>
+							<td>0</td>
+							<td>生命周期</td>
+						</tr>
+						<tr>
+							<td> null </td>
+							<td>运动表达式</td>
+						</tr>
+					</table>
+					<p>友情提示：输入指令时，按 <key>Tab</key> 键 能有效提高书写效率。</p>
+				</div>
+				<h2 class="item" id="normal">normal (原版拓展)</h2>
+				<div>
+					<caption>指令格式：</caption>
+					<p class="command">
+						/particleex normal<粒子名>
+							<坐标>
+								<颜色>
+									<速度>
+										<范围>
+											<数量> [寿命] [速度表达式] [计算间隔] [组]
+					</p>
+					<p>normal 是 colorBlock mod 中的一个子命令，它在原版的基础上增加了 <blue>颜色</blue>、<blue>寿命</blue>、
+						<blue>速度表达式</blue>、<blue>计算间隔</blue> 和 <blue>组</blue>。
+					</p>
+
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>粒子名</td>
+							<td>自定义粒子类型</td>
+						</tr>
+						<tr>
+							<td>坐标</td>
+							<td>自定义粒子的显示位置</td>
+						</tr>
+						<tr>
+							<td>颜色</td>
+							<td>自定义粒子的颜色</td>
+						</tr>
+						<tr>
+							<td>速度</td>
+							<td>自定义粒子向任意方向移动的向量</td>
+						</tr>
+						<tr>
+							<td>范围</td>
+							<td>自定义粒子的生成范围</td>
+						</tr>
+						<tr>
+							<td>数量</td>
+							<td>自定义一次性产生的总数量粒子</td>
+						</tr>
+						<tr>
+							<td>寿命</td>
+							<td>自定义粒子的从召唤到凋零的生命周期的时长</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>自定义粒子如何去运动，速度表达式也可以看成一个速度函数，速度函数的图像即是整体的运动趋势</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义计算间隔</td>
+						</tr>
+						<tr>
+							<td>组</td>
+							<td>...</td>
+						</tr>
+					</table>
+				</div>
+				<h3 class="item" id="parameter">parameter (直角坐标)</h3>
+				<div>
+					<p>
+						三维直角坐标系由x、y、z三轴组成，原点O是它们的交点。点在空间中的位置用(x, y, z)表示，x、y、z分别对应各轴的位置。坐标轴正方向通常为x轴向右、y轴向上、z轴向外。该系统用于描述空间几何形状，广泛应用于多个领域。
+					</p>
+					<p>
+						在这里，我们主要使用 colorBlock 的 parameter 子命令在 Minecraft 中实现粒子效果。
+					</p>
+					<div class="center">
+						<img class="img-Larger invert" src="img/show_image/Cartesian.webp" alt="">
+					</div>
+					<p class="command">
+						/particleex parameter<颗粒>
+							<坐标>
+								<颜色>
+									<速度> [begin] [end] <表达式> [计算间隔] [寿命] [速度表达式] [计算间隔] [组]
+					</p>
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>颗粒</td>
+							<td>自定义粒子类型</td>
+						</tr>
+						<tr>
+							<td>坐标</td>
+							<td>自定义粒子的显示位置</td>
+						</tr>
+						<tr>
+							<td>颜色</td>
+							<td>自定义粒子的颜色</td>
+						</tr>
+						<tr>
+							<td>速度</td>
+							<td>自定义粒子向任意方向移动的向量</td>
+						</tr>
+						<tr>
+							<td>begin 和 end</td>
+							<td>自定义粒子函数的定义域 [begin, end]， begin 应当小于 end</td>
+						</tr>
+						<tr>
+							<td>表达式</td>
+							<td>自定义直角坐标函数图像，其中自变量为 t，因变量为 x, y, z</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义在函数中以一个固定的间隔量去逐步取每一个粒子</td>
+						</tr>
+						<tr>
+							<td>寿命</td>
+							<td>自定义粒子的从召唤到凋零的生命周期的时长</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>自定义粒子如何去运动，速度表达式也可以看成一个速度函数，速度函数的图像即是整体的运动趋势</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义计算间隔</td>
+						</tr>
+						<tr>
+							<td>组</td>
+							<td>...</td>
+						</tr>
+					</table>
+				</div>
+				<h3 class="item" id="polarparameter">polarparameter (极坐标)</h3>
+				<div>
+					<p>
+						极坐标系统通过极径（r）和极角（θ）定义平面上点的位置，极径是点到原点的距离，极角是点与固定方向的夹角。极径可正可负，极角通常在[0, 2π)或[-π, π)范围内。极坐标适用于描述圆形和螺旋形，而直角坐标系适用于复杂计算。极坐标与直角坐标可相互转换。
+					</p>
+					<div class="center">
+						<img class="img-Larger invert" src="img/show_image/polar_coordinates.webp" alt="">
+					</div>
+					<p class="command">
+						/particleex polarparameter<颗粒>
+							<坐标>
+								<颜色>
+									<速度> [begin] [end] <表达式> [计算间隔] [寿命] [速度表达式] [计算间隔] [组]
+					</p>
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>颗粒</td>
+							<td>自定义粒子类型</td>
+						</tr>
+						<tr>
+							<td>坐标</td>
+							<td>自定义粒子的显示位置</td>
+						</tr>
+						<tr>
+							<td>颜色</td>
+							<td>自定义粒子的颜色</td>
+						</tr>
+						<tr>
+							<td>速度</td>
+							<td>自定义粒子向任意方向移动的向量</td>
+						</tr>
+						<tr>
+							<td>begin 和 end</td>
+							<td>自定义粒子函数的定义域 [begin, end]， begin 应当小于 end</td>
+						</tr>
+						<tr>
+							<td>表达式</td>
+							<td>自定义极坐标函数图像，其中自变量为 t，因变量为 s1(水平夹角), s2(垂直夹角), dis(距离)</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义在函数中以一个固定的间隔量去逐步取每一个粒子</td>
+						</tr>
+						<tr>
+							<td>寿命</td>
+							<td>自定义粒子的从召唤到凋零的生命周期的时长</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>自定义粒子如何去运动，速度表达式也可以看成一个速度函数，速度函数的图像即是整体的运动趋势</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义计算间隔</td>
+						</tr>
+						<tr>
+							<td>组</td>
+							<td>...</td>
+						</tr>
+					</table>
+				</div>
+				<h3 class="item" id="conditional">conditional (条件)</h3>
+				<div>
+					<p class="command">
+						particleex conditional <颗粒>
+							<坐标>
+								<路径> [比例] [x轴旋转] [y轴旋转] [z轴旋转] [翻转] [DPB] [速度] [寿命] [速度表达式] [计算间隔] [组]
+					</p>
+					
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>颗粒</td>
+							<td>自定义粒子类型</td>
+						</tr>
+						<tr>
+							<td>坐标</td>
+							<td>自定义粒子的显示位置</td>
+						</tr>
+						<tr>
+							<td>路径</td>
+							<td>链接到 mod 的同级目录 particleImages 的目录下的图像文件名（含文件后缀）</td>
+						</tr>
+						<tr>
+							<td>比例</td>
+							<td>自定义粒子图像的大小比例，这个值的范围是 [0, 1]</td>
+						</tr>
+						<tr>
+							<td>x轴旋转</td>
+							<td>自定义粒子图像延x轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>y轴旋转</td>
+							<td>自定义粒子图像延y轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>z轴旋转</td>
+							<td>自定义粒子图像延z轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>DPB</td>
+							<td>自定义一格方块宽可容纳的粒子数</td>
+						</tr>
+						<tr>
+							<td>翻转</td>
+							<td>自定义粒子图像以90度为基本单位翻转</td>
+						</tr>
+						<tr>
+							<td>速度</td>
+							<td>自定义粒子向任意方向移动的向量</td>
+						</tr>
+						<tr>
+							<td>寿命</td>
+							<td>自定义粒子的从召唤到凋零的生命周期的时长</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>自定义粒子如何去运动，速度表达式也可以看成一个速度函数，速度函数的图像即是整体的运动趋势</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义计算间隔</td>
+						</tr>
+						<tr>
+							<td>组</td>
+							<td>...</td>
+						</tr>
+					</table>
+				</div>
+				<h3 class="item" id="image">image (图像)</h3>
+				<div>
+					<p class="command">
+						particleex image <颗粒>
+							<坐标>
+								<路径> [比例] [x轴旋转] [y轴旋转] [z轴旋转] [翻转] [DPB] [速度] [寿命] [速度表达式] [计算间隔] [组]
+					</p>
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>参数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>颗粒</td>
+							<td>自定义粒子类型</td>
+						</tr>
+						<tr>
+							<td>坐标</td>
+							<td>自定义粒子的显示位置</td>
+						</tr>
+						<tr>
+							<td>路径</td>
+							<td>链接到 mod 的同级目录 particleImages 的目录下的图像文件名（含文件后缀）</td>
+						</tr>
+						<tr>
+							<td>比例</td>
+							<td>自定义粒子图像的大小比例，这个值的范围是 [0, 1]</td>
+						</tr>
+						<tr>
+							<td>x轴旋转</td>
+							<td>自定义粒子图像延x轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>y轴旋转</td>
+							<td>自定义粒子图像延y轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>z轴旋转</td>
+							<td>自定义粒子图像延z轴旋转的角度</td>
+						</tr>
+						<tr>
+							<td>DPB</td>
+							<td>自定义一格方块宽可容纳的粒子数</td>
+						</tr>
+						<tr>
+							<td>翻转</td>
+							<td>自定义粒子图像以90度为基本单位翻转</td>
+						</tr>
+						<tr>
+							<td>速度</td>
+							<td>自定义粒子向任意方向移动的向量</td>
+						</tr>
+						<tr>
+							<td>寿命</td>
+							<td>自定义粒子的从召唤到凋零的生命周期的时长</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>自定义粒子如何去运动，速度表达式也可以看成一个速度函数，速度函数的图像即是整体的运动趋势</td>
+						</tr>
+						<tr>
+							<td>计算间隔</td>
+							<td>自定义计算间隔</td>
+						</tr>
+						<tr>
+							<td>组</td>
+							<td>...</td>
+						</tr>
+					</table>
+					<br>
+
+					<div class="center">
+						<img src="img/show_image/three_link.webp" alt="">
+					</div>
+					
+					<p class="command">
+						particleex image minecraft:end_rod ~ ~1 ~ <blue>three_link.png</blue> 0.5 0 0 0 not 10.0 0 0 0 500 "vy=0"
+						1.0 null
+					</p>
+					<p>
+						<blue> 路径参数 </blue>相当重要！它决定了你的图像文件是否能够被正常读取，文件名需要的指令中的完全一致（包括后缀名）。
+					</p>
+					<img class="bigImg invert" src="img/show_image/link_three_link_file.webp" alt="">
+					<br>
+					<caption>更新同名图像文件时，需要刷新图像文件缓存：</caption>
+					<p class="command">
+						/particleex clearcache
+					</p>
+				</div>
+				<h3 class="item" id="particleColor">彩色粒子</h3>
+				<div>
+					<h3>基础三原色</h3>
+					<p>
+						colorBlock 的粒子颜色采用 <blue>RGB</blue> 三原色组成，每个字母分别代表<red>红</red>（Red）、<green>绿</green>（Green）、<blue>蓝</blue>
+						（Blue），而外的，也加入 <alpha>透明度</alpha>（Alpha），即 RGBA。
+						在一般情况下，RGBA 的表示范围在 [0, 255] 之间，而在 colorBlock 中，这四个参数值表示的是 255/(除)R，255/G，255/B，255/A，这四个值的范围在 [0, 1] 之间。
+					</p>
+					<div class="center">
+						<img src="img/show_image/more color.webp" alt="">
+					</div>
+					<caption>指令部分（循环）：</caption>
+					<p class="command">1. <span style="color: #ff55ff;">紫红</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>.8 .2 .8 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+					<p class="command">2. <span style="color: #55aaff;">锭蓝</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>0 .4 1 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+					<p class="command">3. <span style="color: #ff557f;">赤红</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>1 0.3 0.5 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+					<p class="command">4. <span style="color: #00aa00;">绿色</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>0.1 1 0.1 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+					<p class="command">5. <span style="color: #b8d5ff;">蓝白</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>0.2 0.5 1 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+					<p class="command">6. <span style="color: #999;">纯白</span>：/particleex normal minecraft:end_rod ~ ~1 ~
+						<bgCover>1 1 1 1</bgCover> 0 0 0 0 0 0 1 0 "vy=0.1" 1.0 null
+					</p>
+
+					<!-- <p>
+						<yellow>注意</yellow>：不同光影的颜色呈现效果不同，甚至可能会与原本色有明显偏差。例如第 6 条指令效果，原本 1 1 1 1 是一种纯白色，
+						而使用 BSL+v7.1.02.2 光影却变成了金黄色。
+					</p> -->
+
+					<div class="tip note">
+						<i class="fa fa-exclamation-circle" style="font-size:18px;color: #ff557f;"></i>
+
+						<strong>注意：</strong>
+						不同光影的颜色呈现效果不同，甚至可能会与原本色有明显偏差。例如第 6 条指令效果，原本 1 1 1 1 是一种纯白色，
+						而使用 BSL+v7.1.02.2 光影却变成了金黄色。
+					</div>
+					<h3>颜色渐变</h3>
+					<p>
+						一般情况下，给定<blue> r、g、b </blue>各一个固定的值，就能映射一种颜色， 那么规定一个不断变化的函数来映射<blue>cr、cg、cb</blue>（cr、cg、cb 是 color +
+						red/green/blue 的缩写） 的值，就可以实现很酷炫的颜色变换效果。
+					</p>
+					<p> 粒子变色又可以分为两类： </p>
+					<ol>
+						<li>表达式颜色渐变</li>
+						<li>速度表达式颜色渐变</li>
+					</ol>
+					<p><strong>1. 表达式颜色渐变</strong></p>
+
+					<div class="center">
+						<img src="img/show_image/gradient color.webp" alt="">
+					</div>
+					<p class="command">/particleex <span class="code_blue">rgba</span>tickparameter minecraft:end_rod ~ ~1 ~ 0 0 0
+						-20.0 20.0 <span class="code_blue">"x,y,cr,cb=t,sin(t),sin(t/7)/5+0.2,sin(t/5)/3-0.6"</span> 0.1 10 0
+						"vy=0.0" 1.0 null</p>
+					<p>
+						在 <strong>表达式</strong> 中给 cr、cg、cb 设置一个不断变化的量，就会更改每一段<strong> 距离路径 </strong>上的颜色。
+					</p>
+
+					<p><strong>2. 速度表达式颜色渐变</strong></p>
+					<div class="center">
+						<img src="img/show_image/gradient color1.gif" alt="">
+					</div>
+					<p class="command">/particleex tickparameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 0 30.0
+						"x=sin(t);y=t/5;z=cos(t)" 0.1 10 0 <purple>"cr=sin(t/7)/2+.5;cg=sin(t/4)/2+.5"</purple>
+					</p>
+					<p>
+						在 <strong>速度表达式</strong> 中给 cr、cg、cb 设置一个不断变化的量，就会更改每一段<strong> 时间路径 </strong>上的颜色。
+					</p>
+					<p>
+						总结：<gradient>表达式颜色渐变</gradient> 更改每一段距离路径上的颜色；<gradient>速度表达式颜色渐变</gradient> 更改每一段时间路径上的颜色。
+					</p>
+				</div>
+				<h3 class="item" id="particleGrow">函数生长动画</h3>
+				<div>
+					<p>
+						在《我的世界》游戏中，指令执行刻度（Command Execution Ticks）是指游戏中每个刻度周期性执行的指令。游戏中的刻度是以游戏内的时间单位为基础的，每秒钟有20个刻度。也可理解为 Minecraft
+						中的指令帧率。原版循环的命令方块每秒可执行20次，colorblock 指令也就是20帧。
+					</p>
+					<div class="center">
+						<img src="img/show_image/quadratic function add tick.gif" alt="">
+					</div>
+					<p>在以此基础上在子命令parameter前加上 <bgCover>tick (刻度)</bgCover> 以及在生命周期参数后加上所加载的速度 10，这个值规定了一游戏刻加载 10 个粒子，即可加上动画效果。</p>
+					<p class="command">/particleex <blue>tick</blue>parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0
+						"x=t;y=t^2" 0.1 <blue>10</blue> 0 null</p>
+
+				</div>
+				<h3 class="item" id="operator">运算符</h3>
+				<div>
+					<p>表达式可用符号如下:</p>
+					<ol type="1">
+						<li>自变量:
+							<ol type="I">
+								<li>parameter: "x"， "y"， "z"</li>
+								<li>polarparameter: "s1"， "s2"， "dis"</li>
+								<li>conditional: "x"， "y"， "z"， "s1"， "s2"， "dis"</li>
+								<li>速度表达式："vx", "vy", "vz"</li>
+							</ol>
+						</li>
+						<li>逻辑运算符: "&"，" |"， " ! "</li>
+						<li>关系运算符: ">"，"<"，"=="， "!=" ，">="， "<="< /li>
+						<li>算数运算符: "+"，"一"， "*"，"/"，"^"，"%"</li>
+						<li>赋值运算符:"="</li>
+					</ol>
+					<p>在表达式可以使用各种函数来规定图像的形态：</p>
+					<table class="autoTable nth1_blue">
+						<tr>
+							<th>函数名</th>
+							<th>概述</th>
+						</tr>
+						<tr>
+							<td>abs()</td>
+							<td>返回一个数的绝对值</td>
+						</tr>
+						<tr>
+							<td>floor()</td>
+							<td>将一个数向下取整为最接近的整数</td>
+						</tr>
+						<tr>
+							<td>ceil()</td>
+							<td>将一个数向上取整为最接近的整数</td>
+						</tr>
+						<tr>
+							<td>round()</td>
+							<td>四舍五入到最接近的整数</td>
+						</tr>
+						<tr>
+							<td>min()</td>
+							<td>返回一组数字中的最小值</td>
+						</tr>
+						<tr>
+							<td>max()</td>
+							<td>返回一组数字中的最大值</td>
+						</tr>
+						<tr>
+							<td>pow()</td>
+							<td>计算一个数的幂</td>
+						</tr>
+						<tr>
+							<td>sqrt()</td>
+							<td>计算一个数的平方根</td>
+						</tr>
+						<tr>
+							<td>sin()</td>
+							<td>计算给定角度（弧度）的正弦值</td>
+						</tr>
+						<tr>
+							<td>cos()</td>
+							<td>计算给定角度（弧度）的余弦值</td>
+						</tr>
+						<tr>
+							<td>...</td>
+							<td>...</td>
+						</tr>
+					</table>
+				</div>
+				<h3 class="item" id="translate">指令版本转换</h3>
+				<div>
+					<p>
+						Colorblock 一共有两个版本，分别是 1.12.2 和 1.16.5，这两个版本指令语法大同小异，只在粒子名称、颜色和表达式上做出了修整。
+					</p>
+					<p>
+						区别如下表所示：
+					</p>
+					<table class="autoTable" style="text-align: center;">
+						<tr>
+							<th>参数</th>
+							<th>1.12.2</th>
+							<th>1.16.5</th>
+						</tr>
+						<tr>
+							<td>粒子名称</td>
+							<td>end<blue>R</blue>od</td>
+							<td>end<blue>_</blue>rod</td>
+						</tr>
+						<tr>
+							<td>颜色</td>
+							<td>[红] [绿] [蓝] [不透明度] <blue>[亮度]</blue>
+							</td>
+							<td>[红] [绿] [蓝] [不透明度]</td>
+						</tr>
+						<tr>
+							<td>表达式</td>
+							<td>表达式</td>
+							<td>
+								<blue>"</blue>表达式<blue>"</blue>
+							</td>
+						</tr>
+						<tr>
+							<td>速度表达式</td>
+							<td>速度表达式</td>
+							<td>
+								<blue>"</blue>速度表达式<blue>"</blue>
+							</td>
+						</tr>
+					</table>
+
+					<h3>示例：</h3>
+					<caption>1.16.5：</caption>
+					<p class="command">
+						/particleex tickparameter end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 "x=t;y=sin(t)"
+					</p>
+					<caption>1.12.2：</caption>
+					<p class="command">
+						/particleex tickparameter endRod ~ ~1 ~ 1 1 1 1 240 0 0 0 -10.0 10.0 x=t;y=sin(t)
+					</p>
+
+					<div class="tip note">
+						<i class="fa fa-exclamation-triangle" style="font-size:18px;color: #ff557f;"></i>
+						<strong>注意：</strong>在转换粒子名称的过程中：
+						<ul>
+							<li> 新版粒子名称可能在旧版不存在，或名称有改动。 </li>
+							<li> 旧版粒子名称采用驼峰命名法。 </li>
+						</ul>
+					</div>
+				</div>
+				<h3 class="item" id="mcfunction">mcfunction 指令包</h3>
+				<div>
+					<h5>简介：</h5>
+					<p>
+						mcfunction是Minecraft中用于编写自定义命令和函数的文本文件格式。它允许玩家通过命令方块或函数文件夹执行一系列命令，
+						实现自定义游戏机制。玩家需熟悉Minecraft命令语法来编写mcfunction文件。
+					</p>
+					<br>
+
+					<h5>实操步骤：</h5>
+					<ol>
+						<li>下载数据包</li>
+						<li>在游戏中添加数据包</li>
+						<li>测试是否添加成功</li>
+					</ol>
+					<p>
+						第一步，下载数据包：因为mcfunction是存在与数据包之中的，所有我们需要下载一个数据包的模板，点击此处下载 <a href="files/pack.zip">数据包</a>。
+						下载完成后提取至pack/目录，不要误点成提取当前目录了，不然路径就会有问题。
+					</p>
+					<img class="invert" width="300px" src="img/show_image/datapack tree.png" alt="">
+
+					<p>第二步，把下载并解压好的pack数据包添加在游戏中：</p>
+					<video src="files/video/add datapack video.webm" controls></video>
+
+					<p>视频内调用的 test.mcfunction 的文件位于 <mark>存档名称/datapack/data/name_space/functions/test.mcfunction</mark>，里面内置一条
+						title 命令：</p>
+					<p class="command">title @a title "Hello mcfunction!"</p>
+					<div class="tip note">
+						<i class="fa fa-exclamation-triangle" style="font-size:18px;color: #ff557f;"></i>
+						<strong>注意：</strong>
+						<ul>
+							<li>数据包路径中不能含有大写字符。</li>
+							<li>只有将指令包放在正确路径下，你的文件才能被程序检索到，因此路径必须要保证正确无误。</li>
+							<li>如果你的 .mcfunction 文件中有一条指令的语法是错误的，那么整个指令包将无法运行。</li>
+						</ul>
+					</div>
+
+					<p>在此基础上，做一个小小的实例：</p>
+					<div class="example">
+						<div class="example-header">
+							<i class="fa fa-file-o"></i>
+							hypercube.mcfunction
+							<button class="icon-example-copy"><i class="bi bi-copy"></i></button>
+						</div>
+						<pre class="commandGroup">
+# 外下正方形
+particleex tickparameter minecraft:end_rod ~5 ~5 ~-5 .1 1 1 1 0 0 0 0 10 'z=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~-5 .1 1 1 1 0 0 0 0 10 'z=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~5 .1 1 1 1 0 0 0 0 10 'x=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~-5 .1 1 1 1 0 0 0 0 10 'x=t' 0.1 5 0 'vy=0'
+# 外上正方形
+particleex tickparameter minecraft:end_rod ~5 ~15 ~-5 .1 1 1 1 0 0 0 0 10 'z=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~15 ~-5 .1 1 1 1 0 0 0 0 10 'z=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~15 ~5 .1 1 1 1 0 0 0 0 10 'x=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~15 ~-5 .1 1 1 1 0 0 0 0 10 'x=t' 0.1 5 0 'vy=0'
+# 外四个侧棱
+particleex tickparameter minecraft:end_rod ~5 ~5 ~5 .1 1 1 1 0 0 0 0 10 'y=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~5 .1 1 1 1 0 0 0 0 10 'y=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~5 ~5 ~-5 .1 1 1 1 0 0 0 0 10 'y=t' 0.1 5 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~-5 .1 1 1 1 0 0 0 0 10 'y=t' 0.1 5 0 'vy=0'
+
+# 内下正方形
+particleex tickparameter minecraft:end_rod ~2 ~8 ~-2 .1 1 1 1 0 0 0 0 4 'z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~8 ~-2 .1 1 1 1 0 0 0 0 4 'z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~8 ~2 .1 1 1 1 0 0 0 0 4 'x=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~8 ~-2 .1 1 1 1 0 0 0 0 4 'x=t' 0.1 2 0 'vy=0'
+# 内上正方形
+particleex tickparameter minecraft:end_rod ~2 ~12 ~-2 .1 1 1 1 0 0 0 0 4 'z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~12 ~-2 .1 1 1 1 0 0 0 0 4 'z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~12 ~2 .1 1 1 1 0 0 0 0 4 'x=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~12 ~-2 .1 1 1 1 0 0 0 0 4 'x=t' 0.1 2 0 'vy=0'
+# 内四个侧棱
+particleex tickparameter minecraft:end_rod ~2 ~8 ~2 .1 1 1 1 0 0 0 0 4 'y=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~8 ~2 .1 1 1 1 0 0 0 0 4 'y=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~2 ~8 ~-2 .1 1 1 1 0 0 0 0 4 'y=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-2 ~8 ~-2 .1 1 1 1 0 0 0 0 4 'y=t' 0.1 2 0 'vy=0'
+
+# 内外连接
+particleex tickparameter minecraft:end_rod ~5 ~5 ~5 .1 1 1 1 0 0 0 0 3 'y=t;x=-t;z=-t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~5 .1 1 1 1 0 0 0 0 3 'y=t;x=t;z=-t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~5 ~5 ~-5 .1 1 1 1 0 0 0 0 3 'y=t;x=-t;z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~5 ~-5 .1 1 1 1 0 0 0 0 3 'y=t;x=t;z=t' 0.1 2 0 'vy=0'
+
+particleex tickparameter minecraft:end_rod ~5 ~15 ~5 .1 1 1 1 0 0 0 0 3 'y=-t;x=-t;z=-t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~15 ~5 .1 1 1 1 0 0 0 0 3 'y=-t;x=t;z=-t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~5 ~15 ~-5 .1 1 1 1 0 0 0 0 3 'y=-t;x=-t;z=t' 0.1 2 0 'vy=0'
+particleex tickparameter minecraft:end_rod ~-5 ~15 ~-5 .1 1 1 1 0 0 0 0 3 'y=-t;x=t;z=t' 0.1 2 0 'vy=0'
+						</pre>
+					</div>
+					<caption>调用命令：</caption>
+					<p class="command">
+						/function pack:hypercube
+					</p>
+					<h5>效果图：</h5>
+					<img src="img/show_image/hypercube.gif" alt="超立方体">
+				</div>
+				<h3 class="item" id="replay">replay 延时摄影</h3>
+				<div>
+					<p>
+						使用 replay 可以渲染出丝滑的镜头素材，从此告别录制的掉帧卡顿，是直接提高您的作品的流畅性和观赏性的利器，可以说它是 Minecraft 视频创作者的一项必备的技能。
+					</p>
+					推荐教程：
+					<a href="https://www.bilibili.com/video/BV1Xg411e7QJ/?vd_source=9b29eedb391582851567a1bb5a3949fa"
+						target="_blank">【Minecraft】从零开始，Replaymod超详细全面基础教程</a>
+				</div>
+				<h3 class="item">python 粒子编程</h3>
+				<div>
+					<h5>目录</h5>
+					<ol>
+						<li>前言</li>
+						<li>下载并安装 python </li>
+						<li>理解生成自定义文件的代码原理</li>
+						<li>编写一个小程序</li>
+					</ol>
+					<h5>1. 前言：</h5>
+					<p>
+						在学习此章节之前，确保您已经学会上一章节的 mcfunction，因为此章节会使用到编程去生成 mcfunction。为什么会选择 python？ 当然是因为 python
+						最简单且容易上手！当然您可以选择自己擅长的语言去实现相同的功能，只不过语法上可能会略有不同。如果您是程序员等相关专业人士，您可以完全忽略本章教程，因为您只需要理解其中的原理即可。核心原理即批量写入MC指令至.mcfunction的文件中，然后确保这个文件能够在正确的路径下被Minecraft程序所检测到并读取。
+					</p>
+
+
+					<br>
+					<h5>2. 下载并安装 python。见此教程：<a href="https://zhuanlan.zhihu.com/p/632097212">Python安装教程（全平台保姆级教学） - 知乎</a></h5>
+					<br>
+					<h5>3. 理解生成自定义文件的代码原理</h5>
+					<pre>
+					<code class="python">
+# 生成一个自定义内容的文件
+with open("test.mcfuntion", "w") as file:
+file.write("say hello python!")
+					</code></pre>
+					<p>
+						本段 python 代码的作用是打开（没有则创建）一个名为 test.mcfuntion 的文件，将这个文件作为 file 向它写入一个 say 指令 "say hello python!"，完成文件写入。
+					</p>
+
+					<pre>
+					<code class="python">
+# 生成一个自定义内容的文件
+with open("test.mcfuntion", "w") as file:
+file.write("say hello python!")
+					</code></pre>
+				</div>
+			</content>
+			<div class="blackCover"></div>
+		</div>
+	</body>
+
+	<script type="module" src="./js/index.js"></script>
+
+	<script>
+		// 代码高亮
+		document.addEventListener('DOMContentLoaded', (event) => {
+			document.querySelectorAll('pre code').forEach((block) => {
+				hljs.highlightBlock(block);
+			});
+		});
+	</script>
+</html>

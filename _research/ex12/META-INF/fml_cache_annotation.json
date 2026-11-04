@@ -1,0 +1,493 @@
+{
+  "com/isgk/colorblock/ColorBlockMain": {
+    "name": "com/isgk/colorblock/ColorBlockMain",
+    "annotations": [
+      {
+        "type": "CLASS",
+        "name": "Lnet/minecraftforge/fml/common/Mod;",
+        "target": "com/isgk/colorblock/ColorBlockMain",
+        "values": {
+          "acceptedMinecraftVersions": {
+            "value": "[1.12.2]"
+          },
+          "modid": {
+            "value": "color_block"
+          },
+          "name": {
+            "value": "Color Block"
+          },
+          "useMetadata": {
+            "type": "BOOL",
+            "value": "true"
+          },
+          "version": {
+            "value": "1.0.0"
+          }
+        }
+      },
+      {
+        "type": "FIELD",
+        "name": "Lnet/minecraftforge/fml/common/SidedProxy;",
+        "target": "proxy",
+        "values": {
+          "clientSide": {
+            "value": "com.isgk.colorblock.client.ClientProxy"
+          },
+          "serverSide": {
+            "value": "com.isgk.colorblock.common.CommonProxy"
+          }
+        }
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/Mod$InstanceFactory;",
+        "target": "getInstance()Lcom/isgk/colorblock/ColorBlockMain;"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventHandler;",
+        "target": "preInit(Lnet/minecraftforge/fml/common/event/FMLPreInitializationEvent;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventHandler;",
+        "target": "init(Lnet/minecraftforge/fml/common/event/FMLInitializationEvent;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventHandler;",
+        "target": "postInit(Lnet/minecraftforge/fml/common/event/FMLPostInitializationEvent;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventHandler;",
+        "target": "onServerStarting(Lnet/minecraftforge/fml/common/event/FMLServerStartingEvent;)V"
+      }
+    ]
+  },
+  "com/isgk/colorblock/client/render/block/BlockColor": {
+    "name": "com/isgk/colorblock/client/render/block/BlockColor",
+    "interfaces": [
+      "net/minecraft/client/renderer/color/IBlockColor"
+    ]
+  },
+  "com/isgk/colorblock/common/block/BlockInitializer": {
+    "name": "com/isgk/colorblock/common/block/BlockInitializer",
+    "annotations": [
+      {
+        "type": "CLASS",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventBusSubscriber;",
+        "target": "com/isgk/colorblock/common/block/BlockInitializer",
+        "values": {
+          "modid": {
+            "value": "color_block"
+          }
+        }
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/eventhandler/SubscribeEvent;",
+        "target": "registerBlock(Lnet/minecraftforge/event/RegistryEvent$Register;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/eventhandler/SubscribeEvent;",
+        "target": "registerItem(Lnet/minecraftforge/event/RegistryEvent$Register;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/eventhandler/SubscribeEvent;",
+        "target": "registerModel(Lnet/minecraftforge/client/event/ModelRegistryEvent;)V"
+      }
+    ]
+  },
+  "com/isgk/colorblock/core/ColorBlockCore": {
+    "name": "com/isgk/colorblock/core/ColorBlockCore",
+    "interfaces": [
+      "net/minecraftforge/fml/relauncher/IFMLLoadingPlugin"
+    ]
+  },
+  "com/isgk/colorblock/core/container/ColorBlockContainer": {
+    "name": "com/isgk/colorblock/core/container/ColorBlockContainer",
+    "annotations": [
+      {
+        "type": "METHOD",
+        "name": "Lcom/google/common/eventbus/Subscribe;",
+        "target": "preInit(Lnet/minecraftforge/fml/common/event/FMLPreInitializationEvent;)V"
+      },
+      {
+        "type": "METHOD",
+        "name": "Lcom/google/common/eventbus/Subscribe;",
+        "target": "init(Lnet/minecraftforge/fml/common/event/FMLInitializationEvent;)V"
+      }
+    ]
+  },
+  "com/isgk/colorblock/core/transformer/ColorBlockTransformer": {
+    "name": "com/isgk/colorblock/core/transformer/ColorBlockTransformer",
+    "interfaces": [
+      "net/minecraft/launchwrapper/IClassTransformer"
+    ]
+  },
+  "com/isgk/colorblock/core/util/CoreUtil$1": {
+    "name": "com/isgk/colorblock/core/util/CoreUtil$1",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  },
+  "com/isgk/colorblock/core/util/CoreUtil$2": {
+    "name": "com/isgk/colorblock/core/util/CoreUtil$2",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearCacheMessage": {
+    "name": "com/isgk/colorblock/network/packet/ClearCacheMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearCacheMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ClearCacheMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearCacheMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ClearCacheMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ClearParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ClearParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ClearParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ClearParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ConditionalParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ConditionalParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ConditionalParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ConditionalParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ConditionalParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ConditionalParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupChangeMessage": {
+    "name": "com/isgk/colorblock/network/packet/GroupChangeMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupChangeMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/GroupChangeMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupChangeMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/GroupChangeMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupRemoveMessage": {
+    "name": "com/isgk/colorblock/network/packet/GroupRemoveMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupRemoveMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/GroupRemoveMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/GroupRemoveMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/GroupRemoveMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ImageMatrixParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ImageParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ImageParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ImageParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ImageParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/NormalParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/NormalParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/NormalParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/NormalParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/NormalParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/NormalParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ParameterParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ParameterParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ParameterParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/ParameterRGBParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/PolarParameterRGBParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/TickParameterRGBParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessage"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage$MessageHandler": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage$MessageHandler",
+    "interfaces": [
+      "net/minecraftforge/fml/common/network/simpleimpl/IMessageHandler"
+    ]
+  },
+  "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage$MessageHandler$1": {
+    "name": "com/isgk/colorblock/network/packet/TickPolarParameterRGBParticleMessage$MessageHandler$1",
+    "interfaces": [
+      "java/lang/Runnable"
+    ]
+  },
+  "com/isgk/colorblock/util/client/particle/ParticleUtil": {
+    "name": "com/isgk/colorblock/util/client/particle/ParticleUtil",
+    "annotations": [
+      {
+        "type": "CLASS",
+        "name": "Lnet/minecraftforge/fml/common/Mod$EventBusSubscriber;",
+        "target": "com/isgk/colorblock/util/client/particle/ParticleUtil",
+        "values": {
+          "modid": {
+            "value": "color_block"
+          },
+          "value": {
+            "type": "ENUM",
+            "values": [
+              "Lnet/minecraftforge/fml/relauncher/Side;/CLIENT"
+            ]
+          }
+        }
+      },
+      {
+        "type": "METHOD",
+        "name": "Lnet/minecraftforge/fml/common/eventhandler/SubscribeEvent;",
+        "target": "onClientTick(Lnet/minecraftforge/fml/common/gameevent/TickEvent$ClientTickEvent;)V"
+      }
+    ]
+  },
+  "com/isgk/colorblock/util/expression/ClassExpression": {
+    "name": "com/isgk/colorblock/util/expression/ClassExpression",
+    "interfaces": [
+      "com/isgk/colorblock/util/commoninterface/IExecutable"
+    ]
+  },
+  "com/isgk/colorblock/util/jsengine/ParticleScriptEngine": {
+    "name": "com/isgk/colorblock/util/jsengine/ParticleScriptEngine",
+    "interfaces": [
+      "com/isgk/colorblock/util/commoninterface/IExecutable"
+    ]
+  },
+  "net/minecraft/client/particle/ParticleManager$1": {
+    "name": "net/minecraft/client/particle/ParticleManager$1",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  },
+  "net/minecraft/client/particle/ParticleManager$2": {
+    "name": "net/minecraft/client/particle/ParticleManager$2",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  },
+  "net/minecraft/client/particle/ParticleManager$3": {
+    "name": "net/minecraft/client/particle/ParticleManager$3",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  },
+  "net/minecraft/client/particle/ParticleManager$4": {
+    "name": "net/minecraft/client/particle/ParticleManager$4",
+    "interfaces": [
+      "net/minecraft/crash/ICrashReportDetail"
+    ]
+  }
+}

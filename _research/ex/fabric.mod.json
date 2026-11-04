@@ -1,0 +1,36 @@
+{
+	"schemaVersion": 1,
+	"id": "exparticle",
+	"version": "1.0.0",
+	"name": "ExParticle",
+	"description": "添加粒子效果指令",
+	"authors": [
+		"Is_GK"
+	],
+	"contact": {
+		"homepage": "https://github.com/Islenauts_GK/ExParticle",
+		"sources": "https://github.com/Islenauts_GK/ExParticle"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/exparticle/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.isgk.exparticle.ExParticle"
+		],
+		"client": [
+			"com.isgk.exparticle.ExParticleClient"
+		]
+	},
+	"mixins": [
+		"exparticle.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.7.4",
+		"fabric": "*",
+		"minecraft": "1.16.x"
+	},
+	"suggests": {
+		"another-mod": "*"
+	}
+}

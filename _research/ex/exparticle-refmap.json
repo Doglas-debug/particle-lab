@@ -1,0 +1,44 @@
+{
+  "mappings": {
+    "com/isgk/exparticle/mixin/IParticleMixin": {
+      "colorBlue": "field_3859:F",
+      "X": "field_3874:D",
+      "Y": "field_3854:D",
+      "Z": "field_3871:D",
+      "velocityX": "field_3852:D",
+      "colorRed": "field_3861:F",
+      "colorGreen": "field_3842:F",
+      "velocityZ": "field_3850:D",
+      "velocityY": "field_3869:D",
+      "age": "field_3866:I",
+      "colorAlpha": "field_3841:F"
+    },
+    "com/isgk/exparticle/mixin/ParticleManagerMixin": {
+      "tickParticles": "Lnet/minecraft/class_702;method_3048(Ljava/util/Collection;)V",
+      "tickParticle(Lnet/minecraft/client/particle/Particle;)V": "Lnet/minecraft/class_702;method_3059(Lnet/minecraft/class_703;)V",
+      "net.minecraft.client.particle.Particle.tick()V": "Lnet/minecraft/class_703;method_3070()V"
+    }
+  },
+  "data": {
+    "named:intermediary": {
+      "com/isgk/exparticle/mixin/IParticleMixin": {
+        "colorBlue": "field_3859:F",
+        "X": "field_3874:D",
+        "Y": "field_3854:D",
+        "Z": "field_3871:D",
+        "velocityX": "field_3852:D",
+        "colorRed": "field_3861:F",
+        "colorGreen": "field_3842:F",
+        "velocityZ": "field_3850:D",
+        "velocityY": "field_3869:D",
+        "age": "field_3866:I",
+        "colorAlpha": "field_3841:F"
+      },
+      "com/isgk/exparticle/mixin/ParticleManagerMixin": {
+        "tickParticles": "Lnet/minecraft/class_702;method_3048(Ljava/util/Collection;)V",
+        "tickParticle(Lnet/minecraft/client/particle/Particle;)V": "Lnet/minecraft/class_702;method_3059(Lnet/minecraft/class_703;)V",
+        "net.minecraft.client.particle.Particle.tick()V": "Lnet/minecraft/class_703;method_3070()V"
+      }
+    }
+  }
+}

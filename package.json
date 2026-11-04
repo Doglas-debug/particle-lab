@@ -1,0 +1,11 @@
+{
+  "name": "colorblock-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "colorBlock / ExParticle 粒子指令编辑器：表达式引擎 + 指令双向转换 + 逐 tick 仿真预览",
+  "scripts": {
+    "test": "node test/run_all.mjs",
+    "diff": "node test/diff_engine.mjs"
+  }
+}

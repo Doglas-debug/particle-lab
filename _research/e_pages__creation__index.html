@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1">
+		<title></title>
+		<link rel="stylesheet" href="css/PC.css">
+		<link rel="stylesheet" href="./assets/plugins/bootstrap/font/bootstrap-icons.min.css">
+		<script src="./assets/plugins/jQuery/jQuery v3.6.0.min.js"></script>
+		<script src="js/basic/myJQueryMethod.js"></script>
+	</head>
+	<body>
+		<div class="custom-loader"></div>
+		<div id="app">
+			<nav>
+				<button data-mode="colorblock">colorblock 粒子</button>
+				<button data-mode="Fourier">傅里叶级数</button>
+			</nav>
+			
+			<div class="sildeArea">
+				<div class="parameter-group" id="colorblock" data-outType="command">
+					<table border="0">
+						<tr class="preserve">
+							<td>版本：</td>
+							<td>
+								<select id="version" tip="选择您想使用的游戏版本。<br><red>注意：</red>选择的版本需要对应使用指令的游戏版本，非则无效">
+									<option value="1.16.5">1.16.5</option>
+									<option value="1.12.2">1.12.2</option>
+								</select>
+							</td>
+							<td></td>
+							<td></td>
+						</tr>
+						<tr class="preserve">
+							<td>模式：</td>
+							<td>
+								<select id="mode">
+									<option value="origin"> 原版 </option>
+									<option value="normal"> 随机 </option>
+									<option value="parameter"> 直角坐标 </option>
+									<option value="polarparameter"> 极坐标 </option>
+									<option value="conditional"> 条件 </option>
+									<option value="image"> 图像打印 </option>
+									<!-- <option value="else"> 其他 </option> -->
+								</select>
+							</td>
+						</tr>
+						<tr class="preserve">
+							<td>粒子名称：</td>
+							<td><select id="particleName" tip="选择您所需要展示的粒子效果。"></select></td>
+							<td align="center" tip="夜间或黑暗环境粒子<blue>发光</blue>效果。">
+				
+								夜发光：<span class="flash" style="color: #00b600">yes</span>
+							</td>
+						</tr>
+				
+						<tr class="preserve">
+							<td>命令生成：</td>
+							<td><button id="generate" tip="将指令粘贴在装有 colorblock mod 的命令方块中，用红石激活查看效果。"> 复制指令 </button></td>
+						</tr>
+				
+						<datalist id="speed_hideExpression">
+							<option
+								value="a=0.05;(vx,,vy,,vz)=(-sin(a),0,-cos(a),,0,1,0,,cos(a),0,-sin(a))*(x*2*sin(a),,0.1,,z*2*sin(a))">
+								旋转 </option>
+							<option value="cr=sin(t/7)/2+0.5;cg=sin(t/5)/2+0.5;cb=sin(t/3)/2+0.5"> RGB变色
+							</option>
+							<option value="(vx,vy,vz)=((random(),random(),random())-0.5)*t/100"> 随机移动 </option>
+							<option value="vy=0.1"> 漂浮 </option>
+							<option value="null"> 无速度 </option>
+						</datalist>
+						
+						<datalist id="parameter_hideExpression">
+							<option value="x=t;y=t"> 一次函数 </option>
+							<option value="x=t;y=t^2"> 二次函数 </option>
+							<option value="x=t;y=sin(t)"> 三角函数 </option>
+						</datalist>
+						
+						<datalist id="polarparameter_hideExpression">
+							<option value="dis=1;s1=0;s2=t"> 圆 </option>
+							<option value="s1,s2,dis=t*10,t*PI/20,1"> 球 </option>
+							<option value="s1,s2,dis=t*10,t*PI/200,t%2+10"> 散点圈 </option>
+						</datalist>
+						
+						<datalist id="conditional_hideExpression">
+							<option value="(abs(y)==0.5&!(abs(z)<0.5))|(abs(x)==0.5&(!(abs(z)<0.5)|!(abs(y)<0.5)))"> 正方体 </option>
+						</datalist>
+					</table>
+					<br>
+
+					<div class="tools">
+
+					</div>
+				</div>
+				<div class="parameter-group" id="Fourier" data-outType="draw2D">
+					
+					<div class="tools">
+						<button class="setmore">更多设置</button>
+					</div>
+					
+					<br>
+					<table class="RotorTitle">
+						<tr>
+							<td>旋转因子</td>
+							<td>半径（r）</td>
+							<td>转速（rev）</td>
+							<td>初始角（ir）</td>
+						</tr>
+					</table>
+					<div class="container">
+						<table class="RotorGroup">
+						</table>
+						<div class="add_and_delete_Rotor">
+							<button class="deleteRotor"> 删减旋转子 </button>
+							<button class="addRotor"> 添加旋转子 </button>
+						</div>
+					</div>
+				</div>
+						
+				<div class="outputs active">
+					<fieldset class="output" id="draw2D">
+						<legend>命令输出窗口</legend>
+						<div class="copyCommandBox">
+							<button id="btnV1_16_5">复制 - 1.16.5</button>
+							<button id="btnV1_12_2">复制 - 1.12.2</button>
+						</div>
+						<canvas class="drawBoard"></canvas>
+					</fieldset>
+				</div>
+			</div>
+		</div>
+		<div class="blackCover"></div>
+	</body>
+	
+	<script src="js/main.js" type="module"></script>
+</html>
