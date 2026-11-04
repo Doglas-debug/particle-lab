@@ -28,3 +28,17 @@ ref/classes/
 # Python
 __pycache__/
 *.py[cod]
+
+# 26.3 模组工程（mod/.gitignore 已挡 .gradle/ build/，这里再兜一层）
+mod/build/
+mod/.gradle/
+
+# 本地构建工具链：JDK、Gradle 发行包、Fabric 官方示例工程，全部可重下（合计 1.1G）
+_tools/
+
+# 游戏运行日志（含 *.log.gz，上面的 *.log 规则挡不住）
+logs/
+
+# 3D 参考实现的依赖 jar（joml）
+ref3/lib/*.jar
+_research/tools/*.tiny

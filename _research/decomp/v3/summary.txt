@@ -1,0 +1,2 @@
+Summary for _research/jars/exparticle-1.21.1-neoforge-1.5.2.jar
+Decompiled with CFR 0.152

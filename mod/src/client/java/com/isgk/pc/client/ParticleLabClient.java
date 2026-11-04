@@ -1,0 +1,33 @@
+package com.isgk.pc.client;
+
+import com.isgk.pc.client.command.ParticleLabCommand;
+import com.isgk.pc.client.command.ParticleRunner;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
+/**
+ * 客户端入口。
+ *
+ * <p>这个模组整体是客户端侧的：粒子只存在于客户端，表达式也在客户端求值，
+ * 指令直接用 Fabric 的客户端指令 API 注册。因此：
+ * <ul>
+ *   <li>服务端不需要装本模组；</li>
+ *   <li>不需要任何自定义网络包（原版那 23 个 {@code *Payload} 在这里全部省掉）；</li>
+ *   <li>代价是别人看不到你生成的粒子 —— 对单机与"给自己用"来说这正是想要的。</li>
+ * </ul>
+ *
+ * <p>两个 tick 回调必须都注册：tick 系子命令的语义是"这一刻铺完一批，下一批排到下一刻"，
+ * 而排队分"刻开始"与"刻结束"两段（原因是原版就这么分的，踩过才知道为什么：
+ * 刻结束排的任务如果立刻跑，会在同一刻生成两批）。
+ */
+public final class ParticleLabClient implements ClientModInitializer {
+    public static final String MOD_ID = "particle-lab";
+
+    @Override
+    public void onInitializeClient() {
+        ClientTickEvents.START_CLIENT_TICK.register(client -> ParticleRunner.onStartTick());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> ParticleRunner.onEndTick());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> DebugPipe.onClientTick());
+        ParticleLabCommand.register();
+    }
+}

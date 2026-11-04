@@ -1,0 +1,27 @@
+"""后台启动 26.3，脱离当前 shell（bash 的 timeout / 作业终止不会连带杀掉游戏）。"""
+
+import subprocess
+import sys
+
+sys.path.insert(0, r"E:/Minecraft-Particle/tools")
+import json
+import pathlib
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+from launch_263 import VERSION_JSON, build_command
+
+DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+
+version = json.loads(VERSION_JSON.read_text(encoding="utf-8"))
+cmd, missing = build_command(version, "SmoothWind")
+log = pathlib.Path(r"E:/Minecraft-Particle/_tools/tmp/mc.log")
+with log.open("wb") as fh:
+    proc = subprocess.Popen(
+        cmd,
+        stdout=fh,
+        stderr=subprocess.STDOUT,
+        creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+        close_fds=True,
+    )
+print(f"pid={proc.pid} log={log}")

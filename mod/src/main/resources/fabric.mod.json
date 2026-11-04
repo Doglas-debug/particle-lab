@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "particle-lab",
+  "version": "${version}",
+  "name": "Particle Lab",
+  "description": "用数学表达式驱动粒子：指令是文档的投影，表达式在运行时编译成字节码执行。",
+  "authors": [
+    "SmoothWind"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.isgk.pc.client.ParticleLabClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "particle-lab.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,66 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+version = project.version
+group = project.group
+
+base {
+    archivesName = project.mod_name
+}
+
+// 双 source set：mixin 与客户端类必须只在 client 侧加载。
+// 26.3 的 Particle 是纯客户端类，服务端根本不该看到它。
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "particle-lab" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+repositories {
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // 表达式层要用 ASM 在运行时生成字节码（这是原版模组的核心机制，不是可选的加速）
+    // fabric-loader 已经带 asm，但显式声明能让编译期也有 API 可用
+    compileOnly "org.ow2.asm:asm:9.10.1"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+    it.options.encoding = "UTF-8"
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+// 在配置阶段就把版本号抓成局部变量：configuration cache 不允许在任务执行期回读 project
+def modVersion = project.version
+def modName = project.mod_name
+
+processResources {
+    inputs.property "version", modVersion
+
+    filesMatching("fabric.mod.json") {
+        expand "version": modVersion
+    }
+}
+
+jar {
+    from("LICENSE") {
+        rename { "${it}_${modName}" }
+    }
+}

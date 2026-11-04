@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "com.isgk.pc.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ParticleMixin",
+    "ParticleGroupMixin",
+    "SingleQuadParticleMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}
