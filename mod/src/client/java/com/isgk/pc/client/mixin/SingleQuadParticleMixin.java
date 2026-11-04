@@ -1,9 +1,13 @@
 package com.isgk.pc.client.mixin;
 
 import com.isgk.pc.client.IColorAccess;
+import com.isgk.pc.client.IParticle;
 import net.minecraft.client.particle.SingleQuadParticle;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * 把 {@code SingleQuadParticle} 的四个颜色字段暴露给本模组。
@@ -13,6 +17,10 @@ import org.spongepowered.asm.mixin.Shadow;
  *
  * <p>{@code @Shadow} 只能在本混入自己的方法里用，所以这里把读写各包一层，
  * 由 {@link IColorAccess} 转给 {@code ParticleMixin}。
+ *
+ * <p>另外接管 {@code getQuadSize}：表达式里的 {@code size} 写回
+ * {@code ParticleMixin.customSize}，但原版渲染只读 {@code quadSize} 字段，
+ * 没有 setter 也没有中间层。不在这里拦一道，{@code size=} 就完全不生效。
  */
 @Mixin(SingleQuadParticle.class)
 public abstract class SingleQuadParticleMixin implements IColorAccess {
@@ -54,5 +62,15 @@ public abstract class SingleQuadParticleMixin implements IColorAccess {
         this.gCol = green;
         this.bCol = blue;
         this.alpha = a;
+    }
+
+    @Inject(method = "getQuadSize", at = @At("HEAD"), cancellable = true)
+    protected void onGetQuadSize(float partialTick, CallbackInfoReturnable<Float> cir) {
+        if (this instanceof IParticle particle) {
+            double custom = particle.getCustomSize();
+            if (!Double.isNaN(custom)) {
+                cir.setReturnValue((float) custom);
+            }
+        }
     }
 }
