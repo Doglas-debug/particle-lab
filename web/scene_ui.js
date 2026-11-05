@@ -247,7 +247,28 @@ export class SceneUI {
   // -------------------------------------------------------------------------
 
   _bindCanvas() {
-    this.canvas.addEventListener('click', (e) => {
+    // 按下即定位，之后按住拖动就一路跟随——这是「拖播放头」的直觉含义。
+    // 拖拽期间把移动合并到下一个动画帧再发 seek：seek 是从 0 重跑整段场景，
+    // 一次拖动会经过几十个 tick，逐个都重跑会把主线程塞满。
+    let dragging = false;
+    let pendingTick = null;
+    let raf = 0;
+
+    const xToTick = (clientX) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const tick = Math.round(this._xToTick(clientX - rect.left));
+      return Number.isFinite(tick) && tick >= 0 ? tick : null;
+    };
+
+    const flush = () => {
+      raf = 0;
+      if (pendingTick === null) return;
+      const tick = pendingTick;
+      pendingTick = null;
+      this.onSeek?.(tick);
+    };
+
+    this.canvas.addEventListener('pointerdown', (e) => {
       const rect = this.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -258,10 +279,37 @@ export class SceneUI {
         this.onPickCommand?.(hit.event.command);
         return;
       }
-      // 空白处：把播放头挪过去
-      const tick = Math.round(this._xToTick(x));
-      if (Number.isFinite(tick) && tick >= 0) this.onSeek?.(tick);
+      dragging = true;
+      this.canvas.setPointerCapture?.(e.pointerId);
+      const tick = xToTick(e.clientX);
+      if (tick !== null) this.onSeek?.(tick);
     });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!dragging) {
+        // 不拖的时候给个可拖的提示，比默认箭头更能说明这块能做什么
+        const rect = this.canvas.getBoundingClientRect();
+        this.canvas.style.cursor = (e.clientY - rect.top) < AXIS_H ? 'ew-resize' : 'default';
+        return;
+      }
+      pendingTick = xToTick(e.clientX);
+      if (pendingTick === null || raf) return;
+      raf = requestAnimationFrame(flush);
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      const tick = xToTick(e.clientX);
+      if (tick !== null) this.onSeek?.(tick);
+      pendingTick = null;
+    };
+    this.canvas.addEventListener('pointerup', endDrag);
+    this.canvas.addEventListener('pointercancel', endDrag);
 
     this.canvas.addEventListener('dblclick', (e) => {
       // 双击事件 = 跳到那个 tick 并把指令灌进命令框（快速「从这里接着编」）

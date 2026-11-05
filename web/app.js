@@ -609,19 +609,27 @@ function download(name, text, mime) {
  * 粒子，粒子状态无法从某一帧直接算出（每颗都带着自己的 moveT 与 RNG 派生种子）。
  * 目标 tick 通常就在播放头附近，重跑几十上百 tick 是毫秒级的事。
  */
+// 拖动播放头时会连续发很多次 seek，而每次 seek 都要从 0 重跑。用一个代际号让
+// 后来者作废前面的：否则一次拖动排队的十几个 seek 会依次跑完才轮到最后一个，
+// 用户看到的是「松手后画面还在慢慢追」。
+let seekSeq = 0;
+
 async function seekScene(target) {
   if (!sceneMode) return;
+  const my = ++seekSeq;
   const scene = sceneUI.getScene();
   player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
   simTicks = 0;
   for (let t = 0; t < target; t++) {
     const pend = player.pending;
     if (pend) await pend;
+    if (my !== seekSeq) return;      // 有更新的一次 seek 在跑，这次直接放弃
     if (player.finished) break;
     player.step();
   }
   const pend = player.pending;
   if (pend) await pend;
+  if (my !== seekSeq) return;
   simTicks = player.tick;
   sceneUI.setPlayhead(player.tick);
   statusEl.innerHTML = `场景 · <span class="n">${player.particles.length}</span> 粒子 · ${player.running.length} 个仿真`;
