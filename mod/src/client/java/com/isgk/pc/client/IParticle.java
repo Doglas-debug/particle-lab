@@ -58,6 +58,19 @@ public interface IParticle {
      */
     void setVelocity(double vx, double vy, double vz);
 
+    double getVelocityX();
+
+    double getVelocityY();
+
+    double getVelocityZ();
+
+    /**
+     * 按原版 {@code Particle.move} 的语义移动（含碰撞裁剪、{@code stoppedByCollision}、
+     * {@code onGround} 更新）。{@code group change parameter} 必须用它而不是直接改坐标，
+     * 否则粒子会穿墙、并且和原版的停止判定脱节。
+     */
+    void moveBy(double dx, double dy, double dz);
+
     double getPosX();
 
     double getPosY();

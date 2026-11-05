@@ -24,6 +24,7 @@ loom {
 }
 
 repositories {
+    mavenCentral()
 }
 
 dependencies {
@@ -34,6 +35,15 @@ dependencies {
     // 表达式层要用 ASM 在运行时生成字节码（这是原版模组的核心机制，不是可选的加速）
     // fabric-loader 已经带 asm，但显式声明能让编译期也有 API 可用
     compileOnly "org.ow2.asm:asm:9.10.1"
+
+    // 视频解码：上游用 JavaCV（FFmpeg），但它要几百 MB 各平台 native，加起来比整个模组大两个数量级。
+    // jcodec 是纯 Java 的 H.264/MP4 解码器，2MB、无 native 依赖，正好够放一段视频。
+    // 代价：只认 MP4/MOV(H.264)、MJPEG、PNG 序列，不认 WebM/VP9/AV1 —— 命令会明确报这一点。
+    // include 让 loom 把 jar 塞进 META-INF/jars，模组自带解码器，玩家不用另装。
+    // 注意 implementation include(...) 而不是只写 include：include 只负责把 jar 打包进去，
+    // 不会把它加到编译类路径上 —— 只写 include 会让 import org.jcodec.* 全部报「程序包不存在」。
+    implementation include("org.jcodec:jcodec:0.2.5")
+    implementation include("org.jcodec:jcodec-javase:0.2.5")
 }
 
 tasks.withType(JavaCompile).configureEach {

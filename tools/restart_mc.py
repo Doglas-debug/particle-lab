@@ -58,6 +58,9 @@ def main():
             cmd,
             stdout=fh,
             stderr=subprocess.STDOUT,
+            # 工作目录必须是实例目录：模组的 ./particleImages 与 ./ 相对路径都靠它。
+            # 缺了这行，cwd 会继承本脚本的调用者（项目根），图就找不到。
+            cwd=str(INSTANCE),
             creationflags=0x00000008 | 0x00000200,   # DETACHED_PROCESS | NEW_PROCESS_GROUP
             close_fds=True,
         )

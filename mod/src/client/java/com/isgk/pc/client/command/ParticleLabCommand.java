@@ -8,7 +8,11 @@ import com.isgk.pc.client.command.arg.DefaultedArgumentType;
 import com.isgk.pc.client.command.arg.EnumArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
 import com.isgk.pc.expr.ExpressionUtil;
+import com.isgk.pc.expr.GlobalVariableUtil;
+import com.isgk.pc.expr.UserFunction;
+import com.isgk.pc.expr.UserFunctionUtil;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -19,8 +23,10 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -67,7 +73,22 @@ public final class ParticleLabCommand {
                 .then(parameter("rgba-polar-parameter", true, false, true))
                 .then(parameter("rgba-tick-parameter", false, true, true))
                 .then(parameter("rgba-tick-polar-parameter", true, true, true))
-                .then(group());
+                .then(customParameter())
+                .then(customNormal())
+                .then(customConditional())
+                .then(group())
+                .then(globalVariable())
+                .then(userFunction())
+                .then(new ImageCommands(buildContext).image())
+                .then(new ImageCommands(buildContext).imageMatrix())
+                .then(new ImageCommands(buildContext).customImage())
+                .then(new ImageCommands(buildContext).customImageMatrix())
+                .then(new TextCommands(buildContext).text())
+                .then(new VideoCommands(buildContext).video())
+                .then(new VideoCommands(buildContext).videoMatrix())
+                .then(new VideoCommands(buildContext).customVideo())
+                .then(new VideoCommands(buildContext).customVideoMatrix())
+                .then(stats());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -103,6 +124,396 @@ public final class ParticleLabCommand {
     private static int clearCache() {
         ParticleRunner.clearCache();
         ClientMessages.info("已清除表达式缓存。");
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ custom-* 系列
+
+    /**
+     * {@code custom-parameter <normal|polar|tick|tick-polar> <粒子> <坐标> <begin> <end> "<表达式>"
+     * [step] [cpt] [速度表达式] [速度步长] [组]}。
+     *
+     * <p>与 {@code parameter} 的区别：表达式除了写 {@code x/y/z}（或 {@code dis/s1/s2}），
+     * 还能写 {@code size / light / gravity / friction / cr/cg/cb/alpha / vx/vy/vz / age}，
+     * 每个粒子按自己那份 data 生成。命令行因此不再接收颜色与速度 —— 它们必然来自表达式，
+     * 留在命令行只会产生"给了但被覆盖"的歧义。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> customParameter() {
+        LiteralArgumentBuilder<FabricClientCommandSource> node = ClientCommands.literal("custom-parameter");
+        node.then(customParameterMode("normal", false, false));
+        node.then(customParameterMode("polar", true, false));
+        node.then(customParameterMode("tick", false, true));
+        node.then(customParameterMode("tick-polar", true, true));
+        return node;
+    }
+
+    private static LiteralArgumentBuilder<FabricClientCommandSource> customParameterMode(
+            String literal, boolean polar, boolean tick) {
+        RequiredArgumentBuilder<FabricClientCommandSource, String> group =
+                ClientCommands.argument("group", StringArgumentType.string())
+                        .executes(ctx -> runCustomParameter(ctx, polar, tick,
+                                StringArgumentType.getString(ctx, "group")));
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
+                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                        .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
+                        .then(group);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
+                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                        .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
+                        .then(speedStep);
+
+        ArgumentBuilder<FabricClientCommandSource, ?> afterStep = speedExpr;
+        if (tick) {
+            RequiredArgumentBuilder<FabricClientCommandSource, Integer> cpt =
+                    ClientCommands.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
+                            .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
+                            .then(speedExpr);
+            afterStep = cpt;
+        }
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> step =
+                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                        .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
+                        .then(afterStep);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> expression =
+                ClientCommands.argument("expression", StringArgumentType.string())
+                        .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
+                        .then(step);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> end =
+                ClientCommands.argument("end", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, 10.0))
+                        .then(expression);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> begin =
+                ClientCommands.argument("begin", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, -10.0))
+                        .then(end);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
+                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(begin);
+
+        return ClientCommands.literal(literal)
+                .then(ClientCommands.argument("name", particleArg()).then(pos));
+    }
+
+    /** custom 系的执行体：颜色/速度/寿命全部留给表达式，命令行只给形状参数。 */
+    private static int runCustomParameter(CommandContext<FabricClientCommandSource> ctx,
+                                          boolean polar, boolean tick, String group) {
+        ParticleSpec spec = baseSpec(ctx);
+        if (spec == null) {
+            return 0;
+        }
+        spec.polar = polar;
+        spec.tick = tick;
+        spec.begin = ctx.getArgument("begin", Double.class);
+        spec.end = ctx.getArgument("end", Double.class);
+        spec.expression = StringArgumentType.getString(ctx, "expression");
+        spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
+        spec.cpt = DefaultedArgumentType.IntArg.get(ctx, "cpt", tick ? 10 : 0);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = group;
+        ParticleRunner.customParameter(spec);
+        return 1;
+    }
+
+    /**
+     * {@code custom-normal <粒子> <坐标> <范围> "<表达式>" [数量] [寿命] [速度表达式] [速度步长] [组]}。
+     *
+     * <p>没有颜色与速度参数：它们来自表达式的 {@code cr/cg/cb/alpha} 与 {@code vx/vy/vz}。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> customNormal() {
+        RequiredArgumentBuilder<FabricClientCommandSource, String> group =
+                ClientCommands.argument("group", StringArgumentType.string())
+                        .executes(ctx -> runCustomNormal(ctx, StringArgumentType.getString(ctx, "group")));
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
+                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                        .executes(ctx -> runCustomNormal(ctx, null))
+                        .then(group);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
+                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                        .executes(ctx -> runCustomNormal(ctx, null))
+                        .then(speedStep);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Integer> count =
+                ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
+                        .executes(ctx -> runCustomNormal(ctx, null))
+                        .then(speedExpr);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> range =
+                ClientCommands.argument("range", Vec3ArgumentType.range3()).then(count);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> attr =
+                ClientCommands.argument("attr", StringArgumentType.string())
+                        .executes(ctx -> runCustomNormal(ctx, null))
+                        .then(range);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
+                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(attr);
+
+        return ClientCommands.literal("custom-normal")
+                .then(ClientCommands.argument("name", particleArg()).then(pos));
+    }
+
+    private static int runCustomNormal(CommandContext<FabricClientCommandSource> ctx, String group) {
+        ParticleSpec spec = baseSpec(ctx);
+        if (spec == null) {
+            return 0;
+        }
+        Vec3ArgumentType.Triple range = Vec3ArgumentType.get(ctx, "range");
+        spec.rx = range.x();
+        spec.ry = range.y();
+        spec.rz = range.z();
+        spec.attrExpression = StringArgumentType.getString(ctx, "attr");
+        spec.count = DefaultedArgumentType.IntArg.get(ctx, "count", 1);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = group;
+        ParticleRunner.customNormal(spec);
+        return 1;
+    }
+
+    /**
+     * {@code custom-conditional <粒子> <坐标> <范围> "<表达式>" [步长] [寿命] [速度表达式] [速度步长] [组]}。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> customConditional() {
+        RequiredArgumentBuilder<FabricClientCommandSource, String> group =
+                ClientCommands.argument("group", StringArgumentType.string())
+                        .executes(ctx -> runCustomConditional(ctx, StringArgumentType.getString(ctx, "group")));
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
+                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                        .executes(ctx -> runCustomConditional(ctx, null))
+                        .then(group);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
+                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                        .executes(ctx -> runCustomConditional(ctx, null))
+                        .then(speedStep);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> step =
+                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                        .executes(ctx -> runCustomConditional(ctx, null))
+                        .then(speedExpr);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> condition =
+                ClientCommands.argument("condition", StringArgumentType.string())
+                        .executes(ctx -> runCustomConditional(ctx, null))
+                        .then(step);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> range =
+                ClientCommands.argument("range", Vec3ArgumentType.range3()).then(condition);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, String> attr =
+                ClientCommands.argument("attr", StringArgumentType.string())
+                        .executes(ctx -> runCustomConditional(ctx, null))
+                        .then(range);
+
+        RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
+                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(attr);
+
+        return ClientCommands.literal("custom-conditional")
+                .then(ClientCommands.argument("name", particleArg()).then(pos));
+    }
+
+    private static int runCustomConditional(CommandContext<FabricClientCommandSource> ctx, String group) {
+        ParticleSpec spec = baseSpec(ctx);
+        if (spec == null) {
+            return 0;
+        }
+        Vec3ArgumentType.Triple range = Vec3ArgumentType.get(ctx, "range");
+        spec.rx = range.x();
+        spec.ry = range.y();
+        spec.rz = range.z();
+        spec.attrExpression = StringArgumentType.getString(ctx, "attr");
+        spec.expression = StringArgumentType.getString(ctx, "condition");
+        spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = group;
+        ParticleRunner.customConditional(spec);
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ stats
+
+    /**
+     * {@code /particlex stats}：把当前状态打成一行数字。
+     *
+     * <p>存在的理由是验证成本。靠截图看"粒子出来没有"每轮要几十秒，而且对"数量对不对"、
+     * "新速度是不是真的生效"这类问题根本看不出来。这里直接问引擎：
+     * 当前活着的粒子数、指定组的大小、几个代表粒子的位置与速度。
+     * 有了它，实机验证从"看图"变成"比数字"。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> stats() {
+        LiteralArgumentBuilder<FabricClientCommandSource> count =
+                ClientCommands.literal("count").executes(ctx -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    // 26.3 的 countParticles() 返回的是给调试屏用的描述串，不是计数。
+                    String total = mc.particleEngine != null ? mc.particleEngine.countParticles() : "n/a";
+                    ClientMessages.info("引擎：" + total + "；本模组托管："
+                            + ParticleRunner.countManaged() + "；组数：" + ParticleRunner.groupCount());
+                    return ParticleRunner.countManaged();
+                });
+
+        LiteralArgumentBuilder<FabricClientCommandSource> dump =
+                ClientCommands.literal("dump")
+                        .then(ClientCommands.argument("group", StringArgumentType.string())
+                                .executes(ctx -> {
+                                    String group = StringArgumentType.getString(ctx, "group");
+                                    for (String line : ParticleRunner.describeGroup(group, 5)) {
+                                        ClientMessages.info(line);
+                                    }
+                                    return 1;
+                                }));
+
+        return ClientCommands.literal("stats").then(count).then(dump);
+    }
+
+    // ------------------------------------------------------------------ global-variable / user-function
+
+    /**
+     * {@code global-variable <define|undefine|peek> ...}。
+     *
+     * <p>原版把 define / undefine 做成服务端命令、发包给同维度的所有客户端，客户端只注册 peek。
+     * 我们没有服务端侧（模组纯客户端），而且这三个操作本就只影响本客户端的表达式求值，
+     * 所以全部落在本地 —— 行为等价，联机时也不用服务器装模组。
+     *
+     * <p>{@code type} 用 {@code word} 而不是固定枚举：原版是 {@code SuggestStringArgumentType}，
+     * 只给补全、不做校验，非法值在 {@code define} 里抛 {@code IllegalArgumentException}。
+     * 这里保持一致（见下方的 try/catch，把异常转成聊天栏错误）。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> globalVariable() {
+        LiteralArgumentBuilder<FabricClientCommandSource> undefine =
+                ClientCommands.literal("undefine")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> defineGlobalVariable(ctx, null)));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> define =
+                ClientCommands.literal("define")
+                        .then(ClientCommands.argument("type", StringArgumentType.word())
+                                .then(ClientCommands.argument("name", StringArgumentType.word())
+                                        .then(ClientCommands.argument("value", StringArgumentType.string())
+                                                .executes(ctx -> defineGlobalVariable(
+                                                        ctx, StringArgumentType.getString(ctx, "type"))))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> peek =
+                ClientCommands.literal("peek")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> peekGlobalVariable(ctx)));
+
+        return ClientCommands.literal("global-variable")
+                .then(define)
+                .then(undefine)
+                .then(peek);
+    }
+
+    /** {@code type == null} 表示 undefine。 */
+    private static int defineGlobalVariable(CommandContext<FabricClientCommandSource> ctx, String type) {
+        String name = StringArgumentType.getString(ctx, "name");
+        if (type == null) {
+            GlobalVariableUtil.undefine(name);
+            ClientMessages.info("已删除全局变量 '" + name + "'。");
+            return 1;
+        }
+        String value = StringArgumentType.getString(ctx, "value");
+        try {
+            switch (type) {
+                case "int" -> GlobalVariableUtil.define(name, GlobalVariableUtil.Type.Integer,
+                        Integer.parseInt(value));
+                case "double" -> GlobalVariableUtil.define(name, GlobalVariableUtil.Type.Double,
+                        Double.parseDouble(value));
+                case "quat" -> GlobalVariableUtil.define(name, GlobalVariableUtil.Type.Quaternion,
+                        ExpressionUtil.toQuaternion(value));
+                default -> {
+                    ClientMessages.error(new IllegalArgumentException("未知类型 '" + type + "'，可选 int / double / quat。"));
+                    return 0;
+                }
+            }
+        } catch (RuntimeException e) {
+            ClientMessages.error(e);
+            return 0;
+        }
+        ClientMessages.info("已定义全局变量 '" + name + "' = " + value + "（" + type + "）。");
+        return 1;
+    }
+
+    private static int peekGlobalVariable(CommandContext<FabricClientCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "name");
+        ctx.getSource().sendFeedback(Component.literal(GlobalVariableUtil.peek(name)));
+        return 1;
+    }
+
+    /**
+     * {@code user-function <define|undefine|list> ...}。
+     *
+     * <p>名字与每个形参都要过 {@code ^[a-zA-Z_][a-zA-Z0-9_]*$}（上游 {@code UserFunctionCommand}
+     * 的 {@code validator}）。不校验的话，非法名字会一路进到 ASM 生成阶段才炸，
+     * 报错位置离用户输入很远。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> userFunction() {
+        LiteralArgumentBuilder<FabricClientCommandSource> list =
+                ClientCommands.literal("list").executes(ctx -> listUserFunctions());
+
+        LiteralArgumentBuilder<FabricClientCommandSource> undefine =
+                ClientCommands.literal("undefine")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> undefineUserFunction(ctx)));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> define =
+                ClientCommands.literal("define")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .then(ClientCommands.argument("args", StringArgumentType.string())
+                                        .then(ClientCommands.argument("body", StringArgumentType.string())
+                                                .executes(ctx -> defineUserFunction(ctx)))));
+
+        return ClientCommands.literal("user-function")
+                .then(define)
+                .then(undefine)
+                .then(list);
+    }
+
+    private static final java.util.regex.Pattern IDENTIFIER =
+            java.util.regex.Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_]*$");
+
+    private static int defineUserFunction(CommandContext<FabricClientCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "name");
+        String args = StringArgumentType.getString(ctx, "args");
+        String body = StringArgumentType.getString(ctx, "body");
+        if (!IDENTIFIER.matcher(name).matches()) {
+            ClientMessages.error(new IllegalArgumentException("函数名 '" + name + "' 不是合法标识符。"));
+            return 0;
+        }
+        for (String a : args.split(",")) {
+            if (!a.isBlank() && !IDENTIFIER.matcher(a.trim()).matches()) {
+                ClientMessages.error(new IllegalArgumentException("形参 '" + a.trim() + "' 不是合法标识符。"));
+                return 0;
+            }
+        }
+        try {
+            UserFunctionUtil.define(name, UserFunction.create(name, args, body));
+        } catch (RuntimeException e) {
+            ClientMessages.error(e);
+            return 0;
+        }
+        ClientMessages.info("已定义函数 '" + name + "(" + args + ")'。");
+        return 1;
+    }
+
+    private static int undefineUserFunction(CommandContext<FabricClientCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "name");
+        UserFunctionUtil.undefine(name);
+        ClientMessages.info("已删除函数 '" + name + "'。");
+        return 1;
+    }
+
+    private static int listUserFunctions() {
+        List<String> names = UserFunctionUtil.list();
+        ClientMessages.info(names.isEmpty() ? "当前没有自定义函数。" : "自定义函数：" + String.join(", ", names));
         return 1;
     }
 
@@ -402,16 +813,16 @@ public final class ParticleLabCommand {
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> changePosArg =
                 ClientCommands.argument("pos", ClientVec3Argument.vec3())
-                        .executes(ctx -> runGroupChange(ctx, StringArgumentType.getString(ctx, "expression")));
+                        .executes(ctx -> runGroupChange(ctx, null, ClientVec3Argument.resolve(ctx, "pos")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeCondArg =
                 ClientCommands.argument("conditionalExpression", StringArgumentType.string())
-                        .executes(ctx -> runGroupChange(ctx, StringArgumentType.getString(ctx, "expression")))
+                        .executes(ctx -> runGroupChange(ctx, StringArgumentType.getString(ctx, "conditionalExpression"), null))
                         .then(changePosArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeExprArg =
                 ClientCommands.argument("expression", StringArgumentType.string())
-                        .executes(ctx -> runGroupChange(ctx, StringArgumentType.getString(ctx, "expression")))
+                        .executes(ctx -> runGroupChange(ctx, null, null))
                         .then(changeCondArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeGroupArg =
@@ -438,31 +849,18 @@ public final class ParticleLabCommand {
     }
 
     /**
-     * 改一组粒子的运动。
+     * 改一组粒子的运动。两个 {@code type} 的语义差别在 {@link ParticleRunner#changeGroup} 里。
      *
-     * <p>{@code type} 有两种：{@code speedexpression}（换掉速度表达式，即改变位移方式）
-     * 与 {@code parameter}（换掉位置表达式）。两者在这里都落到 {@code setExe}，
-     * 差别只在语义上 —— 原版也是同一个 {@code ParticleMixin.customMove} 消费它。
+     * <p>这里只负责从 brigadier 取参数：{@code expression} 恒有，
+     * {@code conditionalExpression} 与 {@code pos} 可选（未给出时传 null，
+     * 交给下游按"不过滤 / 原点"处理）。
      */
-    private static int runGroupChange(CommandContext<FabricClientCommandSource> ctx, String expression) {
+    private static int runGroupChange(CommandContext<FabricClientCommandSource> ctx,
+                                      String conditionalExpression, Vec3 center) {
         String type = ctx.getArgument("type", String.class);
         String group = StringArgumentType.getString(ctx, "group");
-        List<net.minecraft.client.particle.Particle> particles = ParticleRunner.getGroup(group);
-        if (particles.isEmpty()) {
-            ClientMessages.warn("组 '" + group + "' 里没有粒子。");
-            return 0;
-        }
-        var exe = ExpressionUtil.parse(expression);
-        for (var particle : particles) {
-            if (!particle.isAlive()) {
-                continue;
-            }
-            IParticle ip = (IParticle) particle;
-            ip.setExe(exe);
-            ip.setStep(1.0);
-            ip.setCustomMove(exe != null);
-        }
-        ClientMessages.info("已更新组 '" + group + "' 的 " + type + "。");
+        String expression = StringArgumentType.getString(ctx, "expression");
+        ParticleRunner.changeGroup(type, group, expression, conditionalExpression, center);
         return 1;
     }
 
@@ -499,7 +897,7 @@ public final class ParticleLabCommand {
      * 所以这个强转是安全的 —— 比复制一份解析器省事，也不会随版本漂移。
      */
     @SuppressWarnings("unchecked")
-    private static CommandContext<net.minecraft.commands.CommandSourceStack> toStackContext(
+    static CommandContext<net.minecraft.commands.CommandSourceStack> toStackContext(
             CommandContext<FabricClientCommandSource> ctx) {
         return (CommandContext<net.minecraft.commands.CommandSourceStack>) (CommandContext<?>) ctx;
     }

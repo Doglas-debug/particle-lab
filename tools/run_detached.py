@@ -8,7 +8,7 @@ import json
 import pathlib
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from launch_263 import VERSION_JSON, build_command
+from launch_263 import INSTANCE, VERSION_JSON, build_command
 
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -21,6 +21,8 @@ with log.open("wb") as fh:
         cmd,
         stdout=fh,
         stderr=subprocess.STDOUT,
+        # 与 restart_mc.py 同理：工作目录必须是实例目录，模组的 ./particleImages 靠它解析。
+        cwd=str(INSTANCE),
         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
         close_fds=True,
     )

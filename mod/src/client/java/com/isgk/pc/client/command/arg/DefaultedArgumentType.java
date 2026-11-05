@@ -43,6 +43,15 @@ public final class DefaultedArgumentType {
             return new DoubleArg(min, max, defaultValue);
         }
 
+        /** 可选字符串参数：没给时返回 {@code null}（而不是空串，调用方要靠它区分"没给"）。 */
+        public static String getStringOrNull(CommandContext<?> context, String name) {
+            try {
+                return context.getArgument(name, String.class);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+
         public static double get(CommandContext<?> context, String name, double fallback) {
             try {
                 return context.getArgument(name, Double.class);

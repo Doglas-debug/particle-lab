@@ -32,6 +32,15 @@ public final class ParticleSpec {
 
     public int count = 1;
 
+    /**
+     * custom-* 系列的圆括号表达式：控制 size / light / gravity / friction / 颜色 / 速度 / 寿命。
+     *
+     * <p>custom-normal 与 custom-conditional 有<b>两个</b>表达式 —— 一个管形状
+     * （即 {@link #expression}），一个管属性（本字段）。custom-parameter 只有一个，
+     * 它同时充当两者，所以那边 {@code attrExpression} 保持 {@code null}。
+     */
+    public String attrExpression;
+
     public String expression;
     public double begin = -10.0;
     public double end = 10.0;
@@ -52,4 +61,44 @@ public final class ParticleSpec {
 
     /** 是否跨 tick 分批生成。 */
     public boolean tick;
+
+    // ---------------------------------------------------------------- 图像模式专用
+
+    /** 图片路径，相对 {@code <gameDir>/particleImages/}。 */
+    /**
+     * {@code text} 模式要栅格化的文字。
+     *
+     * <p>与图像模式的区别只在像素来源：那边读文件，这边用 {@link TextRenderer}
+     * 现画一张位图，之后的展开逻辑完全一样（逐像素、跳过全透明、按 dpb 换算间距）。
+     */
+    public String textContent;
+
+    public String imagePath;
+
+    /** 图片缩放比例：每个像素对应多少格（越小越密）。默认 0.1。 */
+    public double scaling = 0.1;
+
+    /** 绕各轴旋转了几个 90 度（由命令行角度除以 90 得到）。 */
+    public int xRotate;
+    public int yRotate;
+    public int zRotate;
+
+    /**
+     * 翻转方式：{@code 0} = not、{@code 1} = horizontally、{@code 2} = vertical。
+     *
+     * <p>保留三态而不是布尔量，因为 {@code vertical} 在上游是「翻转矩阵 + 额外转 180 度」两步，
+     * 压成布尔量就丢掉了其中一步。
+     */
+    public int flipMode;
+
+    /** 每格多少粒子（1/dpb 是缩放的倒数）。默认 10.0。 */
+    public double dpb = 10.0;
+
+    /**
+     * 可选的变换矩阵表达式（{@code image-matrix} 系列）。
+     *
+     * <p>{@code null} 表示不做二次变换。字符串由 {@code MatrixUtil.toMat} 解析：
+     * {@code "E3"} 是 3 阶单位阵，{@code "(1,2,,3,4)"} 是字面矩阵。
+     */
+    public String imageMatrix;
 }

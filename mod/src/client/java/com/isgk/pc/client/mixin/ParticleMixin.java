@@ -212,6 +212,26 @@ public abstract class ParticleMixin implements IParticle {
     }
 
     @Override
+    public double getVelocityX() {
+        return this.xd;
+    }
+
+    @Override
+    public double getVelocityY() {
+        return this.yd;
+    }
+
+    @Override
+    public double getVelocityZ() {
+        return this.zd;
+    }
+
+    @Override
+    public void moveBy(double dx, double dy, double dz) {
+        this.move(dx, dy, dz);
+    }
+
+    @Override
     public double getPosX() {
         return this.x;
     }
