@@ -125,16 +125,16 @@ src/command/      指令双向转换（Brigadier 词法 + parser + printer）
 src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命表
                   + 图片·文字·视频三个像素源）
 src/scene/        场景文档（Scene 图层+事件）、场景播放器、mcfunction 导出
-web/              编辑器（canvas 点云渲染 + 造型面板 + 图层树 + 时间轴，8 个文件）
+web/              编辑器（canvas 点云渲染 + 造型面板 + 图层树 + 时间轴，9 个文件）
 test/             十道检查：解析、仿真、custom 模式、造型库、场景时间轴、
                   场景存档、ExFunctions 差分、表达式差分、十万条随机
 particleImages/   图片素材（仓库自带 heart16.png / test8.png）
 particleVideos/   视频素材（仓库自带 test32.mp4，24fps / 96 帧 / 32×32）
 ref/              Java 参考实现（对拍基准，独立于 src/）
 tools/            构建、启动、发指令、截图比对、规格提取
-mod/              26.3 Fabric 模组（44 个 java 文件，约 8300 行）
+mod/              26.3 Fabric 模组（47 个 java 文件，约 8800 行）
 _research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/             八份文档，见下
+docs/             九份文档，见下
 ```
 
 `mod/` 内部：
@@ -365,6 +365,7 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 | [docs/场景编辑器.md](docs/场景编辑器.md) | 场景文档的数据模型、播放器语义、时间轴交互与 mcfunction 导出 |
 | [docs/造型库.md](docs/造型库.md) | 面向不会写表达式的人的形状 + 滑杆入口，以及四处非显然的写法决定 |
 | [docs/实机调试通道.md](docs/实机调试通道.md) | 模组内置的 HTTP 调试通道：六个端点、截图为什么不能在主线程等、它抓到的参数丢失 bug |
+| [docs/交接文档.md](docs/交接文档.md) | **换人/换会话先看这份**：怎么跑起来、八个不能忘的技术事实、还没做的事、环境现状 |
 
 ---
 
