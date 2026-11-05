@@ -558,3 +558,9 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 }
 
 #shape-list .item .name { font-size: 12.5px; }
+
+/* 场景模式下就地打开的造型面板：和数据面板之间加一条分隔，明确它属于场景编辑 */
+#shape-panel.scene-mode {
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}

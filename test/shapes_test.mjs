@@ -96,4 +96,56 @@ for (const shape of SHAPES) {
 console.log('边界值全部可解析');
 
 console.log(bad === 0 ? '\n全部通过' : `\n${bad} 条失败`);
+// ---------------------------------------------------------------------------
+// 自转不能改变半径
+//
+// 这一段是回归测试，对应一个真实 bug：原来 speedExpression 写成
+// `vx=-z*a;vz=x*a`，那是 sinθ≈θ、cosθ≈1 的一阶展开，每 tick 少抵消一点径向
+// 分量，半径乘 sqrt(1+a^2)。a=0.1 时 600 tick（30 秒）半径从 5 涨到 98.9，
+// 视觉上就是「球一边转一边被压扁」。
+//
+// 判据：转 600 tick 后，每颗粒子的 |xz| 必须和初始半径一致（相对误差 1e-3）。
+// 只比 |xz| 不比 |xyz|，因为旋转是绕 Y 轴的，y 本来就不该动。
+// ---------------------------------------------------------------------------
+console.log('\n== 自转 600 tick 半径不变 ==');
+const sphere = SHAPES.find((s) => s.id === 'sphere');
+for (const spin of [0.01, 0.05, 0.1, 0.2, 0.5]) {
+  const values = defaultValues(sphere);
+  values.spin = spin;
+  const { command } = buildShapeCommand('sphere', values);
+  let sim;
+  try {
+    sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 12345 });
+  } catch (e) {
+    bad++;
+    console.log(`✗ spin=${spin}: 构造失败 ${e.message}`);
+    continue;
+  }
+  // 一批铺点铺完才有稳定的一整圈粒子
+  for (let t = 0; t < 5; t++) sim.step();
+  const radiusOf = (p) => Math.hypot(p.x, p.z);
+  const before = sim.particles.filter((p) => !p.dead).map(radiusOf);
+  if (before.length === 0) {
+    bad++;
+    console.log(`✗ spin=${spin}: 没有粒子`);
+    continue;
+  }
+  const avg0 = before.reduce((a, b) => a + b, 0) / before.length;
+  for (let t = 0; t < 600; t++) sim.step();
+  const after = sim.particles.filter((p) => !p.dead).map(radiusOf);
+  if (after.length === 0) {
+    // 粒子死了不算失败（寿命到了），只是这条测不到
+    console.log(`- spin=${spin}: 600 tick 后粒子已全部消失，跳过`);
+    continue;
+  }
+  const avg1 = after.reduce((a, b) => a + b, 0) / after.length;
+  const rel = Math.abs(avg1 - avg0) / avg0;
+  const ok = rel < 1e-3;
+  if (!ok) bad++;
+  console.log(
+    `${ok ? '✓' : '✗'} spin=${spin}: 平均半径 ${avg0.toFixed(4)} → ${avg1.toFixed(4)}` +
+      `（相对变化 ${(rel * 100).toFixed(3)}%）`,
+  );
+}
+
 process.exitCode = bad === 0 ? 0 : 1;

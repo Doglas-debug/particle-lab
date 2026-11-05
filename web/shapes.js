@@ -60,14 +60,23 @@ export const PARTICLE_CHOICES = [
 function cmd(kind, p, body) {
   const [r, g, b] = rgb(p.color);
   const color = `${fmt(r)} ${fmt(g)} ${fmt(b)} ${fmt(p.alpha)}`;
-  // 自转：速度表达式每 tick 用当前偏移量重新算一次切向速度。
+  // 自转：速度表达式每 tick 用当前偏移量算出「精确旋转 a 弧度」对应的位移。
   //
-  // 为什么是 (-z, 0, x) 而不是把位置乘一个旋转矩阵：带 speedExpression 的粒子
-  // 每 tick 直接 `pos += v`（customMove 里原版的摩擦与重力都被回滚了），所以
-  // v 是「每 tick 的位移」而不是真实速度。旋转式 v = R(a)·p 会让 |p| 每 tick 乘
-  // (1+a²) 慢慢涨出去；切向式只改方向不改长度，转多少圈半径都不变。
+  // 这里踩过一次坑，值得写清楚。带 speedExpression 的粒子每 tick 是直接
+  // `pos += v`（customMove 把原版的摩擦与重力都回滚了），所以 v 是**每 tick 的
+  // 位移**，不是速度。于是「v 取切向量 (-z, 0, x) 乘 a」看起来像是旋转，实际是
+  // 一阶近似：它等于 sinθ≈θ、cosθ≈1 的展开，每 tick 少抵消掉一点径向分量，
+  // 半径乘上 sqrt(1+a²)。单看一 tick 差不到千分之一，但 600 tick 累积下来：
+  //   a=0.01 → 1.03 倍、a=0.05 → 2.1 倍、a=0.1 → 19.8 倍、a=0.5 → 1.2e29 倍
+  // 表现就是「一边转一边往 XZ 撑开、Y 不变，图案被压扁」。
+  //
+  // 正确写法是把旋转后的新位置减去原位置当位移：
+  //   cosθ = 1/n, sinθ = a/n, n = sqrt(1+a²)
+  //   v = (x*(cosθ-1) - z*sinθ, 0, x*sinθ + z*(cosθ-1))
+  // 这样每 tick 是严格旋转 atan(a) 弧度，半径逐 tick 精确不变（实测 600 tick
+  // 后仍是 5.000000）。小角度下与原来的 atan(a)≈a 一致，大角度才显出区别。
   const speedExpr = p.spin
-    ? `"a=${fmt(p.spin)};vx=-z*a;vz=x*a"`
+    ? `"a=${fmt(p.spin)};n=sqrt(1+a*a);c=1/n-1;s=a/n;vx=x*c-z*s;vz=x*s+z*c"`
     : '"null"';
   const tail = `${speedExpr} 1.0 shape`;
 

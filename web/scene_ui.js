@@ -30,6 +30,8 @@ export class SceneUI {
    * @param {HTMLCanvasElement} opts.canvasEl 时间轴画布
    * @param {(command: string) => void} opts.onPickCommand 点事件时把指令灌进命令框
    * @param {() => void} opts.onChange     场景结构变了（需要重跑）
+   * @param {() => boolean} [opts.onPreviewCommand] 「替换选中事件」预览时调用：
+   *        返回 true 表示已经就地替换、只重播当前层（不必整场从 0 重跑）
    */
   constructor({ listEl, canvasEl, onPickCommand, onChange }) {
     this.listEl = listEl;
@@ -37,6 +39,7 @@ export class SceneUI {
     this.ctx = canvasEl.getContext('2d');
     this.onPickCommand = onPickCommand;
     this.onChange = onChange || (() => {});
+    this.onPreviewCommand = null;   // 由 app.js 注入，见 replaySelected / hasSelection
     this.scene = { version: 1, layers: [] };
     this.playhead = 0;
     this.selected = null; // { layerId, index }
@@ -108,14 +111,49 @@ export class SceneUI {
     return true;
   }
 
-  /** 把选中的事件换成新指令。 */
-  replaceSelectedCommand(command) {
+  /**
+   * 把选中的事件换成新指令。
+   *
+   * `silent` 时不调 onChange：`onChange` 在 app.js 里是「整场从 0 重跑 + 重新
+   * 对准相机」，编辑指令时每敲一个字都那样重建一次太贵，也没必要。静默替换后
+   * 由调用方决定怎么重播（见 applyToSelected）。
+   */
+  replaceSelectedCommand(command, { silent = false } = {}) {
     if (!this.selected || this.selected.index < 0) return false;
     const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
     if (!layer || !layer.events[this.selected.index]) return false;
     layer.events[this.selected.index].command = command;
     this.render();
-    this.onChange();
+    if (!silent) this.onChange();
+    return true;
+  }
+
+  /** 当前是否选中了某条事件（不是只选中了图层）。 */
+  hasSelection() {
+    return !!(this.selected && this.selected.index >= 0);
+  }
+
+  /** 选中事件当前的指令（没选中就是空串）。 */
+  selectedCommand() {
+    if (!this.hasSelection()) return '';
+    const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+    const event = layer && layer.events[this.selected.index];
+    return event ? event.command : '';
+  }
+
+  /**
+   * 场景模式下「编辑选中的那条事件」的唯一入口。
+   *
+   * 换指令必须走**替换**，不能走「加到图层」——后者是新增事件，同一 tick 会
+   * 留下两条、旧的那条还在跑，用户看到的就是「改了没反应」（这正是修之前
+   * 的行为）。替换本身是静默的，重播交给 onPreviewCommand：它保存播放头位置
+   * 重跑一遍，不重新对准相机，比整场 restart 便宜得多。
+   */
+  applyToSelected(command) {
+    if (!this.hasSelection()) return false;
+    if (!this.replaceSelectedCommand(command, { silent: true })) return false;
+    if (this.onPreviewCommand) this.onPreviewCommand();
+    else this.onChange();
     return true;
   }
 
@@ -218,6 +256,7 @@ export class SceneUI {
         if (isSel) item.classList.add('on');
         item.appendChild(el('span', 'event-tick', `t${event.tick}`));
         item.appendChild(el('span', 'event-cmd', shortCommand(event.command)));
+        item.title = '点一下把指令载入命令框；改完点「替换选中事件」或直接 Ctrl+回车';
         item.onclick = () => {
           this.selected = { layerId: layer.id, index };
           this.render();
@@ -227,7 +266,7 @@ export class SceneUI {
       });
       box.appendChild(evBox);
 
-      const addEv = el('button', 'mini wide', '＋ 加当前指令到此图层');
+      const addEv = el('button', 'mini wide', '＋ 加当前指令到此图层（新增一条）');
       addEv.onclick = (e) => {
         e.stopPropagation();
         const cmd = this.onRequestCommand ? this.onRequestCommand() : '';

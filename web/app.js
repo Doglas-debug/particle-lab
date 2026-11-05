@@ -39,6 +39,10 @@ let player = null;       // 场景模式下的播放器（与 sim 互斥）
 let sceneUI = null;
 let shapeUI = null;
 let sceneMode = false;
+// 场景模式里可以就地打开造型面板生成指令（不用切到造型 tab 再复制回来）。
+let sceneShapeOpen = false;
+// 编辑选中事件时的防抖计时器（见 previewSceneCommand）
+let previewTimer = 0;
 // 上次会话恢复出来的图层数；0 表示没有存档。用于进入场景页时提示一次。
 let restoredLayers = 0;
 let simTicks = 0;
@@ -247,6 +251,11 @@ function showError(e, text) {
 }
 
 function addNotice(text, isErr) {
+  // 同一条提示已经压在最下面就跳过。场景里连点「替换选中事件」、或在没选中事件
+  // 时反复按 Ctrl+回车，会堆出十来个字完全一样的提示条，把画布上方糊住——实测
+  // 撞到过。判等用文本 + 是否错误，两条不同的提示仍然都保留。
+  const last = noticesEl.lastElementChild;
+  if (last && last.textContent === text && last.classList.contains('err') === !!isErr) return;
   noticesEl.appendChild(el('div', isErr ? 'notice err' : 'notice', text));
 }
 
@@ -358,6 +367,91 @@ function onSceneChanged() {
   restartScene();
 }
 
+/**
+ * 把编辑过的指令套到「选中的那条事件」上（场景模式）。
+ *
+ * 为什么不是加事件：加事件会在同一个 tick 留下第二条，旧的那条还在跑，
+ * 用户看到的是「改了没反应」。这也正是修之前的行为。
+ */
+function applyCommandToSelected(cmd, { strict = true } = {}) {
+  if (!sceneMode) return false;
+  if (!sceneUI.hasSelection()) {
+    if (strict) addNotice('先在时间轴上点一个事件，再改指令或点「替换选中事件」。', true);
+    return false;
+  }
+  const text = cmd || commandBox.value.trim();
+  if (!text) {
+    if (strict) addNotice('命令框是空的。', true);
+    return false;
+  }
+  const upgraded = upgradeLegacyCommand(text);
+  // 边打字边预览时指令必然有半截状态（`particlex normal ~` 少参数）。这种中间
+  // 状态**不能**写进事件：写进去就把用户原来那条好指令毁掉了，而且随手一个停顿
+  // 就会落盘。所以先试解析，解析不了就保持原样，等下一次输入。
+  try {
+    parseCommand(upgraded);
+  } catch (e) {
+    if (strict) addNotice(`指令还不完整：${e.message}`, true);
+    return false;
+  }
+  if (!sceneUI.applyToSelected(upgraded)) {
+    addNotice('替换失败：选中的事件已经不在了。', true);
+    return false;
+  }
+  // 静默替换不走 onChange，落盘得自己来——否则改完刷新页面又变回旧指令。
+  const saved = saveScene(sceneUI.getScene());
+  if (!saved.ok) addNotice(saved.error, true);
+  return true;
+}
+
+/**
+ * 命令框在场景模式下改字的防抖入口。
+ *
+ * 250ms 的理由：一次敲键到下一次通常 100ms 以内，250ms 能合掉一串连打；
+ * 再长会让「改完看着没反应」的时间变长。真正重播的代价是重跑几十上百 tick，
+ * 比整场 restartScene（含重新对准相机）便宜一个数量级。
+ */
+function previewSceneCommand() {
+  if (!sceneMode) return;
+  // 没选中事件时静默跳过：否则用户每敲一个字都会弹一条「先在时间轴上点一个
+  // 事件」，提示栏立刻变成刷屏。
+  if (!sceneUI.hasSelection()) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => applyCommandToSelected(undefined, { strict: false }), 250);
+}
+
+/**
+ * 按当前播放头重播场景，不重新对准相机。
+ *
+ * 和 seekScene 的区别只有两点：目标 tick 取当前播放头，以及播完不把 playing
+ * 关掉——用户是在编辑，不是在拖动预览。
+ */
+async function replaySceneToTick() {
+  if (!sceneMode) return;
+  // 清掉上一轮的错误：改好之后旧报错还挂着，会让人以为改的没生效。
+  noticesEl.innerHTML = '';
+  const target = Math.max(0, simTicks);
+  const my = ++seekSeq;
+  const scene = sceneUI.getScene();
+  player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+  simTicks = 0;
+  for (let t = 0; t < target; t++) {
+    const pend = player.pending;
+    if (pend) await pend;
+    if (my !== seekSeq) return;
+    if (player.finished) break;
+    player.step();
+  }
+  const pend = player.pending;
+  if (pend) await pend;
+  if (my !== seekSeq) return;
+  simTicks = player.tick;
+  sceneUI.setPlayhead(player.tick);
+  statusEl.innerHTML = `场景 · <span class="n">${player.particles.length}</span> 粒子 · ${player.running.length} 个仿真`;
+  tickbox.textContent = `tick ${player.tick} / ~${player.estimateTicks()}`;
+  drawCurrent();
+}
+
 // ---------------------------------------------------------------------------
 // 播放循环
 // ---------------------------------------------------------------------------
@@ -432,9 +526,13 @@ function selectTab(name) {
   // 四个 tab 对应三块互斥的左栏内容。造型面板是独立的 DOM，和列表、场景树都不共用，
   // 所以这里不能只切 #list 的显示，还要显式管另外两块。
   $('shape-list').hidden = name !== 'shape';
-  $('shape-panel').hidden = name !== 'shape';
+  // 场景模式也能用造型面板（#tl-shape 打开），所以不能只按当前 tab 判断。
+  $('shape-panel').hidden = name === 'shape' ? false : !(name === 'scene' && sceneShapeOpen);
   $('list').hidden = name === 'shape' || name === 'scene';
-  $('scene-list').hidden = name !== 'scene';
+  // 场景模式下开了造型面板时，左栏让位给形状列表：两个 flex:1 的列表并排会
+  // 各自挤成一半高度，哪个都不好用。关掉面板就切回图层树。
+  $('scene-list').hidden = name !== 'scene' || sceneShapeOpen;
+  $('shape-list').hidden = name === 'shape' ? false : !(name === 'scene' && sceneShapeOpen);
 
   if (name === 'scene') {
     enterSceneMode();
@@ -460,8 +558,17 @@ $('run').onclick = () => run(commandBox.value.trim());
 commandBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    run(commandBox.value.trim());
+    // 场景模式下 Ctrl+回车是「就地替换选中事件」，不是跑单指令仿真——
+    // 场景里没有 sim，跑了也只会把播放中的场景顶掉。
+    if (sceneMode) applyCommandToSelected();
+    else run(commandBox.value.trim());
   }
+});
+
+// 场景模式下改命令框即替换选中事件（防抖）。input 而不是 change：用户是边看
+// 边敲，松焦才生效会显得没反应。
+commandBox.addEventListener('input', () => {
+  if (sceneMode) previewSceneCommand();
 });
 
 $('playing').onchange = (e) => {
@@ -524,6 +631,26 @@ $('tl-add-event').onclick = () => {
   }
   sceneUI.addEventToLayer(target.id, upgradeLegacyCommand(cmd));
 };
+
+// 场景模式下就地开造型面板：不用切到「造型」tab 再复制指令回来。
+$('tl-shape').onclick = () => {
+  sceneShapeOpen = !sceneShapeOpen;
+  $('shape-panel').hidden = !sceneShapeOpen;
+  $('shape-panel').classList.toggle('scene-mode', sceneShapeOpen);
+  $('shape-list').hidden = !sceneShapeOpen;
+  $('scene-list').hidden = sceneShapeOpen;
+  if (sceneShapeOpen && shapeUI) {
+    shapeUI.emit(false);   // 把当前造型的指令填进命令框，用户再决定加/替换
+    addNotice(
+      sceneUI.hasSelection()
+        ? '选好造型后点「替换选中事件」，或改滑杆会即时预览。'
+        : '选好造型后点「把当前指令加到选中图层」，或在时间轴上点一个事件再替换。',
+      false,
+    );
+  }
+};
+
+$('tl-apply').onclick = () => applyCommandToSelected();
 
 $('tl-del-event').onclick = () => {
   if (!sceneUI.deleteSelectedEvent()) addNotice('先在时间轴上点一个事件再删。', true);
@@ -607,6 +734,10 @@ function download(name, text, mime) {
   });
   sceneUI.onRequestCommand = () => commandBox.value.trim();
   sceneUI.onSeek = (tick) => seekScene(tick);
+  // 替换选中事件后的重播路径：只回到当前播放头，不重新对准相机。
+  sceneUI.onPreviewCommand = () => {
+    replaySceneToTick();
+  };
 
   // 恢复上次的场景。读不到就用空场景——`loadScene` 已经把所有失败路径
   // 收敛成「空场景 + 可选错误信息」，这里不需要再判一次。
@@ -624,7 +755,15 @@ function download(name, text, mime) {
     panelEl: $('shape-panel'),
     onCommand: (cmd, runNow) => {
       commandBox.value = cmd;
-      if (runNow && !sceneMode) run(cmd);
+      if (!runNow) return;
+      // 场景模式下造型面板是「给当前事件换效果」的入口：选中了事件就直接替换
+      // 并预览；没选中就什么都不做（让用户先点一个事件），绝不悄悄改成单指令
+      // 仿真——那会把正在播的场景顶掉。
+      if (sceneMode) {
+        if (sceneUI.hasSelection()) applyCommandToSelected(cmd);
+        return;
+      }
+      run(cmd);
     },
   });
 
