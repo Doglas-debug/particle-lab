@@ -32,7 +32,19 @@ export const FIELDS = [
   'cx', 'cy', 'cz', 'dx', 'dy', 'dz', 'ds1', 'ds2', 'ddis', 'age', 'destory',
 ];
 
-const FIELD_SET = new Set(FIELDS);
+/**
+ * 26.3 模组新增的四个属性字段。
+ *
+ * 它们**不**进 `FIELDS`：那份表是 1.16.5 的 28 字段布局，`test/case_gen.mjs` 拿它当
+ * "随机表达式里可用的变量名"和"对拍初始值的键"，改动它会把十万条对拍用例一起改掉。
+ * 而这四个字段原版 1.16.5 根本没有，对拍里出现它们本身就是错误用例。
+ *
+ * 编译器认它们（`FIELD_SET`），运行时容器给初值（`eval.js` 的 `ParticleStruct`），
+ * 但既不参与 `snapshot()`，也不进对拍协议。
+ */
+export const EXTRA_FIELDS = ['size', 'light', 'gravity', 'friction'];
+
+const FIELD_SET = new Set([...FIELDS, ...EXTRA_FIELDS]);
 
 /** Java 的 int 除法/取余：除数为 0 抛 ArithmeticException（JS 的 / 会得 Infinity，必须拦）。 */
 function intDiv(l, r) {
@@ -403,10 +415,12 @@ class CodeGen {
     const params = method[1];
     const resultType = mathReturnTypeCode(method);
 
-    // 3. 实参按参数类型（I 或 D）分别转换后再调用。
+    // 3. 实参按参数类型分别转换后再调用。参数类型码来自 Java 的 Class 对象：
+    //    I→10 / D→7 / int[][]→12 / double[][]→13 / Quaterniond→14。
+    const PARAM_TYPE = { I: 10, D: 7, A: 12, B: 13, Q: 14 };
     const argFns = new Array(args.length);
     for (let i = 0; i < args.length; ++i) {
-      argFns[i] = this.codeGenExp(args[i], params[i] === 'I' ? 10 : 7).fn;
+      argFns[i] = this.codeGenExp(args[i], PARAM_TYPE[params[i]] ?? 7).fn;
     }
     return {
       type: resultType,

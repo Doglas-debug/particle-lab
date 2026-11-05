@@ -9,8 +9,14 @@
 // 这与原版"运行时用 ASM 生成一个类"等价，而且能让类型在编译期就定死。
 
 import { parse } from './parser.js';
-import { compileBlock } from './codegen.js';
+import { compileBlock, EXTRA_FIELDS } from './codegen.js';
 import { RuntimeException } from './errors.js';
+
+/**
+ * 26.3 新增属性字段的初值（照抄 mod/src/main/java/com/isgk/pc/expr/ParticleStruct.java）。
+ * 它们不参与 PROTOCOL_FIELDS 对拍，只在 custom-* 模式下被表达式读写。
+ */
+const EXTRA_DEFAULTS = { size: 1.0, light: 1.0, gravity: 0.0, friction: 1.0 };
 
 /** 与 RefMain 协议一致的可变字段顺序（不含常量 PI/E）。 */
 export const PROTOCOL_FIELDS = [
@@ -35,6 +41,8 @@ export class ParticleStruct {
     this.cg = 1.0;
     this.cb = 1.0;
     this.alpha = 1.0;
+    // 26.3 的属性字段：初值与模组侧 ParticleStruct 一致
+    for (const f of EXTRA_FIELDS) this[f] = EXTRA_DEFAULTS[f];
     /** 本次 invoke 的局部变量槽，每次调用重置。 */
     this.__locals = [];
   }

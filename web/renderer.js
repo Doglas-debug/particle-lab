@@ -176,8 +176,11 @@ export class PointRenderer {
 
       const a = clamp(p.a, 0, 1);
       if (a < 0.02) continue;
-      // 远处缩小、近处放大：不加这个，远近的点看起来一样大，透失就白做了
-      const size = clamp((this.pointSize * focal) / (depth * 3.2), 0.6, 7);
+      // 远处缩小、近处放大：不加这个，远近的点看起来一样大，透失就白做了。
+      // p.size 来自 custom-* 的 `size=` 属性（模组侧 setCustomSize 乘 0.125 后存进
+      // quadSize，这里同样按 0.125 换算，让同一个 size 值在两边的视觉大小一致）。
+      const scale = p.size === undefined ? 1 : Math.max(0, p.size) * 0.125;
+      const size = clamp((this.pointSize * scale * focal) / (depth * 3.2), 0.6, 40);
       // 叠加混合下每个点都要压暗，否则密集处（球、星这种上千点）会一路加爆成白球，
       // 颜色信息全丢。0.42 是折中：稀的地方还是亮的，密的地方能看出层次。
       const alphaOut = this.glow ? a * 0.42 : a;

@@ -111,13 +111,16 @@ function el(tag, cls, text) {
 const BOUNDS_MAX_TICKS = 400;
 const BOUNDS_MAX_WORK = 300000;
 
-function computeBounds(parsed) {
+async function computeBounds(parsed) {
   let probe;
   try {
     probe = createSimulation(parsed, { origin: [0, 0, 0], seed: 12345 });
   } catch {
     return null;
   }
+  // image / text 的铺点是异步的（读图、栅格化文字）。不 await 的话下面这个
+  // 同步循环里 probe.step() 每次都直接 return，包围盒永远是空的。
+  if (probe.pending) await probe.pending;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   let work = 0;
@@ -147,7 +150,7 @@ function computeBounds(parsed) {
   return { min, max };
 }
 
-function run(rawText) {
+async function run(rawText) {
   // 允许用户直接粘官网的老指令（`particleex polarparameter ...`）
   const text = upgradeLegacyCommand(rawText);
   currentText = text;
@@ -174,13 +177,20 @@ function run(rawText) {
   for (const w of sim.warnings) addNotice(w, false);
   for (const er of sim.errors) addNotice(er, true);
 
+  // 图像/文字模式要等异步铺点落地，否则这一帧是空的，看起来像指令没生效。
+  if (sim.pending) {
+    statusEl.innerHTML = `${escapeHtml(parsed.path.join(' '))} · 正在铺点…`;
+    await sim.pending;
+    for (const er of sim.errors) addNotice(er, true);
+  }
+
   const total = sim.estimateTicks();
   tickbox.textContent = `tick 0 / ~${total}`;
   statusEl.innerHTML = `${escapeHtml(parsed.path.join(' '))} · <span class="n">${sim.particles.length}</span> 粒子`;
 
   // 对准：按整条轨迹的包围盒，而不是当前这一帧的点（见 computeBounds 的注释）
   if (!renderer.userMovedCamera) {
-    const box = computeBounds(parsed);
+    const box = await computeBounds(parsed);
     if (box) renderer.fitBox(box.min, box.max);
     else renderer.fit(sim.particles);
   }
@@ -229,6 +239,8 @@ function advance() {
       sim = createSimulation(parseCommand(currentText), { origin: [0, 0, 0], seed: 12345 });
       simTicks = 0;
       for (const w of sim.warnings) addNotice(w, false);
+      // 图像/文字重播时同样要等铺点完成，否则这几帧画的是空场景
+      if (sim.pending) sim.pending.then(() => drawCurrent());
       return;
     }
     playing = false;
@@ -292,11 +304,11 @@ $('glow').onchange = (e) => {
   renderer.glow = e.target.checked;
   drawCurrent();
 };
-$('fit').onclick = () => {
+$('fit').onclick = async () => {
   if (!sim) return;
   if (currentText) {
     const parsed = (() => { try { return parseCommand(currentText); } catch { return null; } })();
-    const box = parsed && computeBounds(parsed);
+    const box = parsed && (await computeBounds(parsed));
     if (box) {
       renderer.fitBox(box.min, box.max);
       renderer.userMovedCamera = false;

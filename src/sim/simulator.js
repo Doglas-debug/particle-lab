@@ -22,6 +22,10 @@ import { ParticleStruct, parseAndCompile, errorText } from '../engine/eval.js';
 import { JavaRandom } from './prng.js';
 import { lookupParticleType, rollLifetime } from './particle_types.js';
 import { ROOT } from '../command/spec.js';
+import { readImage, pixelAt } from './image_source.js';
+import { textToImage } from './text_source.js';
+import { readVideoFirstFrame } from './video_source.js';
+import { toMatString, matMulMat } from '../engine/matrix.js';
 
 /** SimpleAnimatedParticle 用的空气摩擦（注意不是基类的 0.98）。 */
 const FRICTION_SIMPLE = 0.91;
@@ -40,6 +44,11 @@ export function resolveVec3(v, origin = [0, 0, 0]) {
   return out;
 }
 
+/** 对应 ParticleMixin.nanToZero：NaN 当 0 用，其余原样。 */
+function nanToZero(v) {
+  return Number.isNaN(v) ? 0.0 : v;
+}
+
 /** 取参数值，没有就返回默认值。 */
 function arg(cmd, name, dflt) {
   const found = cmd.args.find((a) => a.name === name);
@@ -55,7 +64,8 @@ function arg(cmd, name, dflt) {
  *   r/g/b/a          —— 当前颜色（原版是 float，这里用 double，回写时再压 float）
  */
 export class SimParticle {
-  constructor({ x, y, z, vx, vy, vz, r, g, b, a, center, lifetime, spec, exe, step }) {
+  constructor({ x, y, z, vx, vy, vz, r, g, b, a, center, lifetime, spec, exe, step,
+                size, light, gravity, friction }) {
     this.x = x;
     this.y = y;
     this.z = z;
@@ -81,6 +91,15 @@ export class SimParticle {
     // 官网用法里没人调 setColor，所以这里留 null 表示不渐变。
     this.targetColor = null;
     this.data = exe ? new ParticleStruct() : null;
+    // custom-* 系列才有的四个量。原版 26.3 的 Particle 上默认 friction=0.98、gravity=0，
+    // SimpleAnimatedParticle 构造器把 friction 改成 0.91 并写入传入的 gravity。
+    // size 在模组里是「相对缩放」，setCustomSize 内部再乘 0.125。
+    this.size = size === undefined ? 1.0 : size;
+    this.light = light === undefined ? 1.0 : light;
+    this.gravity = gravity === undefined ? spec.gravity : gravity;
+    this.friction = friction === undefined
+      ? (spec.tick === 'simple_animated' ? FRICTION_SIMPLE : FRICTION_BASE)
+      : friction;
   }
 
   /** 对应 ParticleMixin.customTick()：先快照、跑原版 tick、回滚、再自定义。 */
@@ -120,22 +139,23 @@ export class SimParticle {
           this.b += (this.targetColor[2] - this.b) * 0.2;
         }
       }
-      this.vy += this.spec.gravity; // 加法：gravity 自带符号
+      this.vy += this.gravity; // 加法：gravity 自带符号
       this.move(this.vx, this.vy, this.vz);
-      this.vx *= FRICTION_SIMPLE;
-      this.vy *= FRICTION_SIMPLE;
-      this.vz *= FRICTION_SIMPLE;
+      // 摩擦读字段：custom-* 的 attr 可以改它，硬编码就白改了。
+      this.vx *= this.friction;
+      this.vy *= this.friction;
+      this.vz *= this.friction;
     } else {
       this.age += 1;
       if (this.age >= this.lifetime) {
         this.dead = true;
         return;
       }
-      this.vy -= 0.04 * this.spec.gravity; // 减法：gravity 是"正数表示下坠"
+      this.vy -= 0.04 * this.gravity; // 减法：gravity 是"正数表示下坠"
       this.move(this.vx, this.vy, this.vz);
-      this.vx *= FRICTION_BASE;
-      this.vy *= FRICTION_BASE;
-      this.vz *= FRICTION_BASE;
+      this.vx *= this.friction;
+      this.vy *= this.friction;
+      this.vz *= this.friction;
     }
   }
 
@@ -152,20 +172,30 @@ export class SimParticle {
   /** 对应 ParticleMixin.customMove()。 */
   customMove() {
     const d = this.data;
+    // 第一 tick 记录「相对中心的初始偏移」，之后每 tick 都要重写一遍：
+    // 原版这些字段不在 if 里，只有 initialX/Y/Z 那组是首 tick 才算。
     if (this.moveT === 0) {
-      d.vx = this.vx; d.vy = this.vy; d.vz = this.vz;
-      d.cx = this.cx; d.cy = this.cy; d.cz = this.cz;
-      d.dx = this.x - this.cx;
-      d.dy = this.y - this.cy;
-      d.dz = this.z - this.cz;
-      d.ddis = Math.sqrt(d.dx * d.dx + d.dy * d.dy + d.dz * d.dz);
-      d.ds1 = Math.atan2(d.dz, d.dx);
-      d.ds2 = Math.atan2(d.dy, Math.hypot(d.dx, d.dz));
-      d.cr = this.r; d.cg = this.g; d.cb = this.b; d.alpha = this.a;
+      this.initialX = this.x - this.cx;
+      this.initialY = this.y - this.cy;
+      this.initialZ = this.z - this.cz;
+      this.initialDis = Math.sqrt(
+        this.initialX * this.initialX + this.initialY * this.initialY + this.initialZ * this.initialZ,
+      );
+      this.initialS1 = Math.atan2(this.initialZ, this.initialX);
+      this.initialS2 = Math.atan2(this.initialY, Math.hypot(this.initialX, this.initialZ));
     }
+    d.vx = this.vx; d.vy = this.vy; d.vz = this.vz;
     d.x = this.x - this.cx;
     d.y = this.y - this.cy;
     d.z = this.z - this.cz;
+    d.cx = this.cx; d.cy = this.cy; d.cz = this.cz;
+    d.dx = this.initialX; d.dy = this.initialY; d.dz = this.initialZ;
+    d.ddis = this.initialDis;
+    d.ds1 = this.initialS1;
+    d.ds2 = this.initialS2;
+    d.size = this.size;
+    d.light = this.light;
+    d.cr = this.r; d.cg = this.g; d.cb = this.b; d.alpha = this.a;
     d.dis = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
     d.s1 = Math.atan2(d.z, d.x);
     d.s2 = Math.atan2(d.y, Math.hypot(d.x, d.z));
@@ -174,20 +204,32 @@ export class SimParticle {
     try {
       this.exe.invoke(this.data);
     } catch (e) {
-      // 原版这里是 ClientMessageUtil.addChatMessage(e)，粒子继续用上一次的速度走。
+      // 原版这里是 ClientMessages.error 之后 this.remove()：表达式抛异常的粒子**直接死**，
+      // 不是留着用上一次的速度继续飞。
       this.lastError = errorText(e);
-    }
-    if (d.destory !== 0) {
       this.dead = true;
       return;
     }
-    this.move(d.vx, d.vy, d.vz);
+    // 26.3 把字段拼写修正成 destroy（1.16.5 是 destory）。两个都认：
+    // 1.16.5 时代的表达式写 destory，26.3 之后写 destroy，行为应当一致。
+    if ((d.destroy || 0) !== 0 || (d.destory || 0) !== 0) {
+      this.dead = true;
+      return;
+    }
+    if (!Number.isNaN(d.size) && d.size !== this.size) this.size = d.size;
+    if (!Number.isNaN(d.light)) this.light = ((((d.light * 255.0) | 0) & 0xFF)) / 255.0;
+    // 三个分量全是 NaN 才不动；只有部分 NaN 时按 nanToZero 抹成 0。
+    if (!(Number.isNaN(d.vx) && Number.isNaN(d.vy) && Number.isNaN(d.vz))) {
+      this.vx = d.vx; this.vy = d.vy; this.vz = d.vz;
+      this.move(nanToZero(d.vx), nanToZero(d.vy), nanToZero(d.vz));
+    }
     // 颜色回写是 float 强转（`(float)data.cr`），所以这里也要压一次精度。
     this.r = Math.fround(d.cr);
     this.g = Math.fround(d.cg);
     this.b = Math.fround(d.cb);
     this.a = Math.fround(d.alpha);
   }
+
 }
 
 /**
@@ -245,6 +287,9 @@ export class Simulation {
     }
     this.center = resolveVec3(arg(c, 'pos', []), this.origin);
     this.age = arg(c, 'age', 0);
+    // 命令速度：image / text / normal 都用这个默认值，parameter 系列会各自覆盖。
+    // 不给默认值的话 image/text 会拿到 undefined，`vel[0]` 直接抛 TypeError。
+    this.vel = arg(c, 'speed', [0, 0, 0]);
     const speedExpr = arg(c, 'speedExpression', null);
     this.speedStep = arg(c, 'speedStep', 1.0);
     this.speedExprText = speedExpr !== null && speedExpr !== 'null' ? speedExpr : null;
@@ -258,10 +303,24 @@ export class Simulation {
       }
     }
 
-    if (this.kind === 'normal') this._initNormal();
-    else if (this.kind === 'conditional') this._initConditional();
-    else if (this.kind === 'image' || this.kind === 'image-matrix') this._initImage();
-    else if (/_?parameter$/.test(this.kind)) this._initParameter();
+    // 分派必须看**完整路径**而不是最后一段：`custom-parameter normal` 的末段是 `normal`，
+    // 只看末段会把它当成普通的 normal 模式（参数表完全不同）。
+    const seg = c.path[1];
+    if (seg === 'normal') this._initNormal();
+    else if (seg === 'conditional') this._initConditional();
+    else if (seg === 'custom-parameter') this._initCustomParameter(c.path[2] || 'normal');
+    else if (seg === 'custom-normal') this._initCustomNormal();
+    else if (seg === 'custom-conditional') this._initCustomConditional();
+    else if (seg === 'image' || seg === 'image-matrix'
+             || seg === 'custom-image' || seg === 'custom-image-matrix') this._initImage(seg);
+    else if (seg === 'text') this._initText();
+    else if (seg === 'video' || seg === 'video-matrix'
+             || seg === 'custom-video' || seg === 'custom-video-matrix') {
+      this._initVideo(seg);
+    } else if (seg === 'global-variable' || seg === 'user-function' || seg === 'stats') {
+      this.done = true;
+      this.warnings.push(`${seg} 是会话级状态，单条指令预览里没有可作用的对象，已跳过。`);
+    } else if (/_?parameter$/.test(this.kind)) this._initParameter();
     else {
       this.done = true;
       this.warnings.push(`暂不支持的子命令：${this.kind}`);
@@ -397,11 +456,422 @@ export class Simulation {
     }
   }
 
-  _initImage() {
+  /**
+   * `image` / `image-matrix` / `custom-image` / `custom-image-matrix`。
+   *
+   * 与游戏内 `ParticleRunner.spawnImage` 逐行对应，唯一的差别是**读图是异步的**
+   * （浏览器只能这样读像素），所以这里把生成过程挂成 `this.pending`，`step()` 在它
+   * 落地之前不推进——否则会先渲染一帧空场景，看起来像「指令没生效」。
+   */
+  _initImage(seg) {
+    if (typeof document === 'undefined') {
+      this.done = true;
+      this.warnings.push('图像模式要在浏览器里解码图片，命令行环境（node）下没有图片源。');
+      return;
+    }
+    const c = this.cmd;
+    const custom = seg.startsWith('custom-');
+    const isMatrix = seg.endsWith('-matrix');
+    const path = arg(c, 'path', '');
+    const scaling = arg(c, 'scaling', 0.1);
+    const dpb = arg(c, 'dpb', 10.0);
+    // 旋转在解析阶段已经换算成 0/1/2/3（90 度的倍数），这里直接用。
+    let xRotate = isMatrix ? 0 : arg(c, 'xRotate', 0);
+    let yRotate = isMatrix ? 0 : arg(c, 'yRotate', 0);
+    let zRotate = isMatrix ? 0 : arg(c, 'zRotate', 0);
+    const flip = isMatrix ? 'not' : arg(c, 'flip', 'not');
+    const flipMode = flip === 'horizontally' ? 1 : flip === 'vertical' ? 2 : 0;
+    // vertical 在上游是「翻转矩阵 + 再转 180 度」两步，压成一个枚举值后在这里补第二步。
+    if (flipMode === 2) zRotate += 2;
+
+    const matrixStr = isMatrix ? arg(c, 'matrix', 'E3') : null;
+    let matrix = null;
+    if (matrixStr !== null) {
+      try {
+        matrix = toMatString(matrixStr);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`矩阵解析失败：${errorText(e)}`);
+        return;
+      }
+    }
+
+    let attrExe = null;
+    if (custom) {
+      const attrText = arg(c, 'attr', 'null');
+      if (attrText !== 'null') {
+        try {
+          attrExe = parseAndCompile(attrText);
+        } catch (e) {
+          this.done = true;
+          this.errors.push(`attr 表达式编译失败：${errorText(e)}`);
+          return;
+        }
+      }
+    }
+
+    this.pending = (async () => {
+      let image;
+      try {
+        image = await readImage(path, scaling);
+      } catch (e) {
+        this.errors.push(errorText(e));
+        this.done = true;
+        return;
+      }
+      const rows = image.height;
+      const cols = image.width;
+      const rot = rotateFlipMat(xRotate, yRotate, zRotate, flipMode, rows, cols);
+      const attrData = attrExe ? new ParticleStruct() : null;
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const [red, green, blue, alpha] = pixelAt(image, col, row);
+          if (alpha === 0) continue; // 透明像素不生成粒子（上游同样如此）
+          let pos = matMulMat(rot, [[col], [row], [0], [1]], false);
+          // MatrixUtil.matDiv(int[][], double) → double[][]
+          pos = pos.map((r) => r.map((v) => v / dpb));
+          if (matrix !== null) pos = matMulMat(matrix, pos, false);
+          const px = this.center[0] + pos[0][0];
+          const py = this.center[1] + pos[1][0];
+          const pz = this.center[2] + pos[2][0];
+          if (custom) {
+            if (attrExe) {
+              try {
+                attrExe.invoke(attrData);
+              } catch (e) {
+                this.errors.push(`attr 表达式求值失败：${errorText(e)}`);
+                this.done = true;
+                return;
+              }
+            }
+            const d = attrData || new ParticleStruct();
+            d.cr = red; d.cg = green; d.cb = blue; d.alpha = alpha;
+            this._spawnCustom(d, px, py, pz);
+          } else {
+            this._spawn(px, py, pz, [red, green, blue, alpha], this.vel);
+          }
+        }
+      }
+      this.done = true;
+    })();
+  }
+
+  /**
+   * `text`：先把文字栅格化成位图，再逐像素铺粒子。
+   *
+   * 与 `spawnText` 一致的三点顺序：先写 data → 再 invoke → 最后判 alpha。
+   * 这意味着表达式能读到像素坐标与颜色，也能改它（例如整体旋转整块字）。
+   */
+  _initText() {
+    if (typeof document === 'undefined') {
+      this.done = true;
+      this.warnings.push('text 模式要在浏览器里栅格化文字，命令行环境（node）下没有画布。');
+      return;
+    }
+    const c = this.cmd;
+    const content = arg(c, 'text', '');
+    const scaling = arg(c, 'scaling', 1.0);
+    const dpb = arg(c, 'dpb', 10.0);
+    const exprText = arg(c, 'expression', 'null');
+    let block = null;
+    if (exprText !== 'null') {
+      try {
+        block = parseAndCompile(exprText);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`表达式编译失败：${errorText(e)}`);
+        return;
+      }
+    }
+    const image = textToImage(content, scaling);
+    const data = block ? new ParticleStruct() : new ParticleStruct();
+    for (let row = 0; row < image.height; row++) {
+      for (let col = 0; col < image.width; col++) {
+        const [red, green, blue, alpha] = pixelAt(image, col, row);
+        data.x = dpb === 0 ? col : col / dpb;
+        data.y = dpb === 0 ? row : row / dpb;
+        data.z = 0;
+        data.cr = red; data.cg = green; data.cb = blue; data.alpha = alpha;
+        data.vx = this.vel[0]; data.vy = this.vel[1]; data.vz = this.vel[2];
+        data.age = this.age;
+        if (block) {
+          try {
+            block.invoke(data);
+          } catch (e) {
+            this.errors.push(`表达式求值失败：${errorText(e)}`);
+            this.done = true;
+            return;
+          }
+        }
+        if (alpha === 0) continue;
+        this._spawnCustom(data, this.center[0] + data.x, this.center[1] + data.y,
+          this.center[2] + data.z);
+      }
+    }
     this.done = true;
-    this.warnings.push(
-      '图像模式需要 particleImages 目录下的实际图片文件，P0 预览没有图片源，渲染层会显示占位提示。',
-    );
+  }
+
+  /**
+   * `video` / `video-matrix` / `custom-video` / `custom-video-matrix`。
+   *
+   * 只铺**第一帧**：游戏内是「第一帧铺满粒子、之后每帧只改色」，而网页预览的时钟
+   * 是"仿真 tick"而不是"视频帧率"，硬塞进来会让重播和时间轴都失真。这里明确只取第一帧，
+   * 铺点规则与 image 完全一致（同一套 rotateFlipMat / dpb / matrix），差别只是像素来源。
+   */
+  _initVideo(seg) {
+    if (typeof document === 'undefined') {
+      this.done = true;
+      this.warnings.push('视频模式要在浏览器里解码，命令行环境（node）下没有视频源。');
+      return;
+    }
+    const c = this.cmd;
+    const custom = seg.startsWith('custom-');
+    const isMatrix = seg.endsWith('-matrix');
+    const path = arg(c, 'path', '');
+    const scaling = arg(c, 'scaling', 0.1);
+    const dpb = arg(c, 'dpb', 10.0);
+    let xRotate = isMatrix ? 0 : arg(c, 'xRotate', 0);
+    let yRotate = isMatrix ? 0 : arg(c, 'yRotate', 0);
+    let zRotate = isMatrix ? 0 : arg(c, 'zRotate', 0);
+    const flip = isMatrix ? 'not' : arg(c, 'flip', 'not');
+    const flipMode = flip === 'horizontally' ? 1 : flip === 'vertical' ? 2 : 0;
+    if (flipMode === 2) zRotate += 2;
+
+    const matrixStr = isMatrix ? arg(c, 'matrix', 'E3') : null;
+    let matrix = null;
+    if (matrixStr !== null) {
+      try {
+        matrix = toMatString(matrixStr);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`矩阵解析失败：${errorText(e)}`);
+        return;
+      }
+    }
+
+    let attrExe = null;
+    if (custom) {
+      const attrText = arg(c, 'attr', 'null');
+      if (attrText !== 'null') {
+        try {
+          attrExe = parseAndCompile(attrText);
+        } catch (e) {
+          this.done = true;
+          this.errors.push(`attr 表达式编译失败：${errorText(e)}`);
+          return;
+        }
+      }
+    }
+
+    this.warnings.push('视频模式在网页预览里只铺第一帧；逐帧改色要在游戏内看。');
+    this.pending = (async () => {
+      let image;
+      try {
+        image = await readVideoFirstFrame(path, scaling);
+      } catch (e) {
+        this.errors.push(errorText(e));
+        this.done = true;
+        return;
+      }
+      const rows = image.height;
+      const cols = image.width;
+      const rot = rotateFlipMat(xRotate, yRotate, zRotate, flipMode, rows, cols);
+      const attrData = attrExe ? new ParticleStruct() : null;
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const [red, green, blue, alpha] = pixelAt(image, col, row);
+          if (alpha === 0) continue;
+          let pos = matMulMat(rot, [[col], [row], [0], [1]], false);
+          pos = pos.map((r) => r.map((v) => v / dpb));
+          if (matrix !== null) pos = matMulMat(matrix, pos, false);
+          const px = this.center[0] + pos[0][0];
+          const py = this.center[1] + pos[1][0];
+          const pz = this.center[2] + pos[2][0];
+          if (custom) {
+            if (attrExe) {
+              try {
+                attrExe.invoke(attrData);
+              } catch (e) {
+                this.errors.push(`attr 表达式求值失败：${errorText(e)}`);
+                this.done = true;
+                return;
+              }
+            }
+            const d = attrData || new ParticleStruct();
+            d.cr = red; d.cg = green; d.cb = blue; d.alpha = alpha;
+            this._spawnCustom(d, px, py, pz);
+          } else {
+            this._spawn(px, py, pz, [red, green, blue, alpha], this.vel);
+          }
+        }
+      }
+      this.done = true;
+    })();
+  }
+
+  /**
+   * `custom-parameter`：与 `parameter` 同一套循环，但颜色/速度/寿命/属性全部来自表达式。
+   * 参数是 `normal` / `polar` / `tick` / `tick-polar` 四种之一（`c.path[2]`）。
+   */
+  _initCustomParameter(mode) {
+    const c = this.cmd;
+    const parts = String(mode).split('-');
+    this.polar = parts.includes('polar');
+    this.tickMode = parts.includes('tick');
+    this.custom = true;
+    this.rgba = true; // custom 系列没有 color 参数，颜色一律从 data 取
+    this.begin = arg(c, 'begin', -10);
+    this.end = arg(c, 'end', 10);
+    this.stepV = arg(c, 'step', 0.1);
+    this.cpt = this.tickMode ? arg(c, 'cpt', 10) : 0;
+    this.color = [1, 1, 1, 1];
+    this.vel = [0, 0, 0];
+    const exprText = arg(c, 'expression', 'null');
+    let block = null;
+    if (exprText !== 'null') {
+      try {
+        block = parseAndCompile(exprText);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`表达式编译失败：${errorText(e)}`);
+        return;
+      }
+    }
+    if (block === null) {
+      // 上游：exe 为 null 时只生成一颗（属性取 ParticleStruct 的初值）。
+      this._spawnCustom(new ParticleStruct(), this.center[0], this.center[1], this.center[2]);
+      this.done = true;
+      return;
+    }
+    if (!(this.stepV > 0)) {
+      this.done = true;
+      this.errors.push('step 必须大于 0，否则循环不前进（原版会卡死）。');
+      return;
+    }
+    this.block = block;
+    this.data = new ParticleStruct();
+    this.t = this.begin;
+    this.emitted = 0;
+    if (!this.tickMode) {
+      while (this.t <= this.end) {
+        this._emitOne(this.t);
+        this.t += this.stepV;
+        if (this.emitted > 200000) {
+          this.warnings.push('生成点数超过 20 万，已截断。');
+          break;
+        }
+      }
+      this.done = true;
+    } else {
+      this._runTickBatch();
+    }
+  }
+
+  /** `custom-normal`：高斯散布，属性全部来自 attr 表达式（每颗粒子跑一次）。 */
+  _initCustomNormal() {
+    const c = this.cmd;
+    const count = arg(c, 'count', 1);
+    const [dx, dy, dz] = arg(c, 'range', [0, 0, 0]);
+    const attrText = arg(c, 'attr', 'null');
+    let attrExe = null;
+    if (attrText !== 'null') {
+      try {
+        attrExe = parseAndCompile(attrText);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`attr 表达式编译失败：${errorText(e)}`);
+        return;
+      }
+    }
+    const data = attrExe ? new ParticleStruct() : new ParticleStruct();
+    for (let i = 0; i < count; i++) {
+      // 顺序照抄上游：先 invoke（可能用随机函数改属性），再取高斯。
+      if (attrExe) {
+        try {
+          attrExe.invoke(data);
+        } catch (e) {
+          this.errors.push(`attr 表达式求值失败：${errorText(e)}`);
+          this.done = true;
+          return;
+        }
+      }
+      const rx = this.scatterRng.nextGaussian() * dx;
+      const ry = this.scatterRng.nextGaussian() * dy;
+      const rz = this.scatterRng.nextGaussian() * dz;
+      this._spawnCustom(data, this.center[0] + rx, this.center[1] + ry, this.center[2] + rz);
+    }
+    this.done = true;
+  }
+
+  /** `custom-conditional`：形状由 condition 判定，属性由 attr 给出（两份 struct）。 */
+  _initCustomConditional() {
+    const c = this.cmd;
+    const [dx, dy, dz] = arg(c, 'range', [0, 0, 0]);
+    const step = arg(c, 'step', 0.1);
+    const condText = arg(c, 'condition', 'null');
+    let exe = null;
+    if (condText !== 'null') {
+      try {
+        exe = parseAndCompile(condText);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`条件表达式编译失败：${errorText(e)}`);
+        return;
+      }
+    }
+    if (exe === null) {
+      this.done = true;
+      this.warnings.push('custom-conditional 必须给条件表达式。');
+      return;
+    }
+    if (!(step > 0)) {
+      this.done = true;
+      this.errors.push('step 必须大于 0，否则循环不前进（原版会卡死）。');
+      return;
+    }
+    const attrText = arg(c, 'attr', 'null');
+    let attrExe = null;
+    if (attrText !== 'null') {
+      try {
+        attrExe = parseAndCompile(attrText);
+      } catch (e) {
+        this.done = true;
+        this.errors.push(`attr 表达式编译失败：${errorText(e)}`);
+        return;
+      }
+    }
+    const attrData = new ParticleStruct();
+    const data = new ParticleStruct();
+    let emitted = 0;
+    for (let cx = -dx; cx <= dx; cx += step) {
+      for (let cy = -dy; cy <= dy; cy += step) {
+        for (let cz = -dz; cz <= dz; cz += step) {
+          data.x = cx;
+          data.y = cy;
+          data.z = cz;
+          data.s1 = Math.atan2(cz, cx);
+          data.s2 = Math.atan2(cy, Math.hypot(cx, cz));
+          data.dis = Math.sqrt(cx * cx + cy * cy + cz * cz);
+          let ret;
+          try {
+            ret = exe.invoke(data);
+            if (ret === 0) continue;
+            if (attrExe) attrExe.invoke(attrData);
+          } catch (e) {
+            this.errors.push(`表达式求值失败：${errorText(e)}`);
+            this.done = true;
+            return;
+          }
+          this._spawnCustom(attrData, this.center[0] + cx, this.center[1] + cy, this.center[2] + cz);
+          if (++emitted > 200000) {
+            this.warnings.push('条件模式格点超过 20 万，已截断。');
+            this.done = true;
+            return;
+          }
+        }
+      }
+    }
+    this.done = true;
   }
 
   // -------------------------------------------------------------------------
@@ -442,13 +912,18 @@ export class Simulation {
     } else {
       dx = data.x; dy = data.y; dz = data.z;
     }
+    this.emitted++;
+    if (this.custom) {
+      // custom-parameter：颜色、速度、寿命、四个属性全部来自 data
+      this._spawnCustom(data, this.center[0] + dx, this.center[1] + dy, this.center[2] + dz);
+      return;
+    }
     let color;
     if (this.rgba) {
       color = [data.cr, data.cg, data.cb, data.alpha];
     } else {
       color = this.color;
     }
-    this.emitted++;
     this._spawn(
       this.center[0] + dx,
       this.center[1] + dy,
@@ -458,15 +933,22 @@ export class Simulation {
     );
   }
 
-  /** 对应 ParticleUtil.spawnParticle。 */
-  _spawn(x, y, z, color, vel) {
+  /**
+   * 对应 ParticleUtil.spawnParticle。
+   *
+   * @param attr 可选，`custom-*` 用：`{size, light, gravity, friction, age}`。
+   *   给了 age 就用它决定寿命（对应上游 `spawnCustom` 里 `(int)data.age` 那段），
+   *   否则退回命令行的 age 参数。
+   */
+  _spawn(x, y, z, color, vel, attr) {
     const idx = this.particleCounter++;
     // 原版每颗粒子 `new java.util.Random()`（无参 = 时间种子）。为了可复现，这里用
     // 派生种子：分布一致，序列不同。UI 上会说明这一点。
     const rng = new JavaRandom(this.seed ^ BigInt(idx) * 0x9e3779b97f4a7c15n);
+    const age = attr && attr.age !== undefined ? attr.age : this.age;
     let lifetime;
-    if (this.age > 0) lifetime = this.age;
-    else if (this.age === -1) lifetime = 2147483647;
+    if (age > 0) lifetime = age;
+    else if (age === -1) lifetime = 2147483647;
     else lifetime = rollLifetime(this.spec, rng);
 
     const p = new SimParticle({
@@ -478,12 +960,37 @@ export class Simulation {
       spec: this.spec,
       exe: this.speedBlock,
       step: this.speedStep,
+      size: attr ? attr.size : undefined,
+      light: attr ? attr.light : undefined,
+      gravity: attr ? attr.gravity : undefined,
+      friction: attr ? attr.friction : undefined,
     });
     this.particles.push(p);
   }
 
+  /**
+   * 对应 ParticleRunner.spawnCustom：颜色/速度/寿命取自 data，另外四个属性也来自 data。
+   * `age` 走 `(int)data.age`（Java 的截断，不是四舍五入）。
+   */
+  _spawnCustom(data, x, y, z) {
+    this._spawn(
+      x, y, z,
+      [data.cr, data.cg, data.cb, data.alpha],
+      [data.vx, data.vy, data.vz],
+      {
+        size: data.size,
+        light: data.light,
+        gravity: data.gravity,
+        friction: data.friction,
+        age: data.age | 0,
+      },
+    );
+  }
+
   /** 推进一个游戏刻（1/20 秒）。 */
   step() {
+    // 图片/文字还在异步铺点时不要推进：否则会先渲染一帧空场景。
+    if (this.pending) return;
     if (this.done && this.particles.length === 0) return;
 
     if (this.tickMode && !this.batchFinished) {
@@ -520,6 +1027,52 @@ export class Simulation {
   get liveParticles() {
     return this.particles;
   }
+}
+
+/**
+ * 对应 ParticleRunner.rotateFlipMat：4x4 int 矩阵，把「列/行」像素坐标转成三维偏移。
+ *
+ * 三个角度都是 90 度的倍数（解析阶段已经除以 90），所以三角函数退化成查表：
+ *   dSin: 0,2 -> 0   1 -> 1   3 -> -1
+ *   dCos: 0 -> 1     1,3 -> 0 2 -> -1
+ * 平移量取决于旋转后的图像占位（xMove 用 rows，yMove 用 cols），这是上游的写法，
+ * 照抄即可 —— 它保证旋转 90 度后图像仍然落在正象限。
+ */
+export function rotateFlipMat(xRotate, yRotate, zRotate, flipMode, rows, cols) {
+  const flip = flipMode !== 0;
+  const dSin = (n) => [0, 1, 0, -1][((n % 4) + 4) % 4];
+  const dCos = (n) => [1, 0, -1, 0][((n % 4) + 4) % 4];
+  const xMove = (n) => [0, rows - 1, cols - 1, 0][((n % 4) + 4) % 4];
+  const yMove = (n) => [0, 0, rows - 1, cols - 1][((n % 4) + 4) % 4];
+
+  const flipMat = [
+    [flip ? -1 : 1, 0, 0, flip ? cols - 1 : 0],
+    [0, -1, 0, rows - 1],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const z = ((zRotate % 4) + 4) % 4;
+  const zMat = [
+    [dCos(z), -dSin(z), 0, xMove(z)],
+    [dSin(z), dCos(z), 0, yMove(z)],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+  ];
+  const y = ((yRotate % 4) + 4) % 4;
+  const yMat = [
+    [dCos(y), 0, dSin(y), 0],
+    [0, 1, 0, 0],
+    [-dSin(y), 0, dCos(y), 0],
+    [0, 0, 0, 1],
+  ];
+  const x = ((xRotate % 4) + 4) % 4;
+  const xMat = [
+    [1, 0, 0, 0],
+    [0, dCos(x), dSin(x), 0],
+    [0, -dSin(x), dCos(x), 0],
+    [0, 0, 0, 1],
+  ];
+  return matMulMat(xMat, matMulMat(yMat, matMulMat(zMat, flipMat, true), true), true);
 }
 
 export function createSimulation(parsed, opts) {

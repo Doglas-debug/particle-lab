@@ -10,7 +10,14 @@
 // 这些函数用相对误差 1e-9 容差，其余用 raw bits 严格比对。
 
 import { MATH_METHODS } from './math_methods.js';
+import { EX_METHODS } from './ex_methods.js';
+import { EX_IMPL } from './ex_functions.js';
 import { RuntimeException } from './errors.js';
+
+// CodeGen 的 METHODS 是 `Stream.concat(Math.getMethods(), ExFunctions.getMethods())`，
+// 所以 ExFunctions 的方法排在 Math 之后 —— 相似度同分时先出现者胜，这个顺序会影响
+// 结果类型（进而影响截断），必须保留。
+const METHODS = MATH_METHODS.concat(EX_METHODS);
 
 const I32_MAX = 2147483647;
 const I32_MIN = -2147483648;
@@ -370,8 +377,8 @@ function implKey(name, paramTypes, returnType) {
  */
 export function selectOverload(name, argTypes) {
   const candidates = [];
-  for (let i = 0; i < MATH_METHODS.length; ++i) {
-    const m = MATH_METHODS[i];
+  for (let i = 0; i < METHODS.length; ++i) {
+    const m = METHODS[i];
     if (m[0] !== name || m[1].length !== argTypes.length) continue;
     candidates.push({ m, i });
   }
@@ -401,14 +408,22 @@ export function selectOverload(name, argTypes) {
         similarity += 6; continue;
       }
       if (t === 12) {
+        if (p === 'A') { similarity += 6; continue; }
         if (pIsInt) { similarity += 3; continue; }
         if (!pIsDouble) { skip = true; break; }
         similarity += 2; continue;
       }
       if (t === 13) {
+        if (p === 'B') { similarity += 6; continue; }
         if (pIsInt) { similarity += 1; continue; }
         if (!pIsDouble) { skip = true; break; }
         similarity += 3; continue;
+      }
+      // 四元数（类型码 14）：只有参数正好是 Quaterniond 才不跳过，权重 999 —— 原版
+      // 用这个巨大的权重保证「有一个 Q 参数」的方案压倒一切数值方案。
+      if (t === 14) {
+        if (p !== 'Q') { skip = true; break; }
+        similarity += 999; continue;
       }
       throw new RuntimeException('bad type: ' + t);
     }
@@ -419,7 +434,7 @@ export function selectOverload(name, argTypes) {
     best = c.i;
   }
   if (best === -1) throw new RuntimeException('function not found: ' + name);
-  return { method: MATH_METHODS[best], index: best };
+  return { method: METHODS[best], index: best };
 }
 
 /**
@@ -428,7 +443,8 @@ export function selectOverload(name, argTypes) {
  */
 export function invokeMath(method, args) {
   const [name, params, ret] = method;
-  const fn = IMPL[implKey(name, params, ret)];
+  const k = implKey(name, params, ret);
+  const fn = IMPL[k] || EX_IMPL[k];
   if (!fn) throw new RuntimeException('function not found: ' + name + '(' + params + ')' + ret);
   const result = fn(...args);
   if (ret === 'J') return toInt(result);
@@ -439,7 +455,11 @@ export function invokeMath(method, args) {
 /** 某个 Math 重载的结果类型码：10 或 7。 */
 export function mathReturnTypeCode(method) {
   const ret = method[2];
-  return (ret === 'I' || ret === 'J') ? 10 : 7;
+  if (ret === 'I' || ret === 'J') return 10;
+  if (ret === 'A') return 12;
+  if (ret === 'B') return 13;
+  if (ret === 'Q') return 14;
+  return 7;
 }
 
 /** 自检用：返回没有实现的表项（正常应为空数组）。 */

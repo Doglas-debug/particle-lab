@@ -13,11 +13,11 @@
 
 | | 是什么 | 现在到哪一步 |
 |---|---|---|
-| **网页预览器** `web/` | 纯前端，输入指令 → 点云渲染 + 时间轴 | **P0 完成**。指令表与游戏模组同步（38 条分支全认），仿真覆盖 `normal`/`conditional`/8 条 `parameter`；其余只解析不渲染 |
+| **网页预览器** `web/` | 纯前端，输入指令 → 点云渲染 + 时间轴 | 指令表与游戏模组同步（38 条分支全认）；仿真覆盖全部铺点模式，`video` 只铺第一帧 |
 | **游戏模组** `mod/` | Fabric 客户端模组，`/particlex` 全套命令 | **完成**。上游 21 条命令树全部实现，实机验证通过；命令树共 38 条分支 |
 | **JS 表达式引擎** `src/engine/` | 模组 ASM 编译器的 JS 移植 | 完成。与 Java 版十万条随机对拍零失败 |
 
-两者共享同一套表达式语义；指令表也已经是同一份（网页端由 `mod/` 的源码提取），但**仿真覆盖范围不同**（见下「网页端：解析全通，仿真只覆盖一部分」）。
+两者共享同一套表达式语义和同一份指令表（网页端的表由 `mod/` 的源码提取），差别只在**渲染时机**：网页端 `video` 只铺第一帧，逐帧改色要进游戏看（见下「网页端：解析全通，仿真覆盖一部分」）。
 
 ---
 
@@ -32,8 +32,8 @@ node tools/serve.mjs       # 打开 http://127.0.0.1:8712/
 左边是 18 条官方案例 + 12 条连招，点开即渲染。下面是输入框，可以直接粘自己的指令（老的 `particleex …` 也能粘，会自动升级字面量）。左键拖拽旋转、右键平移、滚轮缩放。
 
 ```bash
-npm test                   # 四道检查全跑（约 25 秒）
-npm test -- --quick        # 只跑解析与仿真（约 3 秒）
+npm test                   # 七道检查全跑（约 25 秒）
+npm test -- --quick        # 跳过两个差分关（约 3 秒）
 npm run diff               # 只跑表达式差分
 ```
 
@@ -119,16 +119,20 @@ MSYS_NO_PATHCONV=1 python tools/mcrun.py "/particlex clear-particle" "/particlex
 ## 目录地图
 
 ```
-src/engine/    表达式引擎（Lexer / Parser / Optimize / 类型系统 / CodeGen 的 JS 移植，约 2000 行）
-src/command/   指令双向转换（Brigadier 词法 + parser + printer）
-src/sim/       仿真器（粒子状态机 / Java Random / 粒子类型寿命表）
-web/           预览页（canvas 点云渲染 + 时间轴，5 个文件）
-test/          四道检查：解析、仿真、差分、十万条随机
-ref/           Java 参考实现（对拍基准，独立于 src/）
-tools/         构建、启动、发指令、截图比对、规格提取
-mod/           26.3 Fabric 模组（44 个 java 文件，约 8300 行）
-_research/     反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/          四份文档，见下
+src/engine/       表达式引擎（Lexer / Parser / Optimize / 类型系统 / CodeGen 的 JS 移植
+                  + Math 99 条、ExFunctions 17 条方法表，约 2700 行）
+src/command/      指令双向转换（Brigadier 词法 + parser + printer）
+src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命表
+                  + 图片·文字·视频三个像素源）
+web/              预览页（canvas 点云渲染 + 时间轴，5 个文件）
+test/             七道检查：解析、仿真、custom 模式、ExFunctions 差分、表达式差分、十万条随机
+particleImages/   图片素材（仓库自带 heart16.png / test8.png）
+particleVideos/   视频素材（仓库自带 test32.mp4，24fps / 96 帧 / 32×32）
+ref/              Java 参考实现（对拍基准，独立于 src/）
+tools/            构建、启动、发指令、截图比对、规格提取
+mod/              26.3 Fabric 模组（44 个 java 文件，约 8300 行）
+_research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
+docs/             四份文档，见下
 ```
 
 `mod/` 内部：
@@ -216,7 +220,7 @@ image <粒子> <坐标> <文件名> [scaling] [xRotate] [yRotate] [zRotate] [fli
 
 ---
 
-## 网页端：解析全通，仿真只覆盖一部分
+## 网页端：解析全通，仿真覆盖一部分
 
 `src/command/spec.generated.json` **不再手写、也不再从反编译产物里抠**，而是由 `tools/extract_cmd_spec.py` 直接读 `mod/src/` 生成。它不是一个正则扫描器，而是一个跑 `ParticleLabCommand.build()` 的受限 Java 解释器——详见 [docs/指令规格提取.md](docs/指令规格提取.md)。
 
@@ -227,17 +231,22 @@ PYTHONIOENCODING=utf-8 python tools/extract_cmd_spec.py
 node test/spec_smoke.mjs      # 38 条分支逐条拼样例命令，必须都能解析+打印
 ```
 
-**但「解析认得」不等于「能画出来」**。仿真层 `src/sim/simulator.js` 目前只实现了这几种铺点规则：
+**但「解析认得」不等于「能画出来」**。仿真层 `src/sim/simulator.js` 的铺点覆盖：
 
 | 模式 | 网页端 |
 |---|---|
 | `normal` / `conditional` | 完整 |
 | 8 条 `*-parameter` | 完整（含 tick 的 `cpt`） |
+| `custom-parameter` 四条 | 完整（`size`/`light`/`gravity`/`friction` 生效） |
+| `custom-normal` / `custom-conditional` | 完整 |
+| `image` / `image-matrix` | 完整（读项目根的 `particleImages/`） |
+| `custom-image` / `custom-image-matrix` | 完整 |
+| `text` | 完整（用浏览器 canvas 栅格化，字体是系统无衬线，**不是 MC 像素字体**） |
+| `video` 四条 | **只铺第一帧**。逐帧改色与「按 tick 推进」是两套时钟，塞进仿真会让重播失真；要看动态得进游戏 |
 | `group` / `functions` / `clear-*` | 只认不画（控制指令，单指令预览没有作用对象） |
-| `custom-*` 四条 | **只解析，仿真报「暂不支持」** |
-| `text` / `video` 八条 | **只解析，仿真报「暂不支持」** |
-| `image` / `image-matrix` | 解析后走占位分支：浏览器里没有 `particleImages/` 这个目录 |
 | `global-variable` / `user-function` / `stats` | 只解析，游戏里才有意义 |
+
+图片和视频要放在**项目根**的 `particleImages/` 与 `particleVideos/` 下（仓库里各带一份测试素材：`heart16.png`、`test8.png`、`test32.mp4`）。`video` 走 `<video>` 标签解码，**能不能播取决于浏览器**：MP4(H.264) 通吃，WebM 看浏览器，游戏模组那边用的是 jcodec，只认 MP4/MOV(H.264)/MJPEG/PNG 序列。
 
 **老指令可以直接粘**。案例库是 1.16.5 时代的原始存档（`particleex polarparameter …`），`src/command/legacy.js` 在进 parser 之前把根名和字面量升级成新名（`particleex → particlex`、`polarparameter → polar-parameter` 等 11 条 + 根名）。原文不改，改的是读取时的映射——业务代码只认 `spec.generated.json` 里的新名字。
 
