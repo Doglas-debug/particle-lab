@@ -134,7 +134,7 @@ ref/              Java 参考实现（对拍基准，独立于 src/）
 tools/            构建、启动、发指令、截图比对、规格提取
 mod/              26.3 Fabric 模组（44 个 java 文件，约 8300 行）
 _research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/             七份文档，见下
+docs/             八份文档，见下
 ```
 
 `mod/` 内部：
