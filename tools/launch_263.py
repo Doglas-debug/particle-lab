@@ -122,7 +122,7 @@ def natives_dirs(version):
     return target
 
 
-def build_command(version, username):
+def build_command(version, username, world=None):
     classpath, missing = collect_classpath(version)
     natives = natives_dirs(version)
     natives_arg = str(natives)
@@ -147,7 +147,9 @@ def build_command(version, username):
         "resolution_width": "856",
         "resolution_height": "480",
         "quickPlayPath": "",
-        "quickPlaySingleplayer": "",
+        # 直接进单人存档：置空的话 version json 里的 rules 条件不成立，
+        # `--quickPlaySingleplayer` 整条被跳过，进游戏停在主菜单。
+        "quickPlaySingleplayer": world or "",
         "quickPlayMultiplayer": "",
         "quickPlayRealms": "",
         "classpath_separator": ";",
@@ -164,6 +166,9 @@ def build_command(version, username):
             yield from flatten(obj.get("value", []))
 
     features = {"has_custom_resolution": True}
+    if world:
+        # 这个 feature 位不打开，`--quickPlaySingleplayer` 那条 rule 匹配失败，参数就不会进命令行。
+        features["is_quick_play_singleplayer"] = True
     jvm_args = []
     for entry in version.get("arguments", {}).get("jvm", []):
         if not rules_allow(entry, features=features):
@@ -216,10 +221,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--user", default="SmoothWind")
+    parser.add_argument(
+        "--world",
+        default=None,
+        help="启动后直接进这个单人存档（存档目录名）。不给就停在主菜单。",
+    )
     args = parser.parse_args()
 
     version = json.loads(VERSION_JSON.read_text(encoding="utf-8"))
-    cmd, missing = build_command(version, args.user)
+    cmd, missing = build_command(version, args.user, args.world)
 
     if missing:
         print(f"警告：{len(missing)} 个库文件缺失（PCL 可能用了别的路径）")

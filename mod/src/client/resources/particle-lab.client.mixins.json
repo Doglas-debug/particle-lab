@@ -5,7 +5,8 @@
   "client": [
     "ParticleMixin",
     "ParticleGroupMixin",
-    "SingleQuadParticleMixin"
+    "SingleQuadParticleMixin",
+    "ChatComponentMixin"
   ],
   "injectors": {
     "defaultRequire": 1

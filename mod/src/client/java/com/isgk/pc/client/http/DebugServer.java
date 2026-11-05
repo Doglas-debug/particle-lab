@@ -1,0 +1,424 @@
+package com.isgk.pc.client.http;
+
+import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.command.ParticleRunner;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 模组自带的本地 HTTP 调试通道。
+ *
+ * <h2>为什么要有这个东西</h2>
+ * 验证一条指令有没有生效，原来的链路是"往文件里写指令 → 等聊天栏回显 → 去最新日志行里
+ * 按字节偏移捞 → 再 PrintWindow 截图看画面对不对"。慢的不是指令本身，是最后两步：
+ * 读日志要处理缓冲与偏移，截图要抢窗口焦点、还要对付暂停菜单。
+ *
+ * <p>把这两件事搬进模组进程内解决：
+ * <ul>
+ *   <li>聊天栏内容在消息进入时就被 {@link ChatLog} 抄一份，带单调序号，读的人带 {@code since}
+ *       就只拿新增的，不用管字节偏移；</li>
+ *   <li>截图直接读游戏的渲染目标（{@code Screenshot.takeScreenshot}），不经过窗口，
+ *       也就不受焦点、暂停菜单、窗口遮挡影响。</li>
+ * </ul>
+ *
+ * <h2>设计取舍</h2>
+ * <ul>
+ *   <li><b>零依赖</b>：只用 JDK 自带的 {@code com.sun.net.httpserver}，不加任何 jar。
+ *       对比之下 MCPFabric 那类方案要额外跑一个 Node 进程。</li>
+ *   <li><b>只绑回环地址</b>：{@code 127.0.0.1}，局域网里别的机器连不上。
+ *       默认不需要 token；配了 token 就要求 {@code Authorization: Bearer ...}。</li>
+ *   <li><b>游戏访问一律回主线程</b>：HTTP 线程只负责收发字节，凡是碰 {@code Minecraft}
+ *       的都丢给 {@code mc.submit(...)}，然后自己等结果。反过来（主线程里等 HTTP）会死锁。</li>
+ *   <li><b>默认开启</b>：这是给自己的模组做的开发通道，端口只在本机，没有额外风险。
+ *       不想要就在 {@code config/particle-lab/http.properties} 里写 {@code enabled=false}。</li>
+ * </ul>
+ *
+ * <h2>接口</h2>
+ * <pre>
+ * GET  /health                      → {"ok":true,...}
+ * GET  /stats                        → 引擎粒子数、本模组托管数、组数、聊天序号
+ * GET  /dump?group=NAME&limit=5      → 组内前 N 个活着的粒子的位置/速度/颜色
+ * GET  /chat?since=0                 → 序号 >= since 的聊天行
+ * GET  /screenshot?downscale=1       → PNG 字节流
+ * POST /cmd   body=多行指令           → 排队交给客户端执行，返回接受条数
+ * </pre>
+ */
+public final class DebugServer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("particle-lab/http");
+
+    private static final String DIR = "config/particle-lab";
+    private static final String CONFIG = "http.properties";
+    private static final int DEFAULT_PORT = 25580;
+    /** 截图最多等这么久。渲染线程被暂停菜单挡住时不该把 HTTP 线程也挂死。 */
+    private static final long SCREENSHOT_TIMEOUT_SECONDS = 5L;
+
+    private static HttpServer server;
+    private static String token = "";
+    /** 实际监听的端口。配置里改过端口时 {@code /health} 要报真实值，不能报默认值。 */
+    private static int boundPort = DEFAULT_PORT;
+
+    private DebugServer() {
+    }
+
+    public static void start() {
+        Properties config = loadConfig();
+        if (!Boolean.parseBoolean(config.getProperty("enabled", "true"))) {
+            LOGGER.info("本地 HTTP 通道已关闭（{} 里 enabled=false）", DIR + "/" + CONFIG);
+            return;
+        }
+        int port = parsePort(config.getProperty("port"));
+        token = config.getProperty("token", "").trim();
+        try {
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
+            // 单线程足够：所有请求都要回主线程排队，多线程只是多几个等待者。
+            server.setExecutor(Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "particle-lab-http");
+                t.setDaemon(true);
+                return t;
+            }));
+            server.createContext("/", DebugServer::dispatch);
+            server.start();
+            boundPort = port;
+            LOGGER.info("本地 HTTP 通道已启动：http://127.0.0.1:{}（token {}）",
+                    port, token.isEmpty() ? "未设置" : "已启用");
+        } catch (IOException e) {
+            // 端口被占是最常见的失败，说清楚而不是静默
+            ClientMessages.error(new IOException("本地 HTTP 通道启动失败（端口 " + port + "）：" + e.getMessage()));
+            LOGGER.error("HTTP 通道启动失败", e);
+        }
+    }
+
+    public static void stop() {
+        if (server != null) {
+            server.stop(0);
+            server = null;
+        }
+    }
+
+    // ------------------------------------------------------------------ 路由
+
+    private static void dispatch(HttpExchange ex) throws IOException {
+        try {
+            String path = ex.getRequestURI().getPath();
+            if (!authorized(ex)) {
+                sendText(ex, 401, "unauthorized");
+                return;
+            }
+            switch (path) {
+                case "/health" -> sendJson(ex, 200, healthJson());
+                case "/stats" -> sendJson(ex, 200, onMainThread(DebugServer::statsJson));
+                case "/dump" -> {
+                    String group = param(ex, "group");
+                    int limit = parseInt(param(ex, "limit"), 5);
+                    sendJson(ex, 200, onMainThread(() -> dumpJson(group, limit)));
+                }
+                case "/chat" -> {
+                    long since = parseLong(param(ex, "since"), 0L);
+                    sendJson(ex, 200, chatJson(since));
+                }
+                case "/cmd" -> sendCmd(ex);
+                case "/screenshot" -> sendScreenshot(ex);
+                default -> sendText(ex, 404, "not found: " + path);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.warn("处理 {} 出错", ex.getRequestURI(), e);
+            sendText(ex, 500, String.valueOf(e));
+        } finally {
+            ex.close();
+        }
+    }
+
+    private static boolean authorized(HttpExchange ex) {
+        if (token.isEmpty()) {
+            return true;
+        }
+        String header = ex.getRequestHeaders().getFirst("Authorization");
+        if (header != null && header.equals("Bearer " + token)) {
+            return true;
+        }
+        return token.equals(param(ex, "token"));
+    }
+
+    // ------------------------------------------------------------------ 各端点
+
+    private static String healthJson() {
+        return "{\"ok\":true,\"mod\":\"particle-lab\",\"port\":" + boundPort + "}";
+    }
+
+    /** 必须回主线程：{@code ParticleRunner} 的组表与引擎计数都只在客户端线程安全。 */
+    private static String statsJson() {
+        Minecraft mc = Minecraft.getInstance();
+        int managed = ParticleRunner.countManaged();
+        int groups = ParticleRunner.groupCount();
+        String engine = mc.particleEngine == null ? "n/a" : mc.particleEngine.countParticles();
+        return "{\"engine\":" + quote(engine)
+                + ",\"managed\":" + managed
+                + ",\"groups\":" + groups
+                + ",\"chat\":" + ChatLog.cursor()
+                + ",\"inWorld\":" + (mc.level != null)
+                + "}";
+    }
+
+    private static String dumpJson(String group, int limit) {
+        List<String> lines = ParticleRunner.describeGroup(group, limit);
+        // describeGroup 的最后一行是汇总（"组 'x' 共有 N 个…"），单独拎出来更便于判读
+        String summary = lines.isEmpty() ? "" : lines.get(lines.size() - 1);
+        return "{\"group\":" + quote(group)
+                + ",\"summary\":" + quote(summary)
+                + ",\"lines\":" + stringArray(lines) + "}";
+    }
+
+    private static String chatJson(long since) {
+        List<String> lines = ChatLog.since(since);
+        return "{\"cursor\":" + ChatLog.cursor()
+                + ",\"since\":" + since
+                + ",\"lines\":" + stringArray(lines) + "}";
+    }
+
+    private static void sendCmd(HttpExchange ex) throws IOException {
+        String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        int accepted = submitCommands(body);
+        sendJson(ex, 200, "{\"accepted\":" + accepted + "}");
+    }
+
+    /**
+     * 把多行指令丢给客户端执行。
+     *
+     * <p>走 {@code ClientPacketListener.sendCommand}，和玩家自己敲回车是同一条路径 ——
+     * 也就是说客户端指令、服务端指令、权限判定全都按原样走，不搞特例。
+     *
+     * <p>回主线程排进执行队列、不等待结果：指令是异步生效的（tick 系子命令要好几刻才铺完），
+     * 想确认结果的人应该随后 {@code /chat?since=...} 去读回显。
+     */
+    private static int submitCommands(String body) {
+        CompletableFuture<Integer> future = new CompletableFuture<>();
+        Minecraft.getInstance().submit(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            ClientPacketListener conn = mc.getConnection();
+            if (conn == null) {
+                future.complete(0);
+                return;
+            }
+            int n = 0;
+            for (String raw : body.split("\\R")) {
+                String line = raw.trim();
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                conn.sendCommand(line.startsWith("/") ? line.substring(1) : line);
+                n++;
+            }
+            future.complete(n);
+        });
+        try {
+            return future.get(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            LOGGER.warn("提交指令超时", e);
+            return 0;
+        }
+    }
+
+    /**
+     * 抓当前画面。
+     *
+     * <p>{@code Screenshot.takeScreenshot} 是异步的：它下发一条 GPU 拷贝命令，回调在命令
+     * 执行完之后才跑。所以这里先在主线程发起、拿到一个 future，再在 HTTP 线程上等。
+     * <b>不能反过来</b>——主线程等在 {@code future.get()} 上的话，渲染线程根本没有机会
+     * 推进那条 GPU 命令，必然超时。
+     */
+    private static void sendScreenshot(HttpExchange ex) throws IOException {
+        int downscale = Math.max(1, parseInt(param(ex, "downscale"), 1));
+        CompletableFuture<byte[]> future = new CompletableFuture<>();
+        Minecraft.getInstance().submit(() -> {
+            try {
+                var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+                net.minecraft.client.Screenshot.takeScreenshot(target, downscale, image -> {
+                    try {
+                        Path tmp = Files.createTempFile("particle-lab-shot", ".png");
+                        image.writeToFile(tmp);
+                        image.close();
+                        future.complete(Files.readAllBytes(tmp));
+                        Files.deleteIfExists(tmp);
+                    } catch (IOException e) {
+                        future.completeExceptionally(e);
+                    }
+                });
+            } catch (RuntimeException e) {
+                future.completeExceptionally(e);
+            }
+        });
+        byte[] png;
+        try {
+            png = future.get(SCREENSHOT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            sendText(ex, 503, "screenshot failed: " + e);
+            return;
+        }
+        ex.getResponseHeaders().set("Content-Type", "image/png");
+        ex.sendResponseHeaders(200, png.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(png);
+        }
+    }
+
+    // ------------------------------------------------------------------ 主线程桥
+
+    /**
+     * 在客户端主线程上跑一段逻辑并等结果。
+     *
+     * <p>HTTP 线程上碰 {@code Minecraft} 的后果是随机的（渲染状态、粒子列表都不是线程安全的），
+     * 所以所有游戏内读取都从这里过一道。
+     */
+    private static <T> T onMainThread(java.util.function.Supplier<T> task) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread()) {
+            return task.get();
+        }
+        try {
+            return mc.submit(task).get(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException("主线程执行超时：" + e.getMessage(), e);
+        }
+    }
+
+    // ------------------------------------------------------------------ 工具
+
+    private static Properties loadConfig() {
+        Properties props = new Properties();
+        Path file = FabricLoader.getInstance().getGameDir().resolve(DIR).resolve(CONFIG);
+        if (Files.isRegularFile(file)) {
+            try (var in = Files.newInputStream(file)) {
+                props.load(in);
+            } catch (IOException e) {
+                LOGGER.warn("读不了 {}，用默认配置", file, e);
+            }
+            return props;
+        }
+        // 第一次运行把默认配置写出来，省得用的人猜有哪些键
+        props.setProperty("enabled", "true");
+        props.setProperty("port", String.valueOf(DEFAULT_PORT));
+        props.setProperty("token", "");
+        try {
+            Files.createDirectories(file.getParent());
+            try (var out = Files.newOutputStream(file)) {
+                props.store(out, "particle-lab local HTTP debug channel");
+            }
+        } catch (IOException e) {
+            LOGGER.warn("写不了默认配置 {}", file, e);
+        }
+        return props;
+    }
+
+    private static int parsePort(String value) {
+        try {
+            int port = Integer.parseInt(value == null ? "" : value.trim());
+            return port > 0 && port < 65536 ? port : DEFAULT_PORT;
+        } catch (NumberFormatException e) {
+            return DEFAULT_PORT;
+        }
+    }
+
+    private static int parseInt(String value, int fallback) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static String param(HttpExchange ex, String name) {
+        String query = ex.getRequestURI().getQuery();
+        if (query == null) {
+            return "";
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            if (pair.substring(0, eq).equals(name)) {
+                return java.net.URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return "";
+    }
+
+    private static String quote(String s) {
+        if (s == null) {
+            return "null";
+        }
+        StringBuilder sb = new StringBuilder(s.length() + 2).append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.append('"').toString();
+    }
+
+    private static String stringArray(List<String> lines) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(quote(lines.get(i)));
+        }
+        return sb.append(']').toString();
+    }
+
+    private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private static void sendText(HttpExchange ex, int status, String text) throws IOException {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+}

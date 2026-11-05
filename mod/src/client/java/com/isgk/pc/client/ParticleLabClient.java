@@ -2,6 +2,7 @@ package com.isgk.pc.client;
 
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
+import com.isgk.pc.client.http.DebugServer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
@@ -28,6 +29,9 @@ public final class ParticleLabClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(client -> ParticleRunner.onStartTick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> ParticleRunner.onEndTick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> DebugPipe.onClientTick());
+        // 本地 HTTP 调试通道：只绑回环地址，不进游戏也能查粒子数、读聊天回显、抓画面。
+        // 放在指令注册之前启动，这样第一条指令执行完立刻就能查到结果。
+        DebugServer.start();
         ParticleLabCommand.register();
     }
 }

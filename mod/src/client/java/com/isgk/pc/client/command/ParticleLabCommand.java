@@ -525,37 +525,31 @@ public final class ParticleLabCommand {
     private static LiteralArgumentBuilder<FabricClientCommandSource> normal() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
                 ClientCommands.argument("group", StringArgumentType.string())
-                        .executes(ctx -> runNormal(ctx, 1, 0, null, 1.0, StringArgumentType.getString(ctx, "group")));
+                        .executes(ctx -> runNormal(ctx));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
                 ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
-                        .executes(ctx -> runNormal(ctx, DefaultedArgumentType.IntArg.get(ctx, "count", 1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0),
-                                StringArgumentType.getString(ctx, "speedExpression"),
-                                DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0), null))
+                        .executes(ctx -> runNormal(ctx))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
                 ClientCommands.argument("speedExpression", StringArgumentType.string())
-                        .executes(ctx -> runNormal(ctx, DefaultedArgumentType.IntArg.get(ctx, "count", 1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0),
-                                StringArgumentType.getString(ctx, "speedExpression"), 1.0, null))
+                        .executes(ctx -> runNormal(ctx))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
                 ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
-                        .executes(ctx -> runNormal(ctx, DefaultedArgumentType.IntArg.get(ctx, "count", 1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0), null, 1.0, null))
+                        .executes(ctx -> runNormal(ctx))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> countArg =
                 ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
-                        .executes(ctx -> runNormal(ctx, DefaultedArgumentType.IntArg.get(ctx, "count", 1), 0, null, 1.0, null))
+                        .executes(ctx -> runNormal(ctx))
                         .then(ageArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> rangeArg =
                 ClientCommands.argument("range", Vec3ArgumentType.range3())
-                        .executes(ctx -> runNormal(ctx, 1, 0, null, 1.0, null))
+                        .executes(ctx -> runNormal(ctx))
                         .then(countArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> speedArg =
@@ -571,8 +565,12 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.argument("name", particleArg()).then(posArg));
     }
 
-    private static int runNormal(CommandContext<FabricClientCommandSource> ctx, int count, int age,
-                                 String speedExpression, double speedStep, String group) {
+    /*
+     * 所有可选参数都在这里从 ctx 取，而不是由每个 .executes() 逐层手工传下来。
+     * 曾经是逐层传的：链上少传一层，那个参数就静默回落到默认值 —— age 与 count 都这样丢过，
+     * 表现是"给了 -1 却按默认寿命死掉"，而且不报错。单点取值让"漏传"这个失败模式消失。
+     */
+    private static int runNormal(CommandContext<FabricClientCommandSource> ctx) {
         ParticleSpec spec = baseSpec(ctx);
         if (spec == null) {
             return 0;
@@ -581,11 +579,11 @@ public final class ParticleLabCommand {
         spec.rx = range.x();
         spec.ry = range.y();
         spec.rz = range.z();
-        spec.count = count;
-        spec.age = age;
-        spec.speedExpression = speedExpression;
-        spec.speedStep = speedStep;
-        spec.group = group;
+        spec.count = DefaultedArgumentType.IntArg.get(ctx, "count", 1);
+        spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
         ParticleRunner.run(spec, "normal");
         return 1;
     }
@@ -598,37 +596,31 @@ public final class ParticleLabCommand {
     private static LiteralArgumentBuilder<FabricClientCommandSource> conditional() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
                 ClientCommands.argument("group", StringArgumentType.string())
-                        .executes(ctx -> runConditional(ctx, 0.1, 0, null, 1.0, StringArgumentType.getString(ctx, "group")));
+                        .executes(ctx -> runConditional(ctx));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
                 ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
-                        .executes(ctx -> runConditional(ctx, DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0),
-                                StringArgumentType.getString(ctx, "speedExpression"),
-                                DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0), null))
+                        .executes(ctx -> runConditional(ctx))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
                 ClientCommands.argument("speedExpression", StringArgumentType.string())
-                        .executes(ctx -> runConditional(ctx, DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0),
-                                StringArgumentType.getString(ctx, "speedExpression"), 1.0, null))
+                        .executes(ctx -> runConditional(ctx))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
                 ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
-                        .executes(ctx -> runConditional(ctx, DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1),
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0), null, 1.0, null))
+                        .executes(ctx -> runConditional(ctx))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> stepArg =
                 ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
-                        .executes(ctx -> runConditional(ctx, DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1), 0, null, 1.0, null))
+                        .executes(ctx -> runConditional(ctx))
                         .then(ageArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> exprArg =
                 ClientCommands.argument("expression", StringArgumentType.string())
-                        .executes(ctx -> runConditional(ctx, 0.1, 0, null, 1.0, null))
+                        .executes(ctx -> runConditional(ctx))
                         .then(stepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> rangeArg =
@@ -647,8 +639,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.argument("name", particleArg()).then(posArg));
     }
 
-    private static int runConditional(CommandContext<FabricClientCommandSource> ctx, double step, int age,
-                                      String speedExpression, double speedStep, String group) {
+    private static int runConditional(CommandContext<FabricClientCommandSource> ctx) {
         ParticleSpec spec = baseSpec(ctx);
         if (spec == null) {
             return 0;
@@ -658,11 +649,11 @@ public final class ParticleLabCommand {
         spec.ry = range.y();
         spec.rz = range.z();
         spec.expression = StringArgumentType.getString(ctx, "expression");
-        spec.step = step;
-        spec.age = age;
-        spec.speedExpression = speedExpression;
-        spec.speedStep = speedStep;
-        spec.group = group;
+        spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
+        spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
         ParticleRunner.run(spec, "conditional");
         return 1;
     }
@@ -681,41 +672,32 @@ public final class ParticleLabCommand {
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
                 ClientCommands.argument("group", StringArgumentType.string())
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba, 0.1, 0,
-                                StringArgumentType.getString(ctx, "speedExpression"),
-                                DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0),
-                                StringArgumentType.getString(ctx, "group")));
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
                 ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba, 0.1, 0,
-                                StringArgumentType.getString(ctx, "speedExpression"),
-                                DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0), null))
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
                 ClientCommands.argument("speedExpression", StringArgumentType.string())
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba, 0.1, 0,
-                                StringArgumentType.getString(ctx, "speedExpression"), 1.0, null))
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
                 ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba, 0.1,
-                                DefaultedArgumentType.IntArg.get(ctx, "age", 0), null, 1.0, null))
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> stepArg =
                 ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba,
-                                DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1), 0, null, 1.0, null));
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba));
 
         if (tick) {
             // tick 系：step → cpt → age → …
             RequiredArgumentBuilder<FabricClientCommandSource, Integer> cptArg =
                     ClientCommands.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
-                            .executes(ctx -> runParameter(ctx, polar, true, rgba,
-                                    DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1), 0, null, 1.0, null))
+                            .executes(ctx -> runParameter(ctx, polar, true, rgba))
                             .then(ageArg);
             stepArg.then(cptArg);
         } else {
@@ -724,7 +706,7 @@ public final class ParticleLabCommand {
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> exprArg =
                 ClientCommands.argument("expression", StringArgumentType.string())
-                        .executes(ctx -> runParameter(ctx, polar, tick, rgba, 0.1, 0, null, 1.0, null))
+                        .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(stepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> endArg =
@@ -748,8 +730,7 @@ public final class ParticleLabCommand {
     }
 
     private static int runParameter(CommandContext<FabricClientCommandSource> ctx, boolean polar, boolean tick,
-                                    boolean rgba, double step, int age, String speedExpression,
-                                    double speedStep, String group) {
+                                    boolean rgba) {
         ParticleSpec spec = baseSpec(ctx);
         if (spec == null) {
             return 0;
@@ -771,14 +752,14 @@ public final class ParticleLabCommand {
         spec.begin = DefaultedArgumentType.DoubleArg.get(ctx, "begin", -10.0);
         spec.end = DefaultedArgumentType.DoubleArg.get(ctx, "end", 10.0);
         spec.expression = StringArgumentType.getString(ctx, "expression");
-        spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", step);
+        spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
         if (tick) {
             spec.cpt = DefaultedArgumentType.IntArg.get(ctx, "cpt", 10);
         }
-        spec.age = age;
-        spec.speedExpression = speedExpression;
-        spec.speedStep = speedStep;
-        spec.group = group;
+        spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
+        spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
+        spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
+        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
         ParticleRunner.run(spec, "parameter");
         return 1;
     }

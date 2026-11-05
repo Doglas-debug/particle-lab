@@ -134,7 +134,7 @@ ref/              Java 参考实现（对拍基准，独立于 src/）
 tools/            构建、启动、发指令、截图比对、规格提取
 mod/              26.3 Fabric 模组（44 个 java 文件，约 8300 行）
 _research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/             五份文档，见下
+docs/             六份文档，见下
 ```
 
 `mod/` 内部：
@@ -347,6 +347,7 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 | [docs/26.3-模组交付说明.md](docs/26.3-模组交付说明.md) | 游戏模组的实现范围、与上游的差异、实机验证结果、构建环境的坑 |
 | [docs/指令规格提取.md](docs/指令规格提取.md) | 为什么指令表由一个 Java 解释器生成，以及它忠实于哪条语义 |
 | [docs/场景编辑器.md](docs/场景编辑器.md) | 场景文档的数据模型、播放器语义、时间轴交互与 mcfunction 导出 |
+| [docs/实机调试通道.md](docs/实机调试通道.md) | 模组内置的 HTTP 调试通道：六个端点、截图为什么不能在主线程等、它抓到的参数丢失 bug |
 
 ---
 
