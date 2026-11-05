@@ -5,15 +5,18 @@
 import { loadExamples } from './examples.mjs';
 import { parseCommand } from '../src/command/parser.js';
 import { printCommand } from '../src/command/printer.js';
+import { upgradeLegacyCommand } from '../src/command/legacy.js';
 
 const verbose = process.argv.includes('--verbose');
 
 const { commands, together } = loadExamples();
 
 const all = [];
-for (const c of commands) all.push({ source: `案例/${c.name}`, text: c.command });
+// 案例库是 1.16.5 时代抓下来的原文，根字面量还是 `polarparameter` 那批旧名。
+// 这里不篡改原文，只在解析前过一遍升级表（见 src/command/legacy.js）。
+for (const c of commands) all.push({ source: `案例/${c.name}`, text: upgradeLegacyCommand(c.command) });
 for (const g of together) {
-  g.commands.forEach((text, i) => all.push({ source: `连招/${g.label}#${i + 1}`, text }));
+  g.commands.forEach((text, i) => all.push({ source: `连招/${g.label}#${i + 1}`, text: upgradeLegacyCommand(text) }));
 }
 
 let pass = 0;

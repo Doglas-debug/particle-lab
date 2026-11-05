@@ -1,12 +1,13 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 四道关，从便宜到贵：
+// 五道关，从便宜到贵：
+//   0. 分支冒烟——38 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
 //   3. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
 //   4. 十万条随机表达式——差分对拍的放大版，验收标准之一
 //
-// 第 3、4 关要 spawn JVM，慢；日常改代码只跑 1、2（`node test/run_all.mjs --quick`）。
+// 第 3、4 关要 spawn JVM，慢；日常改代码只跑 0、1、2（`node test/run_all.mjs --quick`）。
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -15,6 +16,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const quick = process.argv.includes('--quick');
 
 const steps = [
+  { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
 ];

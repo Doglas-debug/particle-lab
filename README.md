@@ -13,11 +13,11 @@
 
 | | 是什么 | 现在到哪一步 |
 |---|---|---|
-| **网页预览器** `web/` | 纯前端，输入指令 → 点云渲染 + 时间轴 | **P0 完成**。只保证几何与颜色，不含贴图、billboard、光影 |
-| **游戏模组** `mod/` | Fabric 客户端模组，`/particlex` 全套命令 | **完成**。上游 21 条命令树全部实现，实机验证通过 |
+| **网页预览器** `web/` | 纯前端，输入指令 → 点云渲染 + 时间轴 | **P0 完成**。指令表与游戏模组同步（38 条分支全认），仿真覆盖 `normal`/`conditional`/8 条 `parameter`；其余只解析不渲染 |
+| **游戏模组** `mod/` | Fabric 客户端模组，`/particlex` 全套命令 | **完成**。上游 21 条命令树全部实现，实机验证通过；命令树共 38 条分支 |
 | **JS 表达式引擎** `src/engine/` | 模组 ASM 编译器的 JS 移植 | 完成。与 Java 版十万条随机对拍零失败 |
 
-两者共享同一套表达式语义，但**覆盖范围不同**（见下「网页端只覆盖一部分命令」）。
+两者共享同一套表达式语义；指令表也已经是同一份（网页端由 `mod/` 的源码提取），但**仿真覆盖范围不同**（见下「网页端：解析全通，仿真只覆盖一部分」）。
 
 ---
 
@@ -29,7 +29,7 @@
 node tools/serve.mjs       # 打开 http://127.0.0.1:8712/
 ```
 
-左边是 18 条官方案例 + 12 条连招，点开即渲染。下面输入框可以粘自己的指令。左键拖拽旋转、右键平移、滚轮缩放。
+左边是 18 条官方案例 + 12 条连招，点开即渲染。下面是输入框，可以直接粘自己的指令（老的 `particleex …` 也能粘，会自动升级字面量）。左键拖拽旋转、右键平移、滚轮缩放。
 
 ```bash
 npm test                   # 四道检查全跑（约 25 秒）
@@ -216,20 +216,30 @@ image <粒子> <坐标> <文件名> [scaling] [xRotate] [yRotate] [zRotate] [fli
 
 ---
 
-## 网页端只覆盖一部分命令
+## 网页端：解析全通，仿真只覆盖一部分
 
-`src/command/spec.generated.json` 是从 1.16.5 反编译源码机械抠出来的，所以网页预览器认得的是**上游老版的 18 条路径**：
+`src/command/spec.generated.json` **不再手写、也不再从反编译产物里抠**，而是由 `tools/extract_cmd_spec.py` 直接读 `mod/src/` 生成。它不是一个正则扫描器，而是一个跑 `ParticleLabCommand.build()` 的受限 Java 解释器——详见 [docs/指令规格提取.md](docs/指令规格提取.md)。
+
+所以**网页端的指令表和游戏里完全一致**：38 条分支、297 个参数，含 `custom-*`、`text`、`video`、`global-variable`、`user-function`、`stats`。改了模组的命令树，重跑一次提取器即可同步：
 
 ```
-functionlist / clearparticle / clearcache / normal / conditional
-parameter / polarparameter / tickparameter / tickpolarparameter
-rgbaparameter / rgbapolarparameter / rgbatickparameter / rgbatickpolarparameter
-image / imagematrix / group / group remove / group change
+PYTHONIOENCODING=utf-8 python tools/extract_cmd_spec.py
+node test/spec_smoke.mjs      # 38 条分支逐条拼样例命令，必须都能解析+打印
 ```
 
-**网页端不认识的**：`custom-*` 三个、`text`、`video` 四个、`global-variable`、`user-function`、`stats`。这些只在游戏模组里有。
+**但「解析认得」不等于「能画出来」**。仿真层 `src/sim/simulator.js` 目前只实现了这几种铺点规则：
 
-另外网页端的 `image` 是**占位**：它解析参数树、但在仿真层直接返回「没有图片源」的提示，不会真的读图渲染。浏览器里没有 `particleImages/` 目录这个概念。
+| 模式 | 网页端 |
+|---|---|
+| `normal` / `conditional` | 完整 |
+| 8 条 `*-parameter` | 完整（含 tick 的 `cpt`） |
+| `group` / `functions` / `clear-*` | 只认不画（控制指令，单指令预览没有作用对象） |
+| `custom-*` 四条 | **只解析，仿真报「暂不支持」** |
+| `text` / `video` 八条 | **只解析，仿真报「暂不支持」** |
+| `image` / `image-matrix` | 解析后走占位分支：浏览器里没有 `particleImages/` 这个目录 |
+| `global-variable` / `user-function` / `stats` | 只解析，游戏里才有意义 |
+
+**老指令可以直接粘**。案例库是 1.16.5 时代的原始存档（`particleex polarparameter …`），`src/command/legacy.js` 在进 parser 之前把根名和字面量升级成新名（`particleex → particlex`、`polarparameter → polar-parameter` 等 11 条 + 根名）。原文不改，改的是读取时的映射——业务代码只认 `spec.generated.json` 里的新名字。
 
 ---
 
@@ -304,6 +314,7 @@ image / imagematrix / group / group remove / group change
 | [docs/编辑器架构.md](docs/编辑器架构.md) | 四层架构设计（能力层/语义层/文档层/交互层），版本自适应的思路 |
 | [docs/P0-交付说明.md](docs/P0-交付说明.md) | 网页预览器的验收记录与三个设计决定 |
 | [docs/26.3-模组交付说明.md](docs/26.3-模组交付说明.md) | 游戏模组的实现范围、与上游的差异、实机验证结果、构建环境的坑 |
+| [docs/指令规格提取.md](docs/指令规格提取.md) | 为什么指令表由一个 Java 解释器生成，以及它忠实于哪条语义 |
 
 ---
 

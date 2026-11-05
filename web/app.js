@@ -5,6 +5,7 @@
 // （`src/engine/eval.js` 里的 Map）。所以每次循环重跑一遍仿真，几十毫秒的事。
 
 import { parseCommand } from '../src/command/parser.js';
+import { upgradeLegacyCommand } from '../src/command/legacy.js';
 import { createSimulation } from '../src/sim/simulator.js';
 import { PointRenderer } from './renderer.js';
 
@@ -54,7 +55,8 @@ function renderList(kind) {
         const node = el('div', 'item');
         node.appendChild(el('div', 'name', e.source));
         node.appendChild(el('div', 'meta', e.command.slice(0, 46) + '…'));
-        node.onclick = () => selectItem(node, e.command);
+        // 展示与 dataset 保留案例原文（那是历史存档），进输入框时再升级字面量
+        node.onclick = () => selectItem(node, upgradeLegacyCommand(e.command));
         node.dataset.cmd = e.command;
         listEl.appendChild(node);
       }
@@ -62,7 +64,8 @@ function renderList(kind) {
   } else {
     for (const seq of examplesData.sequences) {
       listEl.appendChild(el('div', 'group-label', seq.label));
-      seq.commands.forEach((cmd, i) => {
+      seq.commands.forEach((rawCmd, i) => {
+        const cmd = upgradeLegacyCommand(rawCmd);
         const node = el('div', 'item');
         node.appendChild(el('div', 'name', `第 ${i + 1} 条`));
         node.appendChild(el('div', 'meta', cmd.slice(0, 46) + '…'));
@@ -144,7 +147,9 @@ function computeBounds(parsed) {
   return { min, max };
 }
 
-function run(text) {
+function run(rawText) {
+  // 允许用户直接粘官网的老指令（`particleex polarparameter ...`）
+  const text = upgradeLegacyCommand(rawText);
   currentText = text;
   errorbar.classList.remove('on');
   errorbar.textContent = '';

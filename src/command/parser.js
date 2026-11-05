@@ -10,7 +10,7 @@
 //   brigadier-1.1.8 的 StringArgumentType / DoubleArgumentType / IntegerArgumentType
 
 import { StringReader, CommandSyntaxException, escapeIfRequired } from './reader.js';
-import { TRIE } from './spec.js';
+import { ROOT, TRIE } from './spec.js';
 
 const SPACE = ' ';
 
@@ -140,6 +140,32 @@ function isAllowedInResourceLocation(c) {
   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c === '_' || c === ':' || c === '/' || c === '.' || c === '-';
 }
 
+// StringArgumentType.word()：与 string() 的唯一差别是不吃引号，遇到空格即停。
+// 它用的是 `StringReader.isAllowedInUnquotedString` 的字符集（brigadier 1.x）：
+//   0-9 A-Z a-z _ - . +
+function readWordArg(r) {
+  const from = r.getCursor();
+  while (r.canRead() && isAllowedInUnquotedString(r.peek())) r.skip();
+  const s = r.getString().slice(from, r.getCursor());
+  if (s === '') throw new CommandSyntaxException('Expected word', r.getCursor());
+  return withRaw(r, from, s);
+}
+
+function isAllowedInUnquotedString(c) {
+  return (
+    (c >= '0' && c <= '9') ||
+    (c >= 'A' && c <= 'Z') ||
+    (c >= 'a' && c <= 'z') ||
+    c === '_' || c === '-' || c === '.' || c === '+'
+  );
+}
+
+// FileArgumentType.parse 直接调 `reader.readString()`，所以引号、空格都允许。
+// 路径里的反斜杠要保持原样，交给下游按当前平台处理。
+function readFileArg(r) {
+  return readStringArg(r);
+}
+
 function readStringArg(r) {
   const from = r.getCursor();
   const s = r.readString();
@@ -186,6 +212,8 @@ function readArg(r, arg) {
     case 'flip': return readEnumArg(r, t.choices, 'argument.flip.invalid');
     case 'groupchange': return readEnumArg(r, t.choices, 'argument.group.change.type.invalid');
     case 'string': return readStringArg(r);
+    case 'word': return readWordArg(r);
+    case 'file': return readFileArg(r);
     default: throw new Error('未实现的参数类型: ' + t.kind);
   }
 }
@@ -204,14 +232,14 @@ export function parseCommand(text) {
 
   const r = new StringReader(s);
 
-  // 根字面量都从 `particleex` 开始
-  const rootLit = readLiteral(r, 'particleex');
+  // 根字面量来自生成文件（模组里的 `ClientCommands.literal("particlex")`）
+  const rootLit = readLiteral(r, ROOT);
   if (rootLit === null) {
-    throw new CommandSyntaxException('未知命令（应为 particleex）', 0);
+    throw new CommandSyntaxException(`未知命令（应为 ${ROOT}）`, 0);
   }
 
-  let node = TRIE.children.get('particleex');
-  const path = ['particleex'];
+  let node = TRIE.children.get(ROOT);
+  const path = [ROOT];
 
   // 子命令字面量：走 trie，尽量多匹配一层
   skipSpaces(r);
@@ -273,7 +301,10 @@ export function formatArg(arg) {
     case 'vec3':
       return arg.value.map((p) => (p.rel ? p.rel + (p.value === 0 ? '' : String(p.value)) : String(p.value))).join(' ');
     case 'string':
+    case 'file':
       return escapeIfRequired(arg.value);
+    case 'word':
+      return arg.value;
     default:
       return arg.raw;
   }

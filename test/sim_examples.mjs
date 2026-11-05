@@ -8,15 +8,17 @@
 import { loadExamples } from './examples.mjs';
 import { parseCommand } from '../src/command/parser.js';
 import { createSimulation } from '../src/sim/simulator.js';
+import { upgradeLegacyCommand } from '../src/command/legacy.js';
 
 const MAX_TICKS = 2000;
 
 const { commands, together } = loadExamples();
 
 const all = [];
-for (const c of commands) all.push({ source: `案例/${c.name}`, text: c.command });
+// 老指令在进 parser 之前统一升级字面量（案例库原文保留旧名，见 src/command/legacy.js）
+for (const c of commands) all.push({ source: `案例/${c.name}`, text: upgradeLegacyCommand(c.command) });
 for (const g of together) {
-  g.commands.forEach((text, i) => all.push({ source: `连招/${g.label}#${i + 1}`, text }));
+  g.commands.forEach((text, i) => all.push({ source: `连招/${g.label}#${i + 1}`, text: upgradeLegacyCommand(text) }));
 }
 
 function runOne(item, index) {
@@ -75,13 +77,13 @@ let skipped = 0;
 const problems = [];
 for (const r of rows) {
   const label = `#${String(r.index + 1).padStart(2, '0')} ${r.source}  [${r.path}]`;
-  // clearparticle / clearcache / group 是无粒子的控制指令，不算失败。
-  const isControl = /clearparticle|clearcache|group/.test(r.path);
+  // clear-particle / clear-cache / group 是无粒子的控制指令，不算失败。
+  const isControl = /clear-particle|clear-cache|group/.test(r.path);
   if (r.errorText) {
     problems.push(`${label}\n    解析/运行抛异常：${r.errorText}`);
   } else if (r.errors.length) {
     problems.push(`${label}\n    错误：${r.errors.slice(0, 3).join(' / ')}`);
-  } else if (r.peak === 0 && !isControl && r.path !== 'particleex image' && r.path !== 'particleex imagematrix') {
+  } else if (r.peak === 0 && !isControl && r.path !== 'particlex image' && r.path !== 'particlex image-matrix') {
     problems.push(`${label}\n    一个粒子都没生成`);
   } else if (isControl || r.peak === 0) {
     skipped++;

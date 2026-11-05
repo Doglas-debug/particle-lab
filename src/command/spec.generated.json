@@ -1,937 +1,2734 @@
 {
-  "root": {
-    "hasRequires": true,
-    "literals": [],
-    "entries": []
+ "generatedFrom": "mod/src/client/java/com/isgk/pc/client/{command,arg}",
+ "root": "particlex",
+ "branches": [
+  {
+   "path": [
+    "particlex",
+    "functions"
+   ],
+   "args": []
   },
-  "functionlist": {
-    "hasRequires": false,
-    "literals": [
-      "functionlist"
-    ],
-    "entries": [
-      {
-        "literal": "functionlist",
-        "executes": true,
-        "args": []
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "clear-particle"
+   ],
+   "args": []
   },
-  "clearparticle": {
-    "hasRequires": false,
-    "literals": [
-      "clearparticle"
-    ],
-    "entries": [
-      {
-        "literal": "clearparticle",
-        "executes": true,
-        "args": []
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "clear-cache"
+   ],
+   "args": []
   },
-  "clearcache": {
-    "hasRequires": false,
-    "literals": [
-      "clearcache"
-    ],
-    "entries": [
-      {
-        "literal": "clearcache",
-        "executes": true,
-        "args": []
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "normal"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "range",
+     "type": {
+      "kind": "range3"
+     },
+     "executes": true
+    },
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "def": 1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "normal": {
-    "hasRequires": false,
-    "literals": [
-      "normal"
-    ],
-    "entries": [
-      {
-        "literal": "normal",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "range",
-            "typeExpr": "Range3ArgumentType.range3()",
-            "executes": false
-          },
-          {
-            "name": "count",
-            "typeExpr": "SuggestIntegerArgumentType.integer(0, Integer.MAX_VALUE, 1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "conditional"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "range",
+     "type": {
+      "kind": "range3"
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "conditional": {
-    "hasRequires": false,
-    "literals": [
-      "conditional"
-    ],
-    "entries": [
-      {
-        "literal": "conditional",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "range",
-            "typeExpr": "Range3ArgumentType.range3()",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"y>0.25|y<-0.25\\\"\", \"\\\"dis>0.5&dis<1\\\"\", \"\\\"s1>0&s1<0.5&s2>0&dis<1\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "parameter": {
-    "hasRequires": false,
-    "literals": [
-      "parameter",
-      "polarparameter",
-      "tickparameter",
-      "tickpolarparameter",
-      "rgbaparameter",
-      "rgbapolarparameter",
-      "rgbatickparameter",
-      "rgbatickpolarparameter"
-    ],
-    "entries": [
-      {
-        "literal": "parameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y=t,sin(t)\\\"\", \"\\\"x=t;y=t^2\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "polarparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "tickparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y=t,sin(t)\\\"\", \"\\\"x=t;y=t^2\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "cpt",
-            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "tickpolarparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "color",
-            "typeExpr": "Color4ArgumentType.color4()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "cpt",
-            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "rgbaparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y,cr,cg,cb=t,sin(t),sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "rgbapolarparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1;cr,cg,cb=sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "rgbatickparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"x,y,cr,cg,cb=t,sin(t),sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "cpt",
-            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      },
-      {
-        "literal": "rgbatickpolarparameter",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": false
-          },
-          {
-            "name": "begin",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, -10.0)",
-            "executes": false
-          },
-          {
-            "name": "end",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(-1.7976931348623157E308, Double.MAX_VALUE, 10.0)",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"s1,s2,dis=t*10,t*PI/20,1;cr,cg,cb=sin(t/7)/4+0.75,sin(t/5)/4+0.75,sin(t/3)/4+0.75\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "step",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "cpt",
-            "typeExpr": "SuggestIntegerArgumentType.integer(1, Integer.MAX_VALUE, 10)",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "polar-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "image": {
-    "hasRequires": false,
-    "literals": [
-      "image"
-    ],
-    "entries": [
-      {
-        "literal": "image",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "path",
-            "typeExpr": "StringArgumentType.string()",
-            "executes": true
-          },
-          {
-            "name": "scaling",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "xRotate",
-            "typeExpr": "RotateArgumentType.rotate()",
-            "executes": true
-          },
-          {
-            "name": "yRotate",
-            "typeExpr": "RotateArgumentType.rotate()",
-            "executes": true
-          },
-          {
-            "name": "zRotate",
-            "typeExpr": "RotateArgumentType.rotate()",
-            "executes": true
-          },
-          {
-            "name": "flip",
-            "typeExpr": "FlipArgumentType.flip()",
-            "executes": true
-          },
-          {
-            "name": "dpb",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 10.0)",
-            "executes": true
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "tick-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "imageMatrix": {
-    "hasRequires": false,
-    "literals": [
-      "imagematrix"
-    ],
-    "entries": [
-      {
-        "literal": "imagematrix",
-        "executes": false,
-        "args": [
-          {
-            "name": "name",
-            "typeExpr": "class_2223.method_9417()",
-            "executes": false
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": false
-          },
-          {
-            "name": "path",
-            "typeExpr": "StringArgumentType.string()",
-            "executes": true
-          },
-          {
-            "name": "scaling",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 0.1)",
-            "executes": true
-          },
-          {
-            "name": "matrix",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"E3\", \"E4\", \"\\\"(1,0,0,0,,0,1,0,0,,0,0,1,-100,,0,0,0,1)\\\"\", \"\\\"(0.5,-0.5,0.7071,-0.7071,,0.1464466,0.8535534,0.5,-5,,-0.8535534,-0.1464466,0.5,-5,,0,0,0,1)\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "dpb",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(0.0, Double.MAX_VALUE, 10.0)",
-            "executes": true
-          },
-          {
-            "name": "speed",
-            "typeExpr": "Speed3ArgumentType.speed3()",
-            "executes": true
-          },
-          {
-            "name": "age",
-            "typeExpr": "SuggestIntegerArgumentType.integer(-1, Integer.MAX_VALUE, 0)",
-            "executes": true
-          },
-          {
-            "name": "speedExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\", \"\\\"vy=0.1\\\"\", \"\\\"(vx,vy,vz)=((random(),random(),random())-0.5)*t/100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "speedStep",
-            "typeExpr": "SuggestDoubleArgumentType.doubleArg(Math.ulp(0.0f), Double.MAX_VALUE, 1.0)",
-            "executes": true
-          },
-          {
-            "name": "group",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"null\"})",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "tick-polar-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "color",
+     "type": {
+      "kind": "color4"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   },
-  "group": {
-    "hasRequires": false,
-    "literals": [
-      "group"
-    ],
-    "entries": [
-      {
-        "literal": "group",
-        "executes": false,
-        "args": [
-          {
-            "literal": "remove",
-            "executes": false
-          },
-          {
-            "name": "group",
-            "typeExpr": "StringArgumentType.string()",
-            "executes": true
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"age>100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": true
-          },
-          {
-            "literal": "change",
-            "executes": false
-          },
-          {
-            "name": "type",
-            "typeExpr": "GroupChangeTypeArgumentType.type()",
-            "executes": false
-          },
-          {
-            "name": "group",
-            "typeExpr": "StringArgumentType.string()",
-            "executes": false
-          },
-          {
-            "name": "expression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"vy=0.1\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "conditionalExpression",
-            "typeExpr": "SuggestArgumentType.argument(StringArgumentType.string(), new String[]{\"\\\"age>100\\\"\"})",
-            "executes": true
-          },
-          {
-            "name": "pos",
-            "typeExpr": "class_2277.method_9737()",
-            "executes": true
-          }
-        ]
-      }
-    ]
+  {
+   "path": [
+    "particlex",
+    "rgba-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "rgba-polar-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "rgba-tick-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "rgba-tick-polar-parameter"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-parameter",
+    "normal"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-parameter",
+    "polar"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-parameter",
+    "tick"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-parameter",
+    "tick-polar"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "begin",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": -10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "end",
+     "type": {
+      "kind": "double",
+      "min": -1.7976931348623157e+308,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "cpt",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 2147483647,
+      "def": 10
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-normal"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "range",
+     "type": {
+      "kind": "range3"
+     },
+     "executes": false
+    },
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 2147483647,
+      "def": 1
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-conditional"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "range",
+     "type": {
+      "kind": "range3"
+     },
+     "executes": false
+    },
+    {
+     "name": "condition",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "group",
+    "remove"
+   ],
+   "args": [
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "group",
+    "change"
+   ],
+   "args": [
+    {
+     "name": "type",
+     "type": {
+      "kind": "groupchange",
+      "choices": [
+       "parameter",
+       "speedexpression"
+      ]
+     },
+     "executes": false
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": false
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "conditionalExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "global-variable",
+    "define"
+   ],
+   "args": [
+    {
+     "name": "type",
+     "type": {
+      "kind": "word"
+     },
+     "executes": false
+    },
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": false
+    },
+    {
+     "name": "value",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "global-variable",
+    "undefine"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "global-variable",
+    "peek"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "user-function",
+    "define"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": false
+    },
+    {
+     "name": "args",
+     "type": {
+      "kind": "string"
+     },
+     "executes": false
+    },
+    {
+     "name": "body",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "user-function",
+    "undefine"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "user-function",
+    "list"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "image"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "xRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "yRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "zRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "flip",
+      "choices": [
+       "not",
+       "horizontally",
+       "vertical"
+      ]
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "image-matrix"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "matrix",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-image"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "xRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "yRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "zRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "flip",
+      "choices": [
+       "not",
+       "horizontally",
+       "vertical"
+      ]
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-image-matrix"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "matrix",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "text"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "text",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "expression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "video"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "xRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "yRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "zRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "flip",
+      "choices": [
+       "not",
+       "horizontally",
+       "vertical"
+      ]
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "video-matrix"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "matrix",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "speed3"
+     },
+     "executes": true
+    },
+    {
+     "name": "age",
+     "type": {
+      "kind": "integer",
+      "min": -1,
+      "max": 2147483647,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-video"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "xRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "yRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "zRotate",
+     "type": {
+      "kind": "rotate"
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "flip",
+      "choices": [
+       "not",
+       "horizontally",
+       "vertical"
+      ]
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "custom-video-matrix"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "particle"
+     },
+     "executes": false
+    },
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": false
+    },
+    {
+     "name": "path",
+     "type": {
+      "kind": "file"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 0.1
+     },
+     "executes": true
+    },
+    {
+     "name": "matrix",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.7976931348623157e+308,
+      "def": 10.0
+     },
+     "executes": true
+    },
+    {
+     "name": "attr",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedExpression",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "speedStep",
+     "type": {
+      "kind": "double",
+      "min": 1.4e-45,
+      "max": 1.7976931348623157e+308,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "stats",
+    "count"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "stats",
+    "dump"
+   ],
+   "args": [
+    {
+     "name": "group",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
   }
+ ]
 }

@@ -21,6 +21,7 @@
 import { ParticleStruct, parseAndCompile, errorText } from '../engine/eval.js';
 import { JavaRandom } from './prng.js';
 import { lookupParticleType, rollLifetime } from './particle_types.js';
+import { ROOT } from '../command/spec.js';
 
 /** SimpleAnimatedParticle 用的空气摩擦（注意不是基类的 0.98）。 */
 const FRICTION_SIMPLE = 0.91;
@@ -220,16 +221,16 @@ export class Simulation {
   _init() {
     const c = this.cmd;
     const path = c.path.join(' ');
-    if (path === 'particleex functionlist') {
+    if (path === `${ROOT} functions`) {
       this.done = true;
       return;
     }
-    if (path === 'particleex clearparticle' || path === 'particleex clearcache') {
+    if (path === `${ROOT} clear-particle` || path === `${ROOT} clear-cache`) {
       this.done = true;
-      this.control = path === 'particleex clearparticle' ? 'clearParticle' : 'clearCache';
+      this.control = path === `${ROOT} clear-particle` ? 'clearParticle' : 'clearCache';
       return;
     }
-    if (path.startsWith('particleex group')) {
+    if (path.startsWith(`${ROOT} group`)) {
       // 分组操作作用在「已经存在的粒子」上，单条指令预览没有对象可作用。
       this.done = true;
       this.warnings.push('group 子命令操作的是运行中的粒子集合，单指令预览里没有可作用的对象，已跳过。');
@@ -259,7 +260,7 @@ export class Simulation {
 
     if (this.kind === 'normal') this._initNormal();
     else if (this.kind === 'conditional') this._initConditional();
-    else if (this.kind === 'image' || this.kind === 'imagematrix') this._initImage();
+    else if (this.kind === 'image' || this.kind === 'image-matrix') this._initImage();
     else if (/_?parameter$/.test(this.kind)) this._initParameter();
     else {
       this.done = true;
@@ -345,9 +346,12 @@ export class Simulation {
 
   _initParameter() {
     const c = this.cmd;
-    this.polar = this.kind.includes('polar');
-    this.rgba = this.kind.startsWith('rgba');
-    this.tickMode = this.kind.startsWith('tick') || this.kind.startsWith('rgbatick');
+    // kind 形如 `parameter` / `polar-parameter` / `rgba-tick-polar-parameter`，
+    // 三段互相独立，用 `-` 切分后逐个判断，比拼字符串前缀可靠。
+    const parts = this.kind.split('-');
+    this.polar = parts.includes('polar');
+    this.rgba = parts.includes('rgba');
+    this.tickMode = parts.includes('tick');
     this.begin = arg(c, 'begin', -10);
     this.end = arg(c, 'end', 10);
     this.stepV = arg(c, 'step', 0.1);

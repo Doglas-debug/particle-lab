@@ -1,159 +1,169 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-"""从反编译的 colorBlock 源码里机械提取 particleex 指令树，输出 src/command/spec.generated.json。
+#!/usr/bin/env python3
+"""从本模组自己的 Java 源码提取 /particlex 的 Brigadier 指令树。
 
-为什么要有这个脚本，而不是手写一份指令表：
-    手写的指令表会在模组升级时悄悄过期，而且没人会记得去改。让脚本源码里抠出来，
-    升级时重跑一次、看 git diff，就知道模组到底改了什么。
+为什么不是正则扫描
+------------------
+旧版本读的是反编译出来的 1.16.5 源码，那时每个命令是一个独立类、写法扁平，用
+"找到 argument(...) 再往后扫 then(...)" 就能凑出来。现在源码是自己的，写法变成
+"局部变量自底向上串链"，而且带 `if (tick)` 这种改变树形的控制流。正则在这种写法上
+只能靠巧合工作。
 
-它做的是真的语法分析（不是正则扁平扫描）：
-    把 register(...) 里的 builder 链当成表达式解析——
-        class_2170.method_9247((String)"normal")        → 字面量节点
-        class_2170.method_9244((String)"name", <类型>)  → 必选参数节点
-        X.then(Y)                                      → Y 是 X 的子节点
-        X.executes(...)                                → X 可作为终点
-        ((SomeBuilder)X)                               → 强制类型转换，剥掉
-        ParameterCommand.getStart(X)                   → 展开 helper
-    展开 helper 靠解析它自己的 return 语句，把形参当占位符；调用点按形参类型
-    （ArgumentBuilder 的还是 String[]/Command 的）决定「解析成子树」还是「原样代入」。
+所以这里做的是一个受限的 Java 解释器：只认这几个命令文件里出现的语法
+（方法定义 / 局部变量 / 赋值 / 一条语句的 if-else / return / 方法调用链 / 三元 / 字符串
+/ 数字 / `Class.method()`），把 build() 真正**跑**一遍，得到的树就是 Brigadier 建出来的树。
 
-这样做的必要性：八个 parameter 变体里，rgb 开头的四个**不接受 color 参数**，
-扁平扫描分不出来，只能靠真解析。
+关键的一条忠实性：`.then(child)` 会把 child **深拷贝**再挂上去。真实 Brigadier 的
+`ArgumentBuilder.then()` 立刻 `build()` 快照子树，所以"先挂子节点再把节点挂到父节点上"
+和反过来，结果是不一样的——那个顺序坑曾经让 text 命令整整断在第三个参数上。
+拷贝语义让这段代码在提取器里同样会出错，而不是被解释器悄悄抹平。
 
-已知局限（写出来，免得被当成完整真相）：
-    1. 只理解这几种 builder 构造形态；遇到别的方法链会抛异常而不是静默跳过。
-    2. 不解析 requires(...) 的权限等级（只在 root 上记录 has_requires）。
-    3. 不解析 executes 回调里的默认值——默认值已经在参数类型的 typeExpr 里
-       （SuggestDoubleArgumentType.doubleArg(min, max, default)），由 JS 侧解析。
+输出
+----
+`src/command/spec.generated.json`：
+
+    {"root": "particlex", "branches": [
+        {"path": ["particlex", "normal"], "args": [
+            {"name": "name", "type": {"kind": "particle"}, "executes": false}, ...]}
+    ]}
+
+一条 branch 对应一个**最长的字面量路径**；参数链上每个节点的 `executes` 位决定它
+是不是可停止点（parser 用它算 required）。这样 JS 侧不需要再从扁平链反推树。
 """
 
-import io
 import json
 import os
 import re
 import sys
 
-sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC_DIR = os.path.join(BASE, 'mod', 'src', 'client', 'java', 'com', 'isgk', 'pc', 'client')
+OUT = os.path.join(BASE, 'src', 'command', 'spec.generated.json')
 
-SRC = 'E:/Minecraft-Particle/_research/decomp/full/com/isgk/exparticle/command'
-OUT = 'E:/Minecraft-Particle/src/command/spec.generated.json'
-
-TARGETS = [
-    ('ParticleExCommand.java', 'root'),
-    ('particleex/FunctionListCommand.java', 'functionlist'),
-    ('particleex/ClearParticleCommand.java', 'clearparticle'),
-    ('particleex/ClearCacheCommand.java', 'clearcache'),
-    ('particleex/NormalCommand.java', 'normal'),
-    ('particleex/ConditionalCommand.java', 'conditional'),
-    ('particleex/ParameterCommand.java', 'parameter'),
-    ('particleex/ImageCommand.java', 'image'),
-    ('particleex/ImageMatrixCommand.java', 'imageMatrix'),
-    ('particleex/GroupCommand.java', 'group'),
+FILES = [
+    'command/ParticleLabCommand.java',
+    'command/ImageCommands.java',
+    'command/TextCommands.java',
+    'command/VideoCommands.java',
+    'command/arg/EnumArgumentType.java',
 ]
 
 
-# ---------------------------------------------------------------- 基础工具
+# ---------------------------------------------------------------------------
+# 词法工具：注释遮罩 + 括号配对
+# ---------------------------------------------------------------------------
 
-def skip_ws(s, i):
-    while i < len(s) and s[i] in ' \t\r\n':
-        i += 1
-    return i
+def mask_comments(s):
+    """把注释替换成等长空格，字符串与字符字面量原样保留。
 
-
-def match_paren(s, i):
-    """s[i] 是 '(' 或 '{'，返回配对右括号的下标。跳过字符串字面量里的括号。"""
-    depth = 0
-    while i < len(s):
+    等长很重要：后面所有扫描都用同一个下标空间，能直接把原文切出来。
+    """
+    out = list(s)
+    i, n = 0, len(s)
+    while i < n:
         c = s[i]
-        if c == '"' or c == "'":
-            q = c
-            i += 1
-            while i < len(s):
-                if s[i] == '\\':
-                    i += 2
-                    continue
-                if s[i] == q:
-                    break
+        if c == '/' and i + 1 < n and s[i + 1] == '/':
+            while i < n and s[i] != '\n':
+                out[i] = ' '
                 i += 1
+        elif c == '/' and i + 1 < n and s[i + 1] == '*':
+            out[i] = out[i + 1] = ' '
+            i += 2
+            while i < n and not (s[i] == '*' and i + 1 < n and s[i + 1] == '/'):
+                if s[i] != '\n':
+                    out[i] = ' '
+                i += 1
+            if i < n:
+                out[i] = ' '
+                if i + 1 < n:
+                    out[i + 1] = ' '
+                i += 2
+        elif c == '"':
+            # Java 文本块（"""）在这几个文件里没有出现，按普通字符串处理。
+            i += 1
+            while i < n and s[i] != '"':
+                i += 2 if s[i] == '\\' else 1
+            i += 1
+        elif c == "'":
+            i += 1
+            while i < n and s[i] != "'":
+                i += 2 if s[i] == '\\' else 1
+            i += 1
+        else:
+            i += 1
+    return ''.join(out)
+
+
+PAIRS = {'(': ')', '[': ']', '{': '}'}
+
+
+def match_bracket(s, i):
+    """s[i] 是开括号，返回配对闭括号的下标（越界抛错）。"""
+    open_c = s[i]
+    close_c = PAIRS[open_c]
+    depth = 0
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == '"':
+            i += 1
+            while i < n and s[i] != '"':
+                i += 2 if s[i] == '\\' else 1
             i += 1
             continue
-        if c in '({' :
+        if c == "'":
+            i += 1
+            while i < n and s[i] != "'":
+                i += 2 if s[i] == '\\' else 1
+            i += 1
+            continue
+        if c == open_c:
             depth += 1
-        elif c in ')}':
+        elif c == close_c:
             depth -= 1
             if depth == 0:
                 return i
         i += 1
-    raise ValueError('unbalanced paren')
+    raise ValueError('括号不配对，起点 %d' % i)
 
 
-def find_stmt_end(s, start):
-    """返回 start 之后第一个「真正的」语句结束分号位置（跳过字符串与括号里的分号）。
+def split_top(s, sep=',', angle=False):
+    """按顶层分隔符切分（忽略括号与字符串内部）。
 
-    这里不能简单用 s.index(';')：`new String[]{"null", "\\"x=t;y=t^2\\""}` 里的分号
-    在字符串内部，`ParameterCommand` 的第一个裸 `;` 就落在补全建议的字面量里。
+    angle=True 时额外把 Java 泛型的尖括号计入深度，只在切形参列表时打开。
+    `ArgumentBuilder<S, T> x` 里那个逗号不在圆括号内，不认它就会把一个形参
+    切成两个，症状是“没有 N 个形参的重载”。
     """
-    depth, i = 0, start
-    while i < len(s):
+    parts = []
+    depth = 0
+    start = 0
+    i, n = 0, len(s)
+    while i < n:
         c = s[i]
-        if c == '"' or c == "'":
-            q = c
+        if c == '"':
             i += 1
-            while i < len(s):
-                if s[i] == '\\':
-                    i += 2
-                    continue
-                if s[i] == q:
-                    break
-                i += 1
+            while i < n and s[i] != '"':
+                i += 2 if s[i] == '\\' else 1
             i += 1
             continue
-        if c in '({[':
+        if c == "'":
+            i += 1
+            while i < n and s[i] != "'":
+                i += 2 if s[i] == '\\' else 1
+            i += 1
+            continue
+        if c in '([{':
             depth += 1
-        elif c in ')}]':
+        elif c in ')]}':
             depth -= 1
-        elif c == ';' and depth == 0:
-            return i
-        i += 1
-    return len(s)
-
-
-def split_top_commas(s):
-    """按顶层逗号切分（忽略括号、字符串与 Java 泛型里的逗号）。
-
-    泛型的处理是有意的窄口径：只有当 `<` 紧跟在标识符后面、且后面是标识符字符或 `?`
-    时才计入尖括号深度。这样 `ArgumentBuilder<class_2168, ?>` 不会被切开，而表达式里的
-    `a<b` 也不会被误当成泛型（本文件里没有这种写法，但 helper 实参里将来可能有）。
-    `->` 里的 `>` 明确跳过。
-    """
-    parts, depth, angle, start, i = [], 0, 0, 0, 0
-    while i < len(s):
-        c = s[i]
-        if c == '"' or c == "'":
-            q = c
-            i += 1
-            while i < len(s):
-                if s[i] == '\\':
-                    i += 2
-                    continue
-                if s[i] == q:
-                    break
-                i += 1
-            i += 1
-            continue
-        if c == '-' and i + 1 < len(s) and s[i + 1] == '>':
-            i += 2
-            continue
-        if c == '<' and i > 0 and re.match(r'[\w$.]', s[i - 1]) \
-                and i + 1 < len(s) and re.match(r'[\w$?.]', s[i + 1]):
-            angle += 1
-        elif c == '>' and angle > 0:
-            angle -= 1
-        elif c in '({[':
-            depth += 1
-        elif c in ')}]':
-            depth -= 1
-        elif c == ',' and depth == 0 and angle == 0:
+        elif angle and c == '<':
+            prev = s[i - 1] if i else ''
+            if prev.isalnum() or prev in '_$':
+                depth += 1
+        elif angle and c == '>':
+            prev = s[i - 1] if i else ''
+            if prev != '-' and depth > 0:
+                depth -= 1
+        elif c == sep and depth == 0:
             parts.append(s[start:i])
             start = i + 1
         i += 1
@@ -161,328 +171,753 @@ def split_top_commas(s):
     return parts
 
 
-def unescape_java_string(lit):
-    """把 Java 字符串字面量的内容还原成真实文本（只处理反斜杠 + 引号）。"""
-    out, i = [], 0
-    while i < len(lit):
-        if lit[i] == '\\' and i + 1 < len(lit):
-            out.append(lit[i + 1])
-            i += 2
-        else:
-            out.append(lit[i])
-            i += 1
+def strip_generics(s):
+    """去掉顶层尖括号内容，用来从声明左侧取出变量名。"""
+    out = []
+    depth = 0
+    for c in s:
+        if c == '<':
+            depth += 1
+        elif c == '>':
+            depth -= 1
+        elif depth == 0:
+            out.append(c)
     return ''.join(out)
 
 
-INTERESTING = ('class_2170.method_9247', 'class_2170.method_9244')
+def unescape_java_string(lit):
+    body = lit[1:-1]
+    out = []
+    i = 0
+    while i < len(body):
+        c = body[i]
+        if c != '\\':
+            out.append(c)
+            i += 1
+            continue
+        n = body[i + 1]
+        if n == 'n':
+            out.append('\n')
+        elif n == 't':
+            out.append('\t')
+        elif n == 'r':
+            out.append('\r')
+        elif n == 'u':
+            out.append(chr(int(body[i + 2:i + 6], 16)))
+            i += 4
+        else:
+            out.append(n)
+        i += 2
+    return ''.join(out)
 
-# Java 的强制类型转换前缀：`(LiteralArgumentBuilder)` 或 `(LiteralArgumentBuilder<class_2168>)`。
-# 反编译产物里这两种都出现，而且嵌套成 `((X)x).then(...)`，所以必须先剥掉再解析。
-CAST_HEAD = re.compile(r'\(([A-Za-z_][\w.]*(?:<[^()]*>)?)\)')
+
+# ---------------------------------------------------------------------------
+# 类与方法索引
+# ---------------------------------------------------------------------------
+
+MODIFIERS = {
+    'public', 'private', 'protected', 'static', 'final', 'abstract', 'native',
+    'synchronized', 'transient', 'volatile', 'default', 'strictfp',
+}
+NOT_METHODS = {'if', 'for', 'while', 'switch', 'catch', 'synchronized', 'return', 'new'}
 
 
-# ---------------------------------------------------------------- 节点结构
-
-class Node:
-    def __init__(self, kind, name=None, type_expr=None):
-        self.kind = kind            # 'root' | 'literal' | 'arg' | 'placeholder'
+class Method:
+    def __init__(self, cls, name, params, body, is_static):
+        self.cls = cls
         self.name = name
-        self.type_expr = type_expr
-        self.executes = False
-        self.children = []
+        self.params = params          # [(type, name)]
+        self.body = body
+        self.is_static = is_static
 
-    def to_json(self):
-        if self.kind == 'placeholder':
-            raise ValueError('unexpanded placeholder: %s' % self.name)
-        d = {'kind': self.kind, 'name': self.name}
-        if self.type_expr is not None:
-            d['typeExpr'] = self.type_expr
-        d['executes'] = self.executes
-        d['children'] = [c.to_json() for c in self.children]
-        return d
-
-    def clone(self):
-        n = Node(self.kind, self.name, self.type_expr)
-        n.executes = self.executes
-        n.children = [c.clone() for c in self.children]
-        return n
+    def __repr__(self):
+        return '<Method %s.%s(%s)>' % (self.cls, self.name, ', '.join(p[1] for p in self.params))
 
 
-# ---------------------------------------------------------------- 表达式解析
-
-class Parser:
-    def __init__(self, text, helpers, arrays):
-        self.s = text
-        self.helpers = helpers        # name -> {'params': [(name, type)], 'body': str}
-        self.arrays = arrays          # 占位符名 -> 原始文本（用于 String[] 参数）
-
-    # -- 入口 --
-    def parse_at(self, i):
-        """解析 s[i:] 处的一个 builder 表达式，返回 (node, 结束下标)。"""
-        i = skip_ws(self.s, i)
-
-        # 强制类型转换：(SomeBuilder)expr / (SomeBuilder<Generic>)expr
-        m = CAST_HEAD.match(self.s, i)
-        if m and not self.s.startswith('(String)', i):
-            inner, j = self.parse_at(m.end())
-            return inner, j
-
-        # 括号包裹的整体，外层可能还带后缀
-        if self.s[i] == '(':
-            close = match_paren(self.s, i)
-            inner, _ = self.parse_at(i + 1)
-            return self.parse_suffix(inner, close + 1)
-
-        node, i = self.parse_primary(i)
-        return self.parse_suffix(node, i)
-
-    # -- 后缀链：.then(...) / .executes(...) --
-    def parse_suffix(self, node, i):
-        while True:
-            i = skip_ws(self.s, i)
-            if self.s.startswith('.then(', i):
-                arg_start = i + len('.then(')
-                child, j = self.parse_at(arg_start)
-                j = skip_ws(self.s, j)
-                if j >= len(self.s) or self.s[j] != ')':
-                    raise ValueError('expected ) closing then at %d' % j)
-                node.children.append(child)
-                i = j + 1
-                continue
-            if self.s.startswith('.executes(', i):
-                node.executes = True
-                i = match_paren(self.s, i + len('.executes')) + 1
-                continue
-            if self.s.startswith('.requires(', i):
-                node.executes = False
-                i = match_paren(self.s, i + len('.requires')) + 1
-                continue
-            return node, i
-
-    # -- 主表达式：字面量 / 参数 / helper 调用 / 占位符 --
-    def parse_primary(self, i):
-        i = skip_ws(self.s, i)
-
-        # 字面量：class_2170.method_9247((String)"xxx")
-        m = re.match(r'class_2170\.method_9247\(\(String\)"((?:[^"\\]|\\.)*)"\)', self.s[i:])
-        if m:
-            return Node('literal', name=unescape_java_string(m.group(1))), i + m.end()
-
-        # 参数：class_2170.method_9244((String)"xxx", <类型表达式>)
-        m = re.match(r'class_2170\.method_9244\(\(String\)"((?:[^"\\]|\\.)*)"\s*,\s*', self.s[i:])
-        if m:
-            # method_9244 的左括号是 `class_2170.method_9244` 之后第一个 '('
-            open_idx = self.s.index('(', i)
-            close = match_paren(self.s, open_idx)
-            head = self.s[i + m.end():close]
-            # 中间可能还有 `(ArgumentType)` 之类的强转前缀，剥掉
-            head = re.sub(r'^\([A-Za-z_][\w.<>?, \[\]]*\)\s*', '', head.strip())
-            return Node('arg', name=unescape_java_string(m.group(1)), type_expr=' '.join(head.split())), close + 1
-
-        # helper 调用：<Class>.getXxx(args...)
-        m = re.match(r'([A-Za-z_]\w*)\.(\w+)\(', self.s[i:])
-        if m and m.group(2) in self.helpers:
-            open_idx = i + m.end() - 1
-            close = match_paren(self.s, open_idx)
-            return self.expand_helper(m.group(2), self.s[open_idx + 1:close]), close + 1
-
-        # 裸标识符：形参占位符 / rootCommand
-        m = re.match(r'([A-Za-z_]\w*)', self.s[i:])
-        if m:
-            name = m.group(1)
-            if name == 'rootCommand':
-                return Node('root'), i + m.end()
-            return Node('placeholder', name=name), i + m.end()
-
-        raise ValueError('unrecognised expression at %d: %r' % (i, self.s[i:i + 60]))
-
-    # -- 展开 helper --
-    def expand_helper(self, helper_name, args_text):
-        helper = self.helpers[helper_name]
-        args = split_top_commas(args_text)
-
-        # 先把形参按类型分成「要解析成子树」和「原样代入」两类
-        bindings = {}
-        for (pname, ptype), raw in zip(helper['params'], args):
-            if 'ArgumentBuilder' in ptype:
-                sub = Parser(raw, self.helpers, self.arrays)
-                node, _ = sub.parse_at(0)
-                bindings[pname] = ('node', node)
-            elif 'String[]' in ptype:
-                bindings[pname] = ('text', raw.strip())
-            else:
-                bindings[pname] = ('text', raw.strip())
-
-        sub = Parser(helper['body'], {}, {k: v[1] for k, v in bindings.items() if v[0] == 'text'})
-        node, _ = sub.parse_at(0)
-        out = self.substitute(node, bindings)
-        # helper 形参里传进来的 `String[] {...}`（补全建议）原样是文本，
-        # 参数类型表达式里引用了它（`SuggestArgumentType.argument(..., suggests)`），
-        # 这里把实参补进去，否则生成文件里留下一个无解的名字。
-        self.fill_type_exprs(out, {k: v[1] for k, v in bindings.items() if v[0] == 'text'})
-        return out
-
-    def substitute(self, node, bindings):
-        if node.kind == 'placeholder':
-            kind, val = bindings[node.name]
-            if kind != 'node':
-                raise ValueError('placeholder %s used as a builder but bound to text' % node.name)
-            return val.clone()
-        out = node.clone()
-        new_children = []
-        for c in out.children:
-            new_children.append(self.substitute(c, bindings))
-        out.children = new_children
-        return out
-
-    # 参数类型表达式里的占位符替换（例如 SuggestArgumentType.argument(..., suggests)）
-    def fill_type_exprs(self, node, bindings):
-        if node.type_expr and re.search(r'\b(' + '|'.join(map(re.escape, bindings)) + r')\b', node.type_expr):
-            for k, v in bindings.items():
-                node.type_expr = re.sub(r'\b%s\b' % re.escape(k), v, node.type_expr)
-        for c in node.children:
-            self.fill_type_exprs(c, bindings)
+def parse_params(text):
+    """`String name, boolean polar, boolean tick` → [(type, name)]。"""
+    out = []
+    for raw in split_top(text, ',', angle=True):
+        p = raw.replace('\n', ' ').strip()
+        if not p:
+            continue
+        p = re.sub(r'\bfinal\b', ' ', p).strip()
+        # 去掉泛型后再取最后一个标识符当名字
+        flat = strip_generics(p)
+        m = re.search(r'([A-Za-z_$][\w$]*)\s*$', flat)
+        if not m:
+            raise ValueError('看不懂的形参: %r' % raw)
+        name = m.group(1)
+        typ = flat[:m.start()].strip()
+        out.append((typ, name))
+    return out
 
 
-# ---------------------------------------------------------------- 文件级解析
+def extract_methods(cls_name, src):
+    """扫描类体（花括号深度 1）上的方法签名，抠出方法体。"""
+    masked = mask_comments(src)
+    methods = {}
+    depth = 0
+    i, n = 0, len(masked)
+    stmt_start = 0
+    while i < n:
+        c = masked[i]
+        if c == '"':
+            i += 1
+            while i < n and masked[i] != '"':
+                i += 2 if masked[i] == '\\' else 1
+            i += 1
+            continue
+        if c == "'":
+            i += 1
+            while i < n and masked[i] != "'":
+                i += 2 if masked[i] == '\\' else 1
+            i += 1
+            continue
+        if c == '{':
+            depth += 1
+            i += 1
+            continue
+        if c == '}':
+            depth -= 1
+            i += 1
+            stmt_start = i
+            continue
+        if c == ';' and depth <= 1:
+            stmt_start = i + 1
+            i += 1
+            continue
+        if c == '(' and depth == 1:
+            close = match_bracket(masked, i)
+            j = close + 1
+            while j < n and masked[j] in ' \t\r\n':
+                j += 1
+            if masked[j:j + 7] == 'throws ':
+                while j < n and masked[j] != '{':
+                    j += 1
+            if j < n and masked[j] == '{':
+                head = masked[stmt_start:i]
+                m = re.search(r'([A-Za-z_$][\w$]*)\s*$', head)
+                if m and m.group(1) not in NOT_METHODS:
+                    name = m.group(1)
+                    before = head[:m.start()].strip()
+                    before = re.sub(r'@\w+(\([^)]*\))?', ' ', before).strip()
+                    is_static = 'static' in before.split()
+                    # 返回类型 = 去掉修饰符后的剩余部分
+                    ret = ' '.join(w for w in before.split() if w not in MODIFIERS)
+                    body_close = match_bracket(masked, j)
+                    # 方法体取 masked 版本：注释已替换成等长空格，字符串原样保留。
+                    # 直接用原文会让 run_block 把 `// ...` 当表达式语句去解析。
+                    body = masked[j + 1:body_close]
+                    methods.setdefault(name, []).append(
+                        Method(cls_name, name, parse_params(src[i + 1:close]), body, is_static))
+                    if not ret and name != cls_name:
+                        pass
+                    i = body_close + 1
+                    stmt_start = i
+                    continue
+            i = close + 1
+            continue
+        i += 1
+    return methods
 
-def extract_helpers(src, parser_cls):
-    """抽出 `private static ... getXxx(参数) { return EXPR; }` 形状的 helper。"""
-    helpers = {}
-    for m in re.finditer(r'private static [\w<>,? ]+?(\w+)\(([^)]*)\)\s*\{\s*return ', src):
-        name, params_text = m.group(1), m.group(2)
-        body_start = m.end()
-        ret_end = match_paren(src, body_start - 1) if src[body_start - 1] == '(' else None
-        # 用分号结束位置定位 return 表达式（这些 helper 都是单条 return）
-        semi = body_start
+
+def load_classes():
+    classes = {}
+    for rel in FILES:
+        path = os.path.join(SRC_DIR, rel)
+        with open(path, encoding='utf-8') as f:
+            src = f.read()
+        cls = os.path.splitext(os.path.basename(rel))[0]
+        classes[cls] = extract_methods(cls, src)
+    return classes
+
+
+# ---------------------------------------------------------------------------
+# 值模型
+# ---------------------------------------------------------------------------
+
+class V:
+    """解释器里的值。用 t 区分种类，避免 Python 原生类型撞车。"""
+
+    def __init__(self, t, **kw):
+        self.t = t
+        self.__dict__.update(kw)
+
+    def __repr__(self):
+        return '<V %s %s>' % (self.t, {k: v for k, v in self.__dict__.items() if k != 't'})
+
+
+def vclass(name):
+    return V('class', name=name)
+
+
+def vnum(x):
+    return V('num', v=x)
+
+
+def vstr(s):
+    return V('str', v=s)
+
+
+def vbool(b):
+    return V('bool', v=b)
+
+
+def vbuilder(kind, name, type_=None):
+    return V('builder', kind=kind, name=name, type=type_, executes=False, children=[])
+
+
+def clone_builder(b):
+    c = vbuilder(b.kind, b.name, b.type)
+    c.executes = b.executes
+    c.children = [clone_builder(x) for x in b.children]
+    return c
+
+
+class InterpError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# 表达式与语句
+# ---------------------------------------------------------------------------
+
+SKIP_ARG_METHODS = {'executes', 'requires', 'suggests', 'fork', 'redirect'}
+
+# 参数类型工厂：(类, 方法) → (kind, 额外字段来源)
+TYPE_FACTORIES = {
+    ('StringArgumentType', 'string'): 'string',
+    ('StringArgumentType', 'word'): 'word',
+    ('ClientVec3Argument', 'vec3'): 'vec3',
+    ('Vec3ArgumentType', 'speed3'): 'speed3',
+    ('Vec3ArgumentType', 'range3'): 'range3',
+    ('Color4ArgumentType', 'color4'): 'color4',
+    ('RotateArgumentType', 'rotate'): 'rotate',
+    ('FileArgumentType', 'file'): 'file',
+    ('ParticleArgument', 'particle'): 'particle',
+    ('EnumArgumentType', 'flip'): 'flip',
+    ('EnumArgumentType', 'groupChangeType'): 'groupchange',
+}
+
+
+class Interp:
+    def __init__(self, classes):
+        self.classes = classes
+        self.stack = []
+        self.current_cls = None
+
+    # -- 表达式 ------------------------------------------------------------
+
+    def eval(self, text, env):
+        text = text.strip()
+        if not text:
+            raise InterpError('空表达式')
+        prev = self.current_cls
+        if '__cls__' in env:
+            self.current_cls = env['__cls__']
+        try:
+            p = ExprParser(self, text)
+            v = p.parse_ternary(env)
+            p.skip_ws()
+            if not p.eof():
+                raise InterpError('表达式尾部多余内容: %r ← %r' % (p.rest(), text[:120]))
+            return v
+        finally:
+            self.current_cls = prev
+
+    # -- 语句 --------------------------------------------------------------
+
+    def skip_ws(self, s, i):
+        while i < len(s) and s[i] in ' \t\r\n':
+            i += 1
+        return i
+
+    def word_at(self, s, i):
+        m = re.match(r'[A-Za-z_$][\w$]*', s[i:])
+        return m.group(0) if m else ''
+
+    def find_semicolon(self, s, i):
         depth = 0
-        while semi < len(src):
-            c = src[semi]
-            if c in '({[':
+        n = len(s)
+        while i < n:
+            c = s[i]
+            if c == '"':
+                i += 1
+                while i < n and s[i] != '"':
+                    i += 2 if s[i] == '\\' else 1
+                i += 1
+                continue
+            if c == "'":
+                i += 1
+                while i < n and s[i] != "'":
+                    i += 2 if s[i] == '\\' else 1
+                i += 1
+                continue
+            if c in '([{':
                 depth += 1
-            elif c in ')}]':
-                if depth == 0:
-                    break
+            elif c in ')]}':
                 depth -= 1
             elif c == ';' and depth == 0:
-                break
-            semi += 1
-        body = src[body_start:semi]
-        params = []
-        if params_text.strip():
-            for p in split_top_commas(params_text):
-                p = p.strip()
-                p = re.sub(r'^final\s+', '', p)
-                mm = re.match(r'(.+?)\s+(\w+)$', p)
-                if not mm:
-                    raise ValueError('bad param: %r' % p)
-                params.append((mm.group(2), mm.group(1)))
-        helpers[name] = {'params': params, 'body': body}
-    return helpers
+                return i
+            i += 1
+        raise InterpError('找不到语句结束分号: %r' % s[max(0, i - 80):i])
+
+    def run_block(self, body, env):
+        i = 0
+        n = len(body)
+        while True:
+            i = self.skip_ws(body, i)
+            if i >= n:
+                return None
+            if body[i] == ';':
+                i += 1
+                continue
+            if body[i] == '}':
+                return None
+            kw = self.word_at(body, i)
+            if kw == 'if':
+                i = self.exec_if(body, i, env)
+                continue
+            if kw == 'return':
+                j = self.find_semicolon(body, i)
+                return self.eval(body[i + 6:j], env)
+            if kw in ('for', 'while', 'switch', 'try'):
+                raise InterpError('命令构建代码里出现了不支持的语句: %s' % kw)
+            j = self.find_semicolon(body, i)
+            self.exec_simple(body[i:j], env)
+            i = j + 1
+
+    def exec_if(self, body, i, env):
+        i = self.skip_ws(body, i + 2)
+        if body[i] != '(':
+            raise InterpError('if 后面不是括号')
+        close = match_bracket(body, i)
+        cond = self.truth(self.eval(body[i + 1:close], env))
+        i = self.skip_ws(body, close + 1)
+        if body[i] == '{':
+            end = match_bracket(body, i)
+            if cond:
+                self.run_block(body[i + 1:end], env)
+            i = end + 1
+        else:
+            j = self.find_semicolon(body, i)
+            if cond:
+                self.exec_simple(body[i:j], env)
+            i = j + 1
+        j = self.skip_ws(body, i)
+        if self.word_at(body, j) == 'else':
+            j = self.skip_ws(body, j + 4)
+            if body[j] == '{':
+                end = match_bracket(body, j)
+                if not cond:
+                    self.run_block(body[j + 1:end], env)
+                return end + 1
+            end = self.find_semicolon(body, j)
+            if not cond:
+                self.exec_simple(body[j:end], env)
+            return end + 1
+        return i
+
+    def exec_simple(self, stmt, env):
+        stmt = stmt.strip()
+        if not stmt:
+            return None
+        eq = self.find_assign(stmt)
+        if eq >= 0:
+            left = stmt[:eq]
+            right = stmt[eq + 1:]
+            flat = strip_generics(left).strip()
+            m = re.search(r'([A-Za-z_$][\w$]*)\s*$', flat)
+            if not m:
+                raise InterpError('看不懂的赋值左侧: %r' % left)
+            name = m.group(1)
+            if name == 'this':
+                raise InterpError('不支持给 this 赋值')
+            env[name] = self.eval(right, env)
+            return None
+        return self.eval(stmt, env)
+
+    @staticmethod
+    def find_assign(stmt):
+        """找顶层赋值号（排除 == != <= >= 以及 `->` 里的 >）。"""
+        depth = 0
+        i, n = 0, len(stmt)
+        while i < n:
+            c = stmt[i]
+            if c == '"':
+                i += 1
+                while i < n and stmt[i] != '"':
+                    i += 2 if stmt[i] == '\\' else 1
+                i += 1
+                continue
+            if c in '([{':
+                depth += 1
+            elif c in ')]}':
+                depth -= 1
+            elif c == '=' and depth == 0:
+                nxt = stmt[i + 1] if i + 1 < n else ''
+                prv = stmt[i - 1] if i > 0 else ''
+                if nxt == '=' or prv in '=!<>+-*/%&|^':
+                    i += 1
+                    continue
+                return i
+            i += 1
+        return -1
+
+    @staticmethod
+    def truth(v):
+        if v.t != 'bool':
+            raise InterpError('条件不是布尔值: %r' % (v,))
+        return v.v
+
+    # -- 方法调用 ----------------------------------------------------------
+
+    def call_user(self, cls, name, args, recv=None):
+        methods = self.classes.get(cls, {})
+        cands = methods.get(name)
+        if not cands:
+            raise InterpError('找不到方法 %s.%s' % (cls, name))
+        for m in cands:
+            if len(m.params) != len(args):
+                continue
+            env = {'__cls__': cls}
+            if recv is not None:
+                env['__this__'] = recv
+                for k, v in recv.fields.items():
+                    env[k] = v
+            for (typ, pname), val in zip(m.params, args):
+                env[pname] = val
+            key = '%s.%s' % (cls, name)
+            if key in self.stack:
+                raise InterpError('递归调用 %s，提取器不支持' % key)
+            self.stack.append(key)
+            prev_cls = self.current_cls
+            self.current_cls = cls
+            try:
+                return self.run_block(m.body, env)
+            finally:
+                self.current_cls = prev_cls
+                self.stack.pop()
+        raise InterpError('%s.%s 没有 %d 个形参的重载' % (cls, name, len(args)))
 
 
-def flatten(node):
-    """把树展开成「必选参数链」，供 JS 侧做规格对照（不含可选分支）。"""
-    args = []
-    cur = node
-    while cur is not None:
-        args.append({
-            'name': cur.name,
-            'typeExpr': cur.type_expr,
-            'executes': cur.executes,
-        })
-        cur = cur.children[0] if len(cur.children) == 1 else None
-    return args
+class ExprParser:
+    def __init__(self, interp, text):
+        self.it = interp
+        self.s = text
+        self.i = 0
+
+    def eof(self):
+        return self.i >= len(self.s)
+
+    def rest(self):
+        return self.s[self.i:]
+
+    def skip_ws(self):
+        while self.i < len(self.s) and self.s[self.i] in ' \t\r\n':
+            self.i += 1
+
+    def peek(self):
+        return self.s[self.i] if self.i < len(self.s) else ''
+
+    def expect(self, ch):
+        self.skip_ws()
+        if self.peek() != ch:
+            raise InterpError('期望 %r，实得 %r（%r）' % (ch, self.rest()[:60], self.s[:80]))
+        self.i += 1
+
+    # 三元
+    def parse_ternary(self, env):
+        cond = self.parse_unary(env)
+        self.skip_ws()
+        if self.peek() == '?':
+            self.i += 1
+            a = self.parse_ternary(env)
+            self.expect(':')
+            b = self.parse_ternary(env)
+            return a if Interp.truth(cond) else b
+        return cond
+
+    def parse_unary(self, env):
+        self.skip_ws()
+        c = self.peek()
+        if c == '-':
+            self.i += 1
+            v = self.parse_unary(env)
+            if v.t != 'num':
+                raise InterpError('一元负号作用于非数字')
+            return vnum(-v.v)
+        if c == '+':
+            self.i += 1
+            return self.parse_unary(env)
+        if c == '!' and self.s[self.i:self.i + 2] != '!=':
+            self.i += 1
+            return vbool(not Interp.truth(self.parse_unary(env)))
+        return self.parse_postfix(env)
+
+    def parse_postfix(self, env):
+        v = self.parse_primary(env)
+        while True:
+            self.skip_ws()
+            c = self.peek()
+            if c == '.':
+                self.i += 1
+                self.skip_ws()
+                m = re.match(r'[A-Za-z_$][\w$]*', self.s[self.i:])
+                if not m:
+                    raise InterpError('`.` 后面不是标识符: %r' % self.rest()[:40])
+                name = m.group(0)
+                self.i += len(name)
+                self.skip_ws()
+                if self.peek() == '(':
+                    args = self.parse_args(env, skip=name in SKIP_ARG_METHODS)
+                    v = self.dispatch(v, name, args)
+                else:
+                    v = self.get_attr(v, name)
+                continue
+            if c == '(':
+                # 裸标识符调用（本类的静态方法，如 `.then(normal())`）：
+                # 先取名字再求值实参，实参求值里还会递归调用，不能用共享的 _callname。
+                pending = v if v.t == 'pending_call' else None
+                if pending is None:
+                    raise InterpError('非调用对象后面跟了括号: %r' % (v,))
+                args = self.parse_args(env)
+                # 裸标识符调用可能是本类的静态方法，也可能是 `named(path)` 这种
+                # 不带 this 的实例方法——实例方法要能看见 __this__ 才能读字段。
+                v = self.it.call_user(self.it.current_cls, pending.name, args,
+                                      recv=env.get('__this__'))
+                continue
+            if self.s[self.i:self.i + 2] == '::':
+                self.i += 2
+                m = re.match(r'[A-Za-z_$][\w$]*', self.s[self.i:])
+                self.i += len(m.group(0)) if m else 0
+                return V('methodref')
+            break
+        return v
+
+    def parse_args(self, env, skip=False):
+        self.expect('(')
+        start = self.i
+        end = match_bracket(self.s, start - 1)
+        inner = self.s[start:end]
+        self.i = end + 1
+        if skip:
+            return []
+        return [self.it.eval(p, env) for p in split_top(inner, ',') if p.strip()]
+
+    def parse_primary(self, env):
+        self.skip_ws()
+        if self.eof():
+            raise InterpError('表达式意外结束')
+        c = self.peek()
+        if c == '(':
+            start = self.i
+            end = match_bracket(self.s, start)
+            inner = self.s[start + 1:end]
+            self.i = end + 1
+            return self.it.eval(inner, env)
+        if c == '"':
+            j = self.i + 1
+            while j < len(self.s) and self.s[j] != '"':
+                j += 2 if self.s[j] == '\\' else 1
+            lit = self.s[self.i:j + 1]
+            self.i = j + 1
+            return vstr(unescape_java_string(lit))
+        m = re.match(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[dDfFlL]?', self.s[self.i:])
+        if m:
+            self.i += len(m.group(0))
+            txt = m.group(0).rstrip('dDfFlL')
+            return vnum(float(txt) if ('.' in txt or 'e' in txt.lower()) else int(txt))
+        m = re.match(r'[A-Za-z_$][\w$]*', self.s[self.i:])
+        if not m:
+            raise InterpError('看不懂的记号 %r（%r）' % (self.rest()[:40], self.s[:80]))
+        name = m.group(0)
+        self.i += len(name)
+        if name == 'new':
+            return self.parse_new(env)
+        if name == 'true':
+            return vbool(True)
+        if name == 'false':
+            return vbool(False)
+        if name == 'null':
+            return V('null')
+        if name == 'this':
+            return env.get('__this__', V('null'))
+        self.skip_ws()
+        if self.peek() == '(':
+            self._callname = name
+            return V('pending_call', name=name)
+        if name in env:
+            return env[name]
+        if name in self.it.classes:
+            return vclass(name)
+        if name in ('Math', 'Double', 'Integer', 'List', 'File', 'String'):
+            return vclass(name)
+        # 未加载但一定是类名（大写开头）的引用，比如 ImageUtil / VideoUtil
+        if name[0].isupper():
+            return vclass(name)
+        # 剩下的基本是类字段（buildContext）、lambda 形参或我们没跟踪的局部量。
+        # 它们只会被当作"原样传下去的东西"，不需要取值。
+        return V('opaque', name=name)
+
+    def parse_new(self, env):
+        self.skip_ws()
+        m = re.match(r'[A-Za-z_$][\w$]*', self.s[self.i:])
+        if not m:
+            raise InterpError('new 后面不是类名')
+        cls = m.group(0)
+        self.i += len(cls)
+        self.skip_ws()
+        args = self.parse_args(env) if self.peek() == '(' else []
+        if cls == 'EnumArgumentType':
+            return V('enumtype', error=args[0].v, choices=[c.v for c in args[1].items])
+        return V('inst', cls=cls, fields={'buildContext': args[0]} if args else {})
+
+    def get_attr(self, v, name):
+        if v.t == 'class':
+            if v.name == 'Double' and name == 'MAX_VALUE':
+                return vnum(sys.float_info.max)
+            if v.name == 'Double' and name == 'MIN_VALUE':
+                return vnum(5e-324)
+            if v.name == 'Integer' and name == 'MAX_VALUE':
+                return vnum(2147483647)
+            if v.name == 'Integer' and name == 'MIN_VALUE':
+                return vnum(-2147483648)
+            # 嵌套类或静态成员：`DefaultedArgumentType.DoubleArg` 这类后续还要取方法，
+            # 必须留在可调用的类名形态里，不能退化成普通字段。
+            return vclass(v.name + '.' + name)
+        if v.t == 'inst':
+            if name in v.fields:
+                return v.fields[name]
+            # 命令类上还有构造器没收进来的字段（Extract 只认识我们显式传的实参），
+            # 取不到时当作不透明值继续往下传，交给真正关心它的人决定要不要。
+            return V('opaque', name=name)
+        raise InterpError('取不到属性 %s.%s' % (v, name))
+
+    def dispatch(self, recv, name, args):
+        if recv is not None and recv.t == 'pending_call':
+            return self.it.call_user('ParticleLabCommand', recv.name, args)
+        if recv is None:
+            raise InterpError('内部错误：无接收者的调用 %s' % name)
+
+        if recv.t == 'builder':
+            if name == 'then':
+                child = args[0]
+                if child.t != 'builder':
+                    raise InterpError('.then() 收到非 builder: %r' % (child,))
+                recv.children.append(clone_builder(child))
+                return recv
+            if name == 'executes':
+                recv.executes = True
+                return recv
+            if name == 'requires':
+                return recv
+            raise InterpError('builder 上不支持的方法 .%s()' % name)
+
+        if recv.t == 'class':
+            cls = recv.name
+            if cls == 'ClientCommands':
+                if name == 'literal':
+                    return vbuilder('literal', args[0].v)
+                if name == 'argument':
+                    t = args[1]
+                    if t.t != 'type':
+                        raise InterpError('argument 的类型不是描述符: %r' % (t,))
+                    return vbuilder('argument', args[0].v, type_=t.desc)
+                raise InterpError('ClientCommands 上不支持 .%s()' % name)
+            if cls == 'DefaultedArgumentType.DoubleArg' and name == 'of':
+                return V('type', desc={'kind': 'double',
+                                       'min': num(args[0]), 'max': num(args[1]), 'def': num(args[2])})
+            if cls == 'DefaultedArgumentType.IntArg' and name == 'of':
+                return V('type', desc={'kind': 'integer',
+                                       'min': num(args[0]), 'max': num(args[1]), 'def': num(args[2])})
+            if cls == 'List' and name == 'of':
+                return V('list', items=args)
+            key = (cls, name)
+            if key in TYPE_FACTORIES:
+                kind = TYPE_FACTORIES[key]
+                if kind in ('flip', 'groupchange'):
+                    # 去 EnumArgumentType 里跑一遍 flip()/groupChangeType()，拿到真实选项表
+                    e = self.it.call_user('EnumArgumentType', name, [])
+                    return V('type', desc={'kind': kind, 'choices': list(e.choices)})
+                return V('type', desc={'kind': kind})
+            if cls in self.it.classes:
+                return self.it.call_user(cls, name, args)
+            raise InterpError('%s.%s() 没有对应实现（类未加载）' % (cls, name))
+
+        if recv.t == 'inst':
+            return self.it.call_user(recv.cls, name, args, recv=recv)
+
+        raise InterpError('%s 上不支持 .%s()' % (recv, name))
+
+
+def num(v):
+    if v.t != 'num':
+        raise InterpError('期望数字，实得 %r' % (v,))
+    return v.v
+
+
+# ---------------------------------------------------------------------------
+# 序列化：builder 树 → branches
+# ---------------------------------------------------------------------------
+
+def collect(node, path, args, out):
+    if node.kind == 'literal':
+        p = path + [node.name]
+        if node.executes:
+            out.append((p, args))
+        for ch in node.children:
+            collect(ch, p, args, out)
+        return
+    a = {'name': node.name, 'type': node.type, 'executes': node.executes}
+    newargs = args + [a]
+    if not node.children:
+        out.append((path, newargs))
+        return
+    for ch in node.children:
+        collect(ch, path, newargs, out)
+
+
+def dump_tree(node, depth=0):
+    pad = '  ' * depth
+    if node.kind == 'literal':
+        print('%s%s%s' % (pad, node.name, ' *' if node.executes else ''))
+    else:
+        print('%s<%s: %s>%s' % (pad, node.name, node.type['kind'], ' *' if node.executes else ''))
+    for ch in node.children:
+        dump_tree(ch, depth + 1)
 
 
 def main():
-    out = {}
-    for fname, key in TARGETS:
-        path = os.path.join(SRC, fname)
-        src = io.open(path, encoding='utf-8').read()
-        helpers = extract_helpers(src, Parser)
+    classes = load_classes()
+    it = Interp(classes)
+    root = it.call_user('ParticleLabCommand', 'build', [])
+    if root is None or root.t != 'builder' or root.kind != 'literal':
+        raise SystemExit('build() 没返回字面量根节点：%r' % (root,))
 
-        m = re.search(r'public static void register\(([^)]*)\)\s*\{', src)
-        if not m:
-            raise ValueError('register() not found in ' + fname)
-        pname = m.group(1).split()[-1]
-        body_start = m.end()
-        body_end = match_paren(src, body_start - 1)
-        body = src[body_start:body_end]
+    branches = []
+    collect(root, [], [], branches)
 
-        # register 体有两种写法：
-        #   根类：先 `LiteralArgumentBuilder rootCommand = <expr>;` 再若干 register 调用
-        #   子类：一整条 `rootCommand.then(...).then(...);`
-        expr = body
-        m_assign = re.search(r'LiteralArgumentBuilder\s+\w+\s*=\s*', expr)
-        if m_assign:
-            expr = expr[m_assign.end():]
-            expr = expr[:find_stmt_end(expr, 0)]
-        elif 'dispatcher.register(' in expr:
-            expr = expr[:expr.index('dispatcher.register(')]
-            expr = expr[:find_stmt_end(expr, 0)]
-        else:
-            expr = expr[:find_stmt_end(expr, 0)]
-        expr = expr.strip()
-        while expr.startswith(';'):
-            expr = expr[1:].strip()
-        # 去掉外层多余的括号
-        while expr.startswith('(') and match_paren(expr, 0) == len(expr) - 1:
-            expr = expr[1:-1].strip()
+    data = {
+        'generatedFrom': 'mod/src/client/java/com/isgk/pc/client/{command,arg}',
+        'root': root.name,
+        'branches': [{'path': p, 'args': a} for p, a in branches],
+    }
 
-        p = Parser(expr, helpers, {})
-        node, _ = p.parse_at(0)
+    if '--dump' in sys.argv:
+        dump_tree(root)
+        print()
+        for p, a in branches:
+            print(' '.join(p), '::', ' '.join('%s:%s%s' % (x['name'], x['type']['kind'], '*' if x['executes'] else '')
+                                              for x in a))
 
-        literals = [c.name for c in node.children if c.kind == 'literal']
-        entries = []
-        for child in node.children:
-            if child.kind != 'literal':
-                raise ValueError('root child is not a literal: %r' % child.kind)
-            entries.append({
-                'literal': child.name,
-                'executes': child.executes,
-                'args': flatten_chain(child),
-            })
-        out[key] = {
-            'hasRequires': 'requires(' in body,
-            'literals': literals,
-            'entries': entries,
-        }
-        def fmt_arg(a):
-            if 'literal' in a:
-                return '<%s>%s' % (a['literal'], '' if a['executes'] else '*')
-            return a['name'] + ('' if a['executes'] else '*')
+    with open(OUT, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.write('\n')
 
-        print('%-12s %s' % (key, ', '.join(
-            '%s[%s]' % (e['literal'], ','.join(fmt_arg(a) for a in e['args']))
-            for e in entries)))
-
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    io.open(OUT, 'w', encoding='utf-8', newline='\n').write(
-        json.dumps(out, ensure_ascii=False, indent=2) + '\n')
-    print('\nwrote', OUT)
-
-
-def flatten_chain(lit_node):
-    """一个字面量节点下面可能挂多个参数子节点（then 链），也可能是多个分支。"""
-    args = []
-
-    def walk(node):
-        if node.kind == 'arg':
-            args.append({'name': node.name, 'typeExpr': node.type_expr, 'executes': node.executes})
-            for c in node.children:
-                walk(c)
-        elif node.kind == 'literal':
-            # 嵌套字面量（如 group 的 remove/change）作为独立分支处理
-            args.append({'literal': node.name, 'executes': node.executes})
-            for c in node.children:
-                walk(c)
-        else:
-            raise ValueError('unexpected node %r' % node.kind)
-
-    for c in lit_node.children:
-        walk(c)
-    return args
+    nargs = sum(len(a) for _, a in branches)
+    print('提取完成：%d 条分支 / %d 个参数 → %s' % (len(branches), nargs, OUT))
 
 
 if __name__ == '__main__':

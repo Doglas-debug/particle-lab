@@ -53,7 +53,12 @@ function formatArgValue(arg) {
     case 'groupchange':
       return String(arg.value);
     case 'string':
+    case 'file':
       return escapeIfRequired(String(arg.value));
+    // word() 不含空格与引号，直接原样输出即可（escapeIfRequired 也不会给它加引号，
+    // 但 file 与 string 共用一条分支后必须显式分开，避免以后误改）
+    case 'word':
+      return String(arg.value);
     default:
       throw new Error('未实现的参数类型: ' + t.kind);
   }
