@@ -39,6 +39,10 @@ let sceneMode = false;
 let simTicks = 0;
 let playing = true;
 let currentText = '';
+// `run()` 有两个 await（等铺点、算包围盒），期间用户可能又点了一条案例。
+// 每次 run 领一个序号，await 回来发现序号变了就整个放弃，否则旧的那次会把
+// 新的 sim / status 覆盖掉，表现为「点了有反应但显示 0 粒子」。
+let runSeq = 0;
 let lastFrame = 0;
 let acc = 0;
 
@@ -162,6 +166,8 @@ async function computeBounds(parsed) {
 }
 
 async function run(rawText) {
+  // 领号：后面每个 await 之后都要确认自己还是最新那次，否则新指令的结果会被旧的那次覆盖。
+  const my = ++runSeq;
   // 允许用户直接粘官网的老指令（`particleex polarparameter ...`）
   const text = upgradeLegacyCommand(rawText);
   currentText = text;
@@ -177,12 +183,14 @@ async function run(rawText) {
     return;
   }
 
+  let next;
   try {
-    sim = createSimulation(parsed, { origin: [0, 0, 0], seed: 12345 });
+    next = createSimulation(parsed, { origin: [0, 0, 0], seed: 12345 });
   } catch (e) {
     showError(e, text);
     return;
   }
+  sim = next;
   simTicks = 0;
 
   for (const w of sim.warnings) addNotice(w, false);
@@ -192,6 +200,7 @@ async function run(rawText) {
   if (sim.pending) {
     statusEl.innerHTML = `${escapeHtml(parsed.path.join(' '))} · 正在铺点…`;
     await sim.pending;
+    if (my !== runSeq) return;
     for (const er of sim.errors) addNotice(er, true);
   }
 
@@ -202,9 +211,11 @@ async function run(rawText) {
   // 对准：按整条轨迹的包围盒，而不是当前这一帧的点（见 computeBounds 的注释）
   if (!renderer.userMovedCamera) {
     const box = await computeBounds(parsed);
+    if (my !== runSeq) return;
     if (box) renderer.fitBox(box.min, box.max);
     else renderer.fit(sim.particles);
   }
+  if (my !== runSeq) return;
   drawCurrent();
 }
 

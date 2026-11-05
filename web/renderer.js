@@ -150,11 +150,13 @@ export class PointRenderer {
 
     const { eye, dir } = this._basis();
     // 相机朝 -dir 看。构造视图矩阵的行：right / up / back
+    // right 必须是 cross(up0, dir) 而不是 cross(dir, up0)：后者在 yaw=0 时得 (-1,0,0)，
+    // 屏幕右方指向世界 -x，整个画面左右镜像（对称形状看不出来，文字/V字形一眼就歪）。
     const up0 = [0, 1, 0];
-    let right = cross(dir, up0);
+    let right = cross(up0, dir);
     if (Math.hypot(...right) < 1e-6) right = [1, 0, 0];
     right = normalize(right);
-    const up = normalize(cross(right, dir));
+    const up = normalize(cross(dir, right));
 
     const focal = H / 2 / Math.tan(this.fov / 2);
     const cx = W / 2;

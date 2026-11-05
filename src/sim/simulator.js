@@ -588,8 +588,12 @@ export class Simulation {
     for (let row = 0; row < image.height; row++) {
       for (let col = 0; col < image.width; col++) {
         const [red, green, blue, alpha] = pixelAt(image, col, row);
+        // row 0 是图像顶部（canvas getImageData 的约定），而世界 +y 朝上，
+        // 所以要翻转。上游用 glReadPixels 拿帧缓冲，它的 row 0 本来就是视觉底部，
+        // 照抄代码不照抄坐标系就会得到一个上下颠倒的字。
+        const wy = image.height - 1 - row;
         data.x = dpb === 0 ? col : col / dpb;
-        data.y = dpb === 0 ? row : row / dpb;
+        data.y = dpb === 0 ? wy : wy / dpb;
         data.z = 0;
         data.cr = red; data.cg = green; data.cb = blue; data.alpha = alpha;
         data.vx = this.vel[0]; data.vy = this.vel[1]; data.vz = this.vel[2];

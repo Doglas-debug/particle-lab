@@ -869,8 +869,13 @@ public final class ParticleRunner {
                 float alpha = ((pixel & 0xFF000000) >>> 24) / 255.0f;
                 // 先把这一像素的位置与颜色写进 data，表达式才有东西可读 ——
                 // 顺序照抄上游：写 data → invoke → 判 alpha → 生成。
+                //
+                // y 要翻转：getRGB 的 row 0 是图像顶部，而世界 +y 朝上；上游用
+                // glReadPixels 直接拷帧缓冲，它的 row 0 本来就是视觉底部。照抄代码
+                // 不照抄坐标系，字就会上下颠倒。
+                int wy = rows - 1 - row;
                 data.x = spec.dpb == 0.0 ? col : col / spec.dpb;
-                data.y = spec.dpb == 0.0 ? row : row / spec.dpb;
+                data.y = spec.dpb == 0.0 ? wy : wy / spec.dpb;
                 data.z = 0.0;
                 data.cr = ((pixel & 0xFF0000) >>> 16) / 255.0f;
                 data.cg = ((pixel & 0xFF00) >>> 8) / 255.0f;
