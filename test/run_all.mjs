@@ -1,16 +1,17 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 八道关，从便宜到贵：
+// 九道关，从便宜到贵：
 //   0. 分支冒烟——38 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
 //   3. custom 模式——custom-* 五种铺点各自的属性字段（size/light/gravity/friction）
-//   4. 场景时间轴——图层/事件/按 tick 触发/clear-particle/静音/JSON 往返/mcfunction
-//   5. ExFunctions 差分——rotate/translate/scale/lerp 等 17 个方法 vs Java 逐位对拍
-//   6. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
-//   7. 十万条随机表达式——差分对拍的放大版，验收标准之一
+//   4. 造型库——10 个形状生成的指令能解析、能出粒子、不含科学计数法/NaN
+//   5. 场景时间轴——图层/事件/按 tick 触发/clear-particle/静音/JSON 往返/mcfunction
+//   6. ExFunctions 差分——rotate/translate/scale/lerp 等 17 个方法 vs Java 逐位对拍
+//   7. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
+//   8. 十万条随机表达式——差分对拍的放大版，验收标准之一
 //
-// 第 6、7 关要 spawn JVM，慢；日常改代码只跑 0~5（`node test/run_all.mjs --quick`）。
+// 第 7、8 关要 spawn JVM，慢；日常改代码只跑 0~6（`node test/run_all.mjs --quick`）。
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -23,6 +24,7 @@ const steps = [
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
   { name: 'custom 模式', file: 'test/custom_modes.mjs', args: [] },
+  { name: '造型库', file: 'test/shapes_test.mjs', args: [] },
   { name: '场景时间轴', file: 'test/scene_test.mjs', args: [] },
   { name: 'ExFunctions 差分', file: 'test/diff_exfunctions.mjs', args: [] },
 ];

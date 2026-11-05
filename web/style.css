@@ -85,11 +85,18 @@ aside .sub {
   border-color: #35506e;
 }
 
-#list {
+#list, #shape-list {
   flex: 1;
   overflow-y: auto;
   padding: 0 8px 12px;
   min-height: 0;
+}
+
+/* 三块左栏内容（案例 / 造型 / 场景树）互斥显示，统一用 hidden 属性切换。
+ * 这里补一条显式规则只是让意图写在同一处：`flex: 1` 不含 display，
+ * 所以浏览器的 [hidden] { display: none } 本来就能生效，不是非写不可。 */
+#list[hidden], #shape-list[hidden] {
+  display: none;
 }
 
 .group-label {
@@ -467,3 +474,87 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
   border: 1px solid var(--line);
   cursor: crosshair;
 }
+
+/* ---------- 造型面板 ---------- */
+
+/* 面板在底部命令行之上，横向铺满。给固定高度并让它自己滚：形状参数最多九个滑杆，
+ * 全展开会把命令行挤出可视区，而命令行才是这个页面的核心输出。 */
+#shape-panel {
+  max-height: 168px;
+  overflow-y: auto;
+  margin-bottom: 9px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+#shape-panel[hidden] { display: none; }   /* 显式写出来，见上面 [hidden] 的说明 */
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.panel-title { font-size: 13px; font-weight: 600; }
+.panel-note { color: var(--dim); font-size: 11.5px; }
+
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 6px 14px;
+}
+
+.param {
+  display: grid;
+  grid-template-columns: 64px 1fr 44px;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+
+.param-label {
+  color: var(--dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.param-value {
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.param input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.param input[type="color"] {
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.param select {
+  width: 100%;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 11.5px;
+}
+
+.panel-scale {
+  margin-top: 7px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+#shape-list .item .name { font-size: 12.5px; }

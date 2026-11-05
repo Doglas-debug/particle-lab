@@ -14,6 +14,7 @@ import { upgradeLegacyCommand } from '../src/command/legacy.js';
 import { createSimulation } from '../src/sim/simulator.js';
 import { PointRenderer } from './renderer.js';
 import { SceneUI } from './scene_ui.js';
+import { ShapeUI } from './shape_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
 
@@ -35,6 +36,7 @@ let examplesData = null;
 let sim = null;          // 单指令模式下的仿真
 let player = null;       // 场景模式下的播放器（与 sim 互斥）
 let sceneUI = null;
+let shapeUI = null;
 let sceneMode = false;
 let simTicks = 0;
 let playing = true;
@@ -56,7 +58,14 @@ async function loadExamples() {
   examplesData = await res.json();
 }
 
-function renderList(kind) {
+/**
+ * 填充左栏列表。
+ *
+ * `autoSelect` 默认开着（点开「官方案例」就该直接看到第一条的效果）。
+ * 首屏要关掉：那时默认页是造型面板，列表自动跑一条案例会先把造型的结果盖掉，
+ * 而且白跑一次几百毫秒的仿真。
+ */
+function renderList(kind, autoSelect = true) {
   listEl.innerHTML = '';
   if (kind === 'examples') {
     const groups = new Map();
@@ -91,8 +100,10 @@ function renderList(kind) {
     }
   }
   // 默认选中第一条
-  const first = listEl.querySelector('.item');
-  if (first) first.click();
+  if (autoSelect) {
+    const first = listEl.querySelector('.item');
+    if (first) first.click();
+  }
 }
 
 function selectItem(node, cmd) {
@@ -398,17 +409,31 @@ function frame(ts) {
 // ---------------------------------------------------------------------------
 
 function selectTab(name) {
-  for (const id of ['tab-examples', 'tab-seq', 'tab-scene']) {
+  for (const id of ['tab-shape', 'tab-examples', 'tab-seq', 'tab-scene']) {
     $(id).classList.toggle('on', id === `tab-${name}`);
   }
+  // 四个 tab 对应三块互斥的左栏内容。造型面板是独立的 DOM，和列表、场景树都不共用，
+  // 所以这里不能只切 #list 的显示，还要显式管另外两块。
+  $('shape-list').hidden = name !== 'shape';
+  $('shape-panel').hidden = name !== 'shape';
+  $('list').hidden = name === 'shape' || name === 'scene';
+  $('scene-list').hidden = name !== 'scene';
+
   if (name === 'scene') {
     enterSceneMode();
     return;
   }
   if (sceneMode) exitSceneMode();
+  if (name === 'shape') {
+    // 回到上次选中的那个形状，而不是重置：用户从造型切到案例再切回来，
+    // 期望看到自己刚才调的东西。
+    if (shapeUI) shapeUI.emit(true);
+    return;
+  }
   renderList(name);
 }
 
+$('tab-shape').onclick = () => selectTab('shape');
 $('tab-examples').onclick = () => selectTab('examples');
 $('tab-seq').onclick = () => selectTab('seq');
 $('tab-scene').onclick = () => selectTab('scene');
@@ -554,9 +579,21 @@ function download(name, text, mime) {
   sceneUI.onSeek = (tick) => seekScene(tick);
   sceneUI.setScene(emptyScene());
 
+  // 造型面板不依赖 examples.json，先建好它，首屏就有东西可玩。
+  shapeUI = new ShapeUI({
+    listEl: $('shape-list'),
+    panelEl: $('shape-panel'),
+    onCommand: (cmd, runNow) => {
+      commandBox.value = cmd;
+      if (runNow && !sceneMode) run(cmd);
+    },
+  });
+
   try {
     await loadExamples();
-    renderList('examples');
+    renderList('examples', false);
+    // 造型 tab 是默认页，但 loadExamples 会把列表填好；首屏应当落在造型上。
+    selectTab('shape');
   } catch (e) {
     statusEl.textContent = '加载失败';
     errorbar.textContent = String(e && e.message ? e.message : e);

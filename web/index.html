@@ -12,11 +12,13 @@
     <h1>colorBlock 粒子编辑器</h1>
     <div class="sub">几何与颜色预览，不含贴图与光影</div>
     <div class="tabs">
-      <button id="tab-examples" class="on">官方案例</button>
+      <button id="tab-shape" class="on">造型</button>
+      <button id="tab-examples">官方案例</button>
       <button id="tab-seq">连招</button>
       <button id="tab-scene">场景</button>
     </div>
-    <div id="list"></div>
+    <div id="shape-list" hidden></div>
+    <div id="list" hidden></div>
     <div id="scene-list" hidden></div>
   </aside>
 
@@ -31,6 +33,7 @@
     </div>
 
     <section class="bottom">
+      <div id="shape-panel" ></div>
       <div class="command-row">
         <textarea id="command" spellcheck="false" placeholder="particlex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 &quot;x=t;y=sin(t)&quot; 0.1 0 null"></textarea>
         <div class="actions">

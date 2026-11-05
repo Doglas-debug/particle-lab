@@ -1,0 +1,201 @@
+// 造型面板：左边一列形状，下面一组滑杆，实时生成 /particlex 指令。
+//
+// 交互上的一个刻意选择：滑杆拖动时只更新命令框里的文字，**松手才重新跑仿真**。
+// 理由不是性能洁癖——`球面 3000 点` 一次要生成 3001 个粒子，拖动过程中每帧重跑
+// 会让页面在松开鼠标前一直卡，而且用户根本看不清中间态。松手出结果更像是
+// 「调参数」，而不是「每动一下画面就跳一次」。
+
+import {
+  SHAPES, PARTICLE_CHOICES, defaultValues, buildShapeCommand, findShape,
+} from './shapes.js';
+
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+/** 滑杆值的显示：整数不带小数点，小数保留两位。 */
+function show(v, step) {
+  if (step >= 1) return String(Math.round(v));
+  return v.toFixed(2).replace(/0$/, '');
+}
+
+export class ShapeUI {
+  /**
+   * @param {{listEl: HTMLElement, panelEl: HTMLElement, onCommand: (text: string) => void}} opts
+   *        `onCommand` 在「松手/点选」时被调用，参数是完整指令文本。
+   */
+  constructor({ listEl, panelEl, onCommand }) {
+    this.listEl = listEl;
+    this.panelEl = panelEl;
+    this.onCommand = onCommand;
+
+    this.shapeId = SHAPES[0].id;
+    this.values = {};
+
+    this._renderList();
+    this.select(this.shapeId);
+  }
+
+  _renderList() {
+    this.listEl.innerHTML = '';
+    this.listEl.appendChild(el('div', 'group-label', '形状'));
+    for (const s of SHAPES) {
+      const node = el('div', 'item');
+      node.appendChild(el('div', 'name', s.name));
+      node.appendChild(el('div', 'meta', s.note));
+      node.dataset.shape = s.id;
+      node.addEventListener('click', () => this.select(s.id));
+      this.listEl.appendChild(node);
+    }
+  }
+
+  select(id) {
+    this.shapeId = findShape(id).id;
+    // 每次切形状都把参数重置成默认值：形状之间的滑杆含义不同（球面有「螺线圈数」，
+    // 心形没有），留着上一次的值只会让人困惑。
+    this.values = defaultValues(findShape(this.shapeId));
+    for (const n of this.listEl.querySelectorAll('.item')) {
+      n.classList.toggle('on', n.dataset.shape === this.shapeId);
+    }
+    this._renderPanel();
+    this.emit(true);
+  }
+
+  _slider(key, spec) {
+    const wrap = el('label', 'param');
+    wrap.appendChild(el('span', 'param-label', spec.label));
+
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = String(spec.min);
+    range.max = String(spec.max);
+    range.step = String(spec.step);
+    range.value = String(this.values[key]);
+
+    const out = el('span', 'param-value', show(this.values[key], spec.step));
+
+    range.addEventListener('input', () => {
+      this.values[key] = parseFloat(range.value);
+      out.textContent = show(this.values[key], spec.step);
+      this.emit(false);
+    });
+    // `change` 在滑杆上就是「松开鼠标」，此时才真的重跑。
+    // 这里要再读一次 range.value：真实拖动一定先有 input，但键盘方向键、
+    // 点轨道、程序改值都可能只发 change，只靠 input 更新的 values 会停在旧值上。
+    range.addEventListener('change', () => {
+      this.values[key] = parseFloat(range.value);
+      out.textContent = show(this.values[key], spec.step);
+      this.emit(true);
+    });
+
+    wrap.appendChild(range);
+    wrap.appendChild(out);
+    return wrap;
+  }
+
+  _renderPanel() {
+    const shape = findShape(this.shapeId);
+    this.panelEl.innerHTML = '';
+
+    const head = el('div', 'panel-head');
+    head.appendChild(el('span', 'panel-title', shape.name));
+    head.appendChild(el('span', 'panel-note', shape.note));
+    this.panelEl.appendChild(head);
+
+    const grid = el('div', 'param-grid');
+
+    // 形状自己的参数
+    for (const spec of shape.params) {
+      grid.appendChild(this._slider(spec.key, spec));
+    }
+
+    // 通用参数
+    const colorWrap = el('label', 'param');
+    colorWrap.appendChild(el('span', 'param-label', '颜色'));
+    const color = document.createElement('input');
+    color.type = 'color';
+    color.value = this.values.color;
+    color.addEventListener('input', () => {
+      this.values.color = color.value;
+      this.emit(false);
+    });
+    color.addEventListener('change', () => {
+      this.values.color = color.value;
+      this.emit(true);
+    });
+    colorWrap.appendChild(color);
+    colorWrap.appendChild(el('span', 'param-value', ''));
+    grid.appendChild(colorWrap);
+
+    grid.appendChild(this._slider('alpha', { label: '不透明度', min: 0.05, max: 1, step: 0.05 }));
+    grid.appendChild(this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
+
+    // age 用离散档位：这是一个「活多久」的语义，连续滑杆没有意义而且容易点错。
+    const ageWrap = el('label', 'param');
+    ageWrap.appendChild(el('span', 'param-label', '寿命'));
+    const age = document.createElement('select');
+    for (const [v, label] of [['-1', '永久'], ['200', '10 秒'], ['100', '5 秒'], ['40', '2 秒']]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      if (String(this.values.age) === v) o.selected = true;
+      age.appendChild(o);
+    }
+    age.addEventListener('change', () => {
+      this.values.age = parseInt(age.value, 10);
+      this.emit(true);
+    });
+    ageWrap.appendChild(age);
+    ageWrap.appendChild(el('span', 'param-value', ''));
+    grid.appendChild(ageWrap);
+
+    const pWrap = el('label', 'param');
+    pWrap.appendChild(el('span', 'param-label', '粒子'));
+    const psel = document.createElement('select');
+    for (const id of PARTICLE_CHOICES) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = id.replace('minecraft:', '');
+      if (this.values.particle === id) o.selected = true;
+      psel.appendChild(o);
+    }
+    psel.addEventListener('change', () => {
+      this.values.particle = psel.value;
+      this.emit(true);
+    });
+    pWrap.appendChild(psel);
+    pWrap.appendChild(el('span', 'param-value', ''));
+    grid.appendChild(pWrap);
+
+    this.panelEl.appendChild(grid);
+
+    this.scaleNote = el('div', 'panel-scale');
+    this.panelEl.appendChild(this.scaleNote);
+  }
+
+  /** 生成一次指令。run=true 时才真的交给外面去跑。 */
+  emit(runNow) {
+    const { command, note } = buildShapeCommand(this.shapeId, this.values);
+    this.lastCommand = command;
+    if (this.scaleNote) this.scaleNote.textContent = note || '';
+    this.onCommand?.(command, runNow);
+  }
+
+  /** 界面上的「换一组随机的参数」，用来快速碰运气找形状。 */
+  randomize() {
+    const shape = findShape(this.shapeId);
+    const values = defaultValues(shape);
+    for (const spec of shape.params) {
+      const span = spec.max - spec.min;
+      const raw = spec.min + Math.random() * span;
+      // 落到滑杆的步长上，否则生成出来的指令小数位乱七八糟、也不好复现。
+      values[spec.key] = Math.round(raw / spec.step) * spec.step;
+    }
+    this.values = values;
+    this._renderPanel();
+    this.emit(true);
+  }
+}
