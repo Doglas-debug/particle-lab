@@ -1,4 +1,9 @@
-// 预览页的主逻辑：选指令 → 解析 → 仿真 → 逐 tick 画出来。
+// 编辑器主逻辑：选指令 → 解析 → 仿真 → 逐 tick 画出来；或者跑一个多图层场景。
+//
+// 两种模式共用同一个渲染器与同一个播放循环，区别只在「谁在推进时间」：
+//   单指令模式 → 一个 Simulation
+//   场景模式   → 一个 ScenePlayer（内部同时活着多个 Simulation）
+// 这样切模式时相机、播放速度、循环开关都不用重新学一遍。
 //
 // 一条关键的设计取舍：不做「预先烘焙所有帧」。6000 个粒子 × 上千 tick 存成帧序列
 // 会吃掉几百 MB，而这条链路里真正贵的只有「编译表达式」，而它本来就有缓存
@@ -8,6 +13,9 @@ import { parseCommand } from '../src/command/parser.js';
 import { upgradeLegacyCommand } from '../src/command/legacy.js';
 import { createSimulation } from '../src/sim/simulator.js';
 import { PointRenderer } from './renderer.js';
+import { SceneUI } from './scene_ui.js';
+import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
+import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
 
 const TICKS_PER_SECOND = 20; // 与原版一致：20 tick = 1 秒
 
@@ -24,7 +32,10 @@ const renderer = new PointRenderer(canvas);
 renderer.onchange = () => drawCurrent();
 
 let examplesData = null;
-let sim = null;
+let sim = null;          // 单指令模式下的仿真
+let player = null;       // 场景模式下的播放器（与 sim 互斥）
+let sceneUI = null;
+let sceneMode = false;
 let simTicks = 0;
 let playing = true;
 let currentText = '';
@@ -219,10 +230,104 @@ function escapeHtml(s) {
 }
 
 // ---------------------------------------------------------------------------
+// 场景模式
+// ---------------------------------------------------------------------------
+//
+// 进入场景模式时把 `sim` 让位给 `player`：两者都会推进时间，同时存在就会双重
+// 推进。`sceneMode` 这个布尔量是唯一的真值来源，渲染/推进/对准三处都先看它。
+
+function enterSceneMode() {
+  sceneMode = true;
+  sim = null;
+  $('scene-list').hidden = false;
+  $('list').hidden = true;
+  $('timeline-wrap').hidden = false;
+  restartScene();
+}
+
+function exitSceneMode() {
+  sceneMode = false;
+  player = null;
+  $('scene-list').hidden = true;
+  $('list').hidden = false;
+  $('timeline-wrap').hidden = true;
+  if (currentText) run(currentText);
+}
+
+function restartScene() {
+  const scene = sceneUI.getScene();
+  const check = validateScene(scene);
+  noticesEl.innerHTML = '';
+  for (const e of check.errors.slice(0, 5)) {
+    addNotice(`${e.layerName} · tick ${e.tick}：${e.message}`, true);
+  }
+  if (check.errors.length > 5) addNotice(`…还有 ${check.errors.length - 5} 条错误`, true);
+
+  player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+  simTicks = 0;
+  sceneUI.setPlayhead(0);
+  statusEl.innerHTML = `场景 · <span class="n">0</span> 粒子`;
+  tickbox.textContent = 'tick 0 / ~0';
+  playing = true;
+  $('playing').checked = true;
+  acc = 0;
+
+  // 相机按整条时间线对准（场景里第一条指令可能只有 1 个粒子，按它对准会缩到贴脸）
+  sceneBounds(scene).then((box) => {
+    if (!sceneMode) return;
+    if (box) renderer.fitBox(box.min, box.max);
+    else renderer.fit(player.particles);
+    renderer.userMovedCamera = false;
+    drawCurrent();
+  });
+
+  const pend = player.pending;
+  if (pend) pend.then(() => drawCurrent());
+  drawCurrent();
+}
+
+function advanceScene() {
+  if (!player) return;
+  const pend = player.pending;
+  if (pend) {
+    pend.then(() => drawCurrent());
+    return;
+  }
+  if (player.finished) {
+    if ($('loop').checked) {
+      restartScene();
+      return;
+    }
+    playing = false;
+    $('playing').checked = false;
+    return;
+  }
+  player.step();
+  simTicks = player.tick;
+  sceneUI.setPlayhead(player.tick);
+  const n = player.particles.length;
+  statusEl.innerHTML = `场景 · <span class="n">${n}</span> 粒子 · ${player.running.length} 个仿真`;
+  tickbox.textContent = `tick ${player.tick} / ~${player.estimateTicks()}`;
+  if (player.errors.length > 0) {
+    for (const er of player.errors.splice(0)) addNotice(er, true);
+  }
+}
+
+/** 从当前播放头重新开始播场景（改了图层/事件之后调用）。 */
+function onSceneChanged() {
+  if (!sceneMode) return;
+  restartScene();
+}
+
+// ---------------------------------------------------------------------------
 // 播放循环
 // ---------------------------------------------------------------------------
 
 function drawCurrent() {
+  if (sceneMode) {
+    renderer.draw(player ? player.particles : []);
+    return;
+  }
   if (!sim) {
     renderer.draw([]);
     return;
@@ -231,6 +336,10 @@ function drawCurrent() {
 }
 
 function advance() {
+  if (sceneMode) {
+    advanceScene();
+    return;
+  }
   if (!sim) return;
   // 还有粒子没死就继续推进——`sim.done` 只表示「不再生成新粒子」，
   // 一次性铺点的模式（normal / 非 tick 的 parameter）done 之后粒子还在飞。
@@ -259,7 +368,7 @@ function frame(ts) {
   const dt = Math.min(0.25, (ts - lastFrame) / 1000);
   lastFrame = ts;
 
-  if (playing && sim) {
+  if (playing && (sim || player)) {
     acc += dt * TICKS_PER_SECOND * Number($('speed').value);
     // 单帧最多补 8 个 tick，避免卡顿后一次性追帧追到原地爆炸
     let budget = 8;
@@ -277,16 +386,21 @@ function frame(ts) {
 // 交互
 // ---------------------------------------------------------------------------
 
-$('tab-examples').onclick = () => {
-  $('tab-examples').classList.add('on');
-  $('tab-seq').classList.remove('on');
-  renderList('examples');
-};
-$('tab-seq').onclick = () => {
-  $('tab-seq').classList.add('on');
-  $('tab-examples').classList.remove('on');
-  renderList('seq');
-};
+function selectTab(name) {
+  for (const id of ['tab-examples', 'tab-seq', 'tab-scene']) {
+    $(id).classList.toggle('on', id === `tab-${name}`);
+  }
+  if (name === 'scene') {
+    enterSceneMode();
+    return;
+  }
+  if (sceneMode) exitSceneMode();
+  renderList(name);
+}
+
+$('tab-examples').onclick = () => selectTab('examples');
+$('tab-seq').onclick = () => selectTab('seq');
+$('tab-scene').onclick = () => selectTab('scene');
 
 $('run').onclick = () => run(commandBox.value.trim());
 
@@ -305,6 +419,14 @@ $('glow').onchange = (e) => {
   drawCurrent();
 };
 $('fit').onclick = async () => {
+  if (sceneMode) {
+    const box = await sceneBounds(sceneUI.getScene());
+    if (box) renderer.fitBox(box.min, box.max);
+    else renderer.fit(player ? player.particles : []);
+    renderer.userMovedCamera = false;
+    drawCurrent();
+    return;
+  }
   if (!sim) return;
   if (currentText) {
     const parsed = (() => { try { return parseCommand(currentText); } catch { return null; } })();
@@ -321,15 +443,106 @@ $('fit').onclick = async () => {
   drawCurrent();
 };
 $('rewind').onclick = () => {
+  if (sceneMode) {
+    restartScene();
+    return;
+  }
   if (!currentText) return;
   run(currentText);
 };
+
+// ---- 时间轴工具栏 ----
+
+$('tl-add-layer').onclick = () => sceneUI.newLayer();
+
+$('tl-add-event').onclick = () => {
+  const cmd = commandBox.value.trim();
+  if (!cmd) {
+    addNotice('命令框是空的，先写一条指令再加进图层。', true);
+    return;
+  }
+  const scene = sceneUI.getScene();
+  const target = sceneUI.selected
+    ? scene.layers.find((l) => l.id === sceneUI.selected.layerId)
+    : scene.layers[0];
+  if (!target) {
+    addNotice('还没有图层，先点「+ 图层」。', true);
+    return;
+  }
+  sceneUI.addEventToLayer(target.id, upgradeLegacyCommand(cmd));
+};
+
+$('tl-del-event').onclick = () => {
+  if (!sceneUI.deleteSelectedEvent()) addNotice('先在时间轴上点一个事件再删。', true);
+};
+
+$('tl-retime').onclick = () => {
+  const tick = player ? player.tick : 0;
+  if (!sceneUI.moveSelectedToTick(tick)) addNotice('先在时间轴上点一个事件。', true);
+};
+
+$('tl-export-json').onclick = () => {
+  const text = sceneUI.exportJSON();
+  download(`scene.json`, text, 'application/json');
+};
+
+$('tl-export-mc').onclick = () => {
+  const files = sceneUI.exportMcfunctions();
+  if (files.length === 0) {
+    addNotice('场景里还没有图层。', true);
+    return;
+  }
+  // 多个图层就多个文件；只有一个时直接给一个文件
+  for (const f of files) download(f.name, f.body, 'text/plain');
+  addNotice(`已导出 ${files.length} 个 mcfunction（放在 datapacks/<包>/data/<命名空间>/functions/ 下）`, false);
+};
+
+$('tl-import').onclick = () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      sceneUI.importJSON(await file.text());
+    } catch (e) {
+      addNotice(`导入失败：${(e && e.message) || e}`, true);
+    }
+  };
+  input.click();
+};
+
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 // ---------------------------------------------------------------------------
 // 启动
 // ---------------------------------------------------------------------------
 
 (async () => {
+  // 场景面板先建好：即使案例库加载失败，时间轴也要能用（不然一个网络抖动
+  // 就把整个编辑器废掉，而那和场景功能完全无关）。
+  sceneUI = new SceneUI({
+    listEl: $('scene-list'),
+    canvasEl: $('timeline'),
+    onPickCommand: (cmd) => {
+      commandBox.value = cmd;
+      if (!sceneMode) run(cmd);
+    },
+    onChange: () => onSceneChanged(),
+  });
+  sceneUI.onRequestCommand = () => commandBox.value.trim();
+  sceneUI.onSeek = (tick) => seekScene(tick);
+  sceneUI.setScene(emptyScene());
+
   try {
     await loadExamples();
     renderList('examples');
@@ -340,3 +553,32 @@ $('rewind').onclick = () => {
   }
   requestAnimationFrame(frame);
 })();
+
+/**
+ * 把场景播放头挪到指定 tick。
+ *
+ * 实现方式是「从 0 重新跑到目标 tick」而不是「往前跳」——因为场景里的指令会生成
+ * 粒子，粒子状态无法从某一帧直接算出（每颗都带着自己的 moveT 与 RNG 派生种子）。
+ * 目标 tick 通常就在播放头附近，重跑几十上百 tick 是毫秒级的事。
+ */
+async function seekScene(target) {
+  if (!sceneMode) return;
+  const scene = sceneUI.getScene();
+  player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+  simTicks = 0;
+  for (let t = 0; t < target; t++) {
+    const pend = player.pending;
+    if (pend) await pend;
+    if (player.finished) break;
+    player.step();
+  }
+  const pend = player.pending;
+  if (pend) await pend;
+  simTicks = player.tick;
+  sceneUI.setPlayhead(player.tick);
+  statusEl.innerHTML = `场景 · <span class="n">${player.particles.length}</span> 粒子 · ${player.running.length} 个仿真`;
+  tickbox.textContent = `tick ${player.tick} / ~${player.estimateTicks()}`;
+  playing = false;
+  $('playing').checked = false;
+  drawCurrent();
+}

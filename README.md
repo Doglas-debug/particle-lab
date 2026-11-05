@@ -124,15 +124,17 @@ src/engine/       表达式引擎（Lexer / Parser / Optimize / 类型系统 / C
 src/command/      指令双向转换（Brigadier 词法 + parser + printer）
 src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命表
                   + 图片·文字·视频三个像素源）
-web/              预览页（canvas 点云渲染 + 时间轴，5 个文件）
-test/             七道检查：解析、仿真、custom 模式、ExFunctions 差分、表达式差分、十万条随机
+src/scene/        场景文档（Scene 图层+事件）、场景播放器、mcfunction 导出
+web/              编辑器（canvas 点云渲染 + 图层树 + 时间轴，6 个文件）
+test/             八道检查：解析、仿真、custom 模式、场景时间轴、ExFunctions 差分、
+                  表达式差分、十万条随机
 particleImages/   图片素材（仓库自带 heart16.png / test8.png）
 particleVideos/   视频素材（仓库自带 test32.mp4，24fps / 96 帧 / 32×32）
 ref/              Java 参考实现（对拍基准，独立于 src/）
 tools/            构建、启动、发指令、截图比对、规格提取
 mod/              26.3 Fabric 模组（44 个 java 文件，约 8300 行）
 _research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/             四份文档，见下
+docs/             五份文档，见下
 ```
 
 `mod/` 内部：
@@ -250,6 +252,26 @@ node test/spec_smoke.mjs      # 38 条分支逐条拼样例命令，必须都能
 
 **老指令可以直接粘**。案例库是 1.16.5 时代的原始存档（`particleex polarparameter …`），`src/command/legacy.js` 在进 parser 之前把根名和字面量升级成新名（`particleex → particlex`、`polarparameter → polar-parameter` 等 11 条 + 根名）。原文不改，改的是读取时的映射——业务代码只认 `spec.generated.json` 里的新名字。
 
+### 场景模式（第三个 tab）
+
+单指令是「一条命令 → 一坨粒子」，场景是「多图层 + 时间轴 → 一段编排」。数据模型在 `src/scene/scene.js`：
+
+```
+Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command } ] } ] }
+```
+
+两条刻意的收敛，都写进了文件头注释：**没有独立的 `timeline[]` 数组**（事件直接挂在图层下——模组唯一的时间维度就是「这条指令在第几 tick 执行」，拆两张表要维护外键还会出空壳图层）；**事件存的是一条指令原文**，不是结构化的五字段（真值就是指令，存原文比维护两份可能不同步的数据可靠）。
+
+播放器 `src/scene/player.js` 让**多个 Simulation 同时活着**，每 tick 各推进一步，粒子列表合并。三个必须知道的行为：
+
+- `clear-particle` 清的是**所有图层**（模组里它清的是全局，不是只清自己那层）
+- 静音图层不参与播放，但仍留在时间轴上
+- 点时间轴空白 = 从 0 重跑到那个 tick（粒子状态无法从某一帧直接算出：每颗都带着自己的 `moveT` 与 RNG 派生种子）
+
+工具栏七个按钮：`+ 图层` / 把当前指令加到选中图层 / 删掉选中事件 / 事件挪到播放头 / 导出场景 JSON / 导出 mcfunction / 导入场景。
+
+**导出 mcfunction 是给真实地图用的**：一个图层一个 `.mcfunction`，按 tick 插 `# tick N` 注释，每条指令带前导 `/`。把它们挂进数据包的 `tick.json`，就能在服务器上按帧回放——这是「场景」相对「单指令预览」唯一有实用价值的下游。
+
 ---
 
 ## 游戏模组能做什么，做不到什么
@@ -324,6 +346,7 @@ node test/spec_smoke.mjs      # 38 条分支逐条拼样例命令，必须都能
 | [docs/P0-交付说明.md](docs/P0-交付说明.md) | 网页预览器的验收记录与三个设计决定 |
 | [docs/26.3-模组交付说明.md](docs/26.3-模组交付说明.md) | 游戏模组的实现范围、与上游的差异、实机验证结果、构建环境的坑 |
 | [docs/指令规格提取.md](docs/指令规格提取.md) | 为什么指令表由一个 Java 解释器生成，以及它忠实于哪条语义 |
+| [docs/场景编辑器.md](docs/场景编辑器.md) | 场景文档的数据模型、播放器语义、时间轴交互与 mcfunction 导出 |
 
 ---
 

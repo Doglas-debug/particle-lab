@@ -1,0 +1,199 @@
+// Scene 文档与场景播放器的测试。
+//
+// 三件事必须成立，否则「多图层 + 时间轴」只是个说法：
+//   1. 文档 ⇄ 指令 是双向的：存进去的指令经过 normalize 之后还能解析、还能打回同样文本；
+//   2. 时间轴真的按 tick 触发：tick 0 的指令不能在 tick 20 才出现；
+//   3. clear-particle 清的是全部组，不是只清自己那一层。
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  emptyScene, addLayer, addEvent, normalizeScene, validateScene,
+  sceneDuration, sceneStats, toMcfunctions, sceneToJSON, sceneFromJSON,
+} from '../src/scene/scene.js';
+import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
+
+const CMD_BALL = 'particlex parameter minecraft:end_rod ~ ~3 ~ 1 1 1 1 0 0 0 -10.0 10.0 "s=3;x=s*sin(t)^3/100;y=s/3*cos(t)^3/100" 0.05 10 null';
+const CMD_RING = 'particlex polar-parameter minecraft:end_rod ~ ~3 ~ 1 0 0 1 0 0 0 0 6.28 "x=3*cos(t);y=0;z=3*sin(t)" 0.2 10 null';
+const CMD_NORMAL = 'particlex normal minecraft:end_rod ~ ~3 ~ 1 1 1 1 0 0 0 1 1 1 20 0 null 1.0 null';
+
+test('空场景与图层增删', () => {
+  const scene = emptyScene();
+  assert.equal(scene.layers.length, 0);
+  const a = addLayer(scene, { name: '背景' });
+  const b = addLayer(scene, {});
+  assert.equal(a.name, '背景');
+  assert.equal(b.name, '图层 2');
+  assert.notEqual(a.color, b.color);
+  assert.equal(sceneStats(scene).layers, 2);
+});
+
+test('事件按 tick 升序插入，同 tick 保持插入顺序', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene);
+  addEvent(layer, 40, CMD_NORMAL);
+  addEvent(layer, 10, CMD_NORMAL);
+  addEvent(layer, 10, CMD_RING);
+  addEvent(layer, 0, CMD_BALL);
+  assert.deepEqual(layer.events.map((e) => e.tick), [0, 10, 10, 40]);
+  // 同 tick 的两条：先插的在前（tick 0 的那条插进来后把这对挤到了 1、2 位）
+  assert.ok(layer.events[1].command.includes('normal'), `实际：${layer.events[1].command}`);
+  assert.ok(layer.events[2].command.includes('polar-parameter'), `实际：${layer.events[2].command}`);
+  assert.equal(sceneDuration(scene), 40);
+});
+
+test('normalizeScene 让指令规范化且仍可解析', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene);
+  // 老指令 + 多余空格 + 0. 这种写法
+  addEvent(layer, 0, 'particleex  normal  minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 1 1 1 20 0 null 1.0 null');
+  const out = normalizeScene(scene);
+  const text = out.layers[0].events[0].command;
+  assert.ok(text.startsWith('particlex normal'), `规范化后应以 particlex 开头，实际：${text}`);
+  assert.ok(!text.includes('particleex'));
+  const { ok, errors } = validateScene(out);
+  assert.equal(ok, 1);
+  assert.equal(errors.length, 0);
+});
+
+test('validateScene 能定位坏指令而不抛', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: '坏层' });
+  addEvent(layer, 5, 'particlex normal minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 1 1 1 20 0 null 1.0 null');
+  addEvent(layer, 9, 'particlex 不存在的子命令');
+  const { ok, errors } = validateScene(scene);
+  assert.equal(ok, 1);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].layerName, '坏层');
+  assert.equal(errors[0].tick, 9);
+});
+
+test('时间轴按 tick 触发：tick 0 的指令在第一步就出现', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene);
+  addEvent(layer, 0, CMD_NORMAL);
+  addEvent(layer, 5, CMD_NORMAL);
+
+  const player = new ScenePlayer(scene);
+  assert.equal(player.running.length, 0, '还没推进时不该有任何仿真');
+
+  player.step(); // tick 0 → 触发第一条
+  assert.equal(player.running.length, 1, 'tick 0 的指令应当已经触发');
+  assert.equal(player.fired.size, 1);
+
+  for (let i = 0; i < 4; i++) player.step(); // tick 1..4
+  assert.equal(player.running.length, 1, 'tick 5 之前不该有第二条');
+
+  player.step(); // tick 5 → 触发第二条
+  assert.equal(player.fired.size, 2);
+  assert.ok(player.running.length >= 1);
+});
+
+test('clear-particle 清掉所有图层已跑起来的仿真', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A' });
+  const b = addLayer(scene, { name: 'B' });
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(b, 0, CMD_RING);
+  addEvent(a, 2, 'particlex clear-particle');
+
+  const player = new ScenePlayer(scene);
+  player.step(); // tick 0：两个仿真起来
+  assert.equal(player.running.length, 2);
+  player.step(); // tick 1
+  player.step(); // tick 2：清除
+  assert.equal(player.running.length, 0, 'clear-particle 必须清掉全部，而不是只清自己那层');
+  assert.equal(player.control, 'clearParticle');
+});
+
+test('静音图层不参与播放', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A' });
+  const b = addLayer(scene, { name: 'B' });
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(b, 0, CMD_NORMAL);
+  b.muted = true;
+  const player = new ScenePlayer(scene);
+  player.step();
+  assert.equal(player.running.length, 1);
+  assert.equal(player.running[0].layerName, 'A');
+});
+
+test('多图层粒子会合并到同一个粒子列表里', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene);
+  const b = addLayer(scene);
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(b, 0, CMD_NORMAL);
+  const player = new ScenePlayer(scene);
+  player.step();
+  const total = player.running.reduce((n, r) => n + r.particles.length, 0);
+  assert.ok(total > 0, '两条 normal 应该都有粒子');
+  assert.equal(player.particles.length, total, '合并列表的长度应等于各仿真之和');
+});
+
+test('sceneBounds 给出整条时间线的包围盒', async () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene);
+  addEvent(layer, 0, CMD_NORMAL);
+  const box = await sceneBounds(scene, { maxTicks: 60 });
+  assert.ok(box, '应当算出包围盒');
+  assert.ok(box.min[0] <= box.max[0]);
+  assert.ok(Number.isFinite(box.min[0]));
+});
+
+test('toMcfunctions 一个图层一个文件，按 tick 分组', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: '开场' });
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(a, 0, CMD_RING);
+  addEvent(a, 20, CMD_BALL);
+  const files = toMcfunctions(scene);
+  assert.equal(files.length, 1);
+  assert.equal(files[0].name, '开场.mcfunction');
+  const body = files[0].body;
+  assert.ok(body.includes('# tick 0'));
+  assert.ok(body.includes('# tick 20'));
+  // 两条 tick 0 的指令都要在，且带前导斜杠
+  assert.equal((body.match(/^\/particlex /gm) || []).length, 3);
+});
+
+test('文件名里的非法字符会被替换', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'a/b:c*d' });
+  addEvent(a, 0, CMD_NORMAL);
+  const files = toMcfunctions(scene);
+  assert.equal(files[0].name, 'a_b_c_d.mcfunction');
+});
+
+test('sceneToJSON / sceneFromJSON 往返不丢东西', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A', color: '#123456' });
+  addEvent(a, 3, CMD_NORMAL);
+  addEvent(a, 7, CMD_RING);
+  const json = sceneToJSON(scene);
+  const back = sceneFromJSON(JSON.parse(json));
+  assert.equal(back.layers.length, 1);
+  assert.equal(back.layers[0].name, 'A');
+  assert.equal(back.layers[0].color, '#123456');
+  assert.deepEqual(back.layers[0].events.map((e) => e.tick), [3, 7]);
+  // 再存一次应该逐字相同（稳定）
+  assert.equal(sceneToJSON(back), json);
+});
+
+test('sceneFromJSON 对坏数据宽容', () => {
+  const back = sceneFromJSON({ layers: [{ name: 'X', events: [{ tick: -5, command: '  ' }, null, 'nope'] }] });
+  assert.equal(back.layers.length, 1);
+  assert.equal(back.layers[0].events.length, 1, '只有带 command 的对象才保留');
+  assert.equal(back.layers[0].events[0].tick, 0, '负 tick 会被夹到 0');
+});
+
+test('场景里编译失败的表达式不会让播放器抛异常', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene);
+  addEvent(layer, 0, 'particlex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -1 1 "这不是表达式" 0.1 10 null');
+  const player = new ScenePlayer(scene);
+  assert.doesNotThrow(() => player.step());
+  assert.ok(player.errors.length > 0 || player.running.length === 1);
+});

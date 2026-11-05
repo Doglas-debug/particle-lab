@@ -3,19 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>colorBlock 粒子预览</title>
+<title>colorBlock 粒子编辑器</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <div id="app">
   <aside>
-    <h1>colorBlock 粒子预览</h1>
-    <div class="sub">P0 · 几何与颜色预览，不含贴图与光影</div>
+    <h1>colorBlock 粒子编辑器</h1>
+    <div class="sub">几何与颜色预览，不含贴图与光影</div>
     <div class="tabs">
       <button id="tab-examples" class="on">官方案例</button>
       <button id="tab-seq">连招</button>
+      <button id="tab-scene">场景</button>
     </div>
     <div id="list"></div>
+    <div id="scene-list" hidden></div>
   </aside>
 
   <main>
@@ -45,6 +47,21 @@
         <span class="spacer"></span>
         <label class="toggle"><input type="checkbox" id="glow"> 叠加发光</label>
         <button class="ghost" id="rewind">回到 0</button>
+      </div>
+
+      <div id="timeline-wrap" hidden>
+        <div class="timeline-bar">
+          <span class="timeline-label">时间轴</span>
+          <button class="mini" id="tl-add-layer">+ 图层</button>
+          <button class="mini" id="tl-add-event">把当前指令加到选中图层</button>
+          <button class="mini danger" id="tl-del-event">删掉选中事件</button>
+          <button class="mini" id="tl-retime">事件挪到播放头</button>
+          <span class="spacer"></span>
+          <button class="mini" id="tl-export-json">导出场景 JSON</button>
+          <button class="mini" id="tl-export-mc">导出 mcfunction</button>
+          <button class="mini" id="tl-import">导入场景</button>
+        </div>
+        <canvas id="timeline"></canvas>
       </div>
 
       <div id="errorbar"></div>
