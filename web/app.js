@@ -17,6 +17,7 @@ import { SceneUI } from './scene_ui.js';
 import { ShapeUI } from './shape_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
+import { clearScene, loadScene, saveScene } from './scene_store.js';
 
 const TICKS_PER_SECOND = 20; // 与原版一致：20 tick = 1 秒
 
@@ -38,6 +39,8 @@ let player = null;       // 场景模式下的播放器（与 sim 互斥）
 let sceneUI = null;
 let shapeUI = null;
 let sceneMode = false;
+// 上次会话恢复出来的图层数；0 表示没有存档。用于进入场景页时提示一次。
+let restoredLayers = 0;
 let simTicks = 0;
 let playing = true;
 let currentText = '';
@@ -265,6 +268,12 @@ function enterSceneMode() {
   $('list').hidden = true;
   $('timeline-wrap').hidden = false;
   restartScene();
+  // 必须放在 restartScene() 之后：它开头会 `noticesEl.innerHTML = ''`，
+  // 先加提示就会被自己抹掉。
+  if (restoredLayers > 0) {
+    addNotice(`已恢复上次的场景：${restoredLayers} 个图层`, false);
+    restoredLayers = 0;
+  }
 }
 
 function exitSceneMode() {
@@ -316,7 +325,11 @@ function advanceScene() {
     return;
   }
   if (player.finished) {
-    if ($('loop').checked) {
+    // 空场景没有可循环的内容。不判这一条的话，finished 恒为 true（没有事件要
+    // 触发，`every` 在空数组上返回 true），于是每 tick 都 restartScene 一次——
+    // 既白白重建播放器，又每 tick 清空 notices，把「已清空」这类提示当场擦掉。
+    const empty = ScenePlayer.flatten(sceneUI.getScene()).length === 0;
+    if (!empty && $('loop').checked) {
       restartScene();
       return;
     }
@@ -338,6 +351,10 @@ function advanceScene() {
 /** 从当前播放头重新开始播场景（改了图层/事件之后调用）。 */
 function onSceneChanged() {
   if (!sceneMode) return;
+  // 每次改动都落盘。场景文档只有几 KB，写 localStorage 是同步的微秒级操作，
+  // 不需要防抖；而「忘了保存」这个失败模式比多写几次代价大得多。
+  const saved = saveScene(sceneUI.getScene());
+  if (!saved.ok) addNotice(saved.error, true);
   restartScene();
 }
 
@@ -533,6 +550,19 @@ $('tl-export-mc').onclick = () => {
   addNotice(`已导出 ${files.length} 个 mcfunction（放在 datapacks/<包>/data/<命名空间>/functions/ 下）`, false);
 };
 
+$('tl-clear').onclick = () => {
+  const n = sceneUI.getScene().layers.length;
+  if (n === 0) {
+    addNotice('场景已经是空的。', false);
+    return;
+  }
+  if (!confirm(`清空全部 ${n} 个图层？这会同时删掉本地存档，导出的 JSON 不受影响。`)) return;
+  clearScene();
+  sceneUI.setScene(emptyScene());
+  restartScene();
+  addNotice('场景已清空，本地存档已删除。', false);
+};
+
 $('tl-import').onclick = () => {
   const input = document.createElement('input');
   input.type = 'file';
@@ -577,7 +607,16 @@ function download(name, text, mime) {
   });
   sceneUI.onRequestCommand = () => commandBox.value.trim();
   sceneUI.onSeek = (tick) => seekScene(tick);
-  sceneUI.setScene(emptyScene());
+
+  // 恢复上次的场景。读不到就用空场景——`loadScene` 已经把所有失败路径
+  // 收敛成「空场景 + 可选错误信息」，这里不需要再判一次。
+  const restored = loadScene();
+  sceneUI.setScene(restored.scene);
+  if (restored.error) addNotice(restored.error, true);
+  // 恢复成功的提示**不能在这里显示**：紧接着 selectTab('shape') 会跑一次
+  // 造型指令，而 run() 开头会清空 notices，提示刚加上就被抹掉（实测如此）。
+  // 所以记一个标志，等用户真的切进场景页再说。
+  if (restored.restored) restoredLayers = restored.scene.layers.length;
 
   // 造型面板不依赖 examples.json，先建好它，首屏就有东西可玩。
   shapeUI = new ShapeUI({

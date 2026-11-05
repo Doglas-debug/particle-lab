@@ -32,7 +32,7 @@ node tools/serve.mjs       # 打开 http://127.0.0.1:8712/
 四个 tab：**造型**（10 个形状 + 滑杆，不会写表达式也能做出画面，见 [docs/造型库.md](docs/造型库.md)）、**官方案例**（18 条）、**连招**（12 条）、**场景**（多图层时间轴）。案例点开即渲染；下面是输入框，可以直接粘自己的指令（老的 `particleex …` 也能粘，会自动升级字面量）。左键拖拽旋转、右键平移、滚轮缩放。
 
 ```bash
-npm test                   # 九道检查全跑（约 25 秒）
+npm test                   # 十道检查全跑（约 25 秒）
 npm test -- --quick        # 跳过两个差分关（约 4 秒）
 npm run diff               # 只跑表达式差分
 ```
@@ -126,8 +126,8 @@ src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命
                   + 图片·文字·视频三个像素源）
 src/scene/        场景文档（Scene 图层+事件）、场景播放器、mcfunction 导出
 web/              编辑器（canvas 点云渲染 + 造型面板 + 图层树 + 时间轴，8 个文件）
-test/             九道检查：解析、仿真、custom 模式、造型库、场景时间轴、
-                  ExFunctions 差分、表达式差分、十万条随机
+test/             十道检查：解析、仿真、custom 模式、造型库、场景时间轴、
+                  场景存档、ExFunctions 差分、表达式差分、十万条随机
 particleImages/   图片素材（仓库自带 heart16.png / test8.png）
 particleVideos/   视频素材（仓库自带 test32.mp4，24fps / 96 帧 / 32×32）
 ref/              Java 参考实现（对拍基准，独立于 src/）
@@ -278,7 +278,9 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 - 静音图层不参与播放，但仍留在时间轴上
 - 点时间轴空白 = 从 0 重跑到那个 tick（粒子状态无法从某一帧直接算出：每颗都带着自己的 `moveT` 与 RNG 派生种子）
 
-工具栏七个按钮：`+ 图层` / 把当前指令加到选中图层 / 删掉选中事件 / 事件挪到播放头 / 导出场景 JSON / 导出 mcfunction / 导入场景。
+工具栏八个按钮：`+ 图层` / 把当前指令加到选中图层 / 删掉选中事件 / 事件挪到播放头 / 导出场景 JSON / 导出 mcfunction / 导入场景 / 清空场景。
+
+**改动自动存进 `localStorage`，刷新页面会恢复**（`web/scene_store.js`）。只存一份、不做工程列表；空场景是删键而不是写空壳；配额满或存档损坏时报错但不自动删除——细节见 `docs/场景编辑器.md` §4.0。
 
 **导出 mcfunction 是给真实地图用的**：一个图层一个 `.mcfunction`，按 tick 插 `# tick N` 注释，每条指令带前导 `/`。把它们挂进数据包的 `tick.json`，就能在服务器上按帧回放——这是「场景」相对「单指令预览」唯一有实用价值的下游。
 
