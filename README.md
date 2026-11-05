@@ -1,0 +1,318 @@
+# colorBlock / ExParticle 粒子工具链
+
+把「一条粒子指令」变成屏幕上的东西，两条路：
+
+1. **网页预览器**：在浏览器里输入指令，立刻看到几何形状。不用开游戏。
+2. **Minecraft 26.3 模组** `particle-lab`：在游戏里真的生成粒子，效果与上游 ExParticle 对齐。
+
+上游原项目 [colorBlock](https://mc.ecylt.top/)（1.16.5，2019 年停更）与它的现代续作 [hackermdch/ExParticle](https://github.com/hackermdch/ExParticle)（1.21.1 NeoForge）都跟不上 MC 发版。本仓库的做法是**把指令语法层与表达式语义层吃透，然后自己实现一个跟得上版本的客户端模组**。
+
+---
+
+## 三样东西，别搞混
+
+| | 是什么 | 现在到哪一步 |
+|---|---|---|
+| **网页预览器** `web/` | 纯前端，输入指令 → 点云渲染 + 时间轴 | **P0 完成**。只保证几何与颜色，不含贴图、billboard、光影 |
+| **游戏模组** `mod/` | Fabric 客户端模组，`/particlex` 全套命令 | **完成**。上游 21 条命令树全部实现，实机验证通过 |
+| **JS 表达式引擎** `src/engine/` | 模组 ASM 编译器的 JS 移植 | 完成。与 Java 版十万条随机对拍零失败 |
+
+两者共享同一套表达式语义，但**覆盖范围不同**（见下「网页端只覆盖一部分命令」）。
+
+---
+
+## 快速开始
+
+### 网页预览
+
+```bash
+node tools/serve.mjs       # 打开 http://127.0.0.1:8712/
+```
+
+左边是 18 条官方案例 + 12 条连招，点开即渲染。下面输入框可以粘自己的指令。左键拖拽旋转、右键平移、滚轮缩放。
+
+```bash
+npm test                   # 四道检查全跑（约 25 秒）
+npm test -- --quick        # 只跑解析与仿真（约 3 秒）
+npm run diff               # 只跑表达式差分
+```
+
+### 游戏内模组
+
+jar 已经装好了：`D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\mods\particle-lab-0.1.0.jar`。用 PCL 启动该实例，进世界后聊天栏直接敲 `/particlex`。
+
+**想要现成效果，粘这几条**（都实机验证过）：
+
+```mcfunction
+# 满天火焰，200 个，无限寿命
+/particlex normal minecraft:flame ~ ~3 ~ 1 1 1 1 0 0 0 3 3 3 200 -1
+
+# 半径 3 的圆环
+/particlex parameter minecraft:flame ~ ~1 ~ 1 1 1 1 0 0 0 -10 10 "x=3*cos(t);y=0;z=3*sin(t)" 0.1 -1
+
+# 极坐标：上下交叉的两个锥面
+/particlex polar-parameter minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 -3.14 3.14 "dis=3;s1=t;s2=t*3" 0.02 -1
+
+# tick 分批生成的螺旋（每 tick 20 个点，逐帧铺开）
+/particlex tick-parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10 10 "x=2*cos(t);y=t*0.3;z=2*sin(t)" 0.05 20 -1
+
+# 颜色也由表达式给：红色尖锥
+/particlex rgba-parameter minecraft:end_rod ~ ~2 ~ 0 0 0 -10 10 "x=t;y=0;z=0;cr=1;cg=0;cb=0;alpha=1" 0.2 -1
+
+# 条件模式：只要球壳（半径 2~3 之间那层）
+/particlex conditional minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 3 3 3 "x*x+y*y+z*z>4&x*x+y*y+z*z<9" 0.3 -1
+
+# 图像：把 test8.png 变成粒子（图放在 particleImages/ 下）
+/particlex image minecraft:end_rod ~ ~3 ~ test8.png 0.5
+
+# 文字
+/particlex text minecraft:end_rod ~ ~3 ~ "Hi" 2 "null" 6 0 0 0 -1 "null" 1.0 txtG
+
+# 视频：test32.mp4（必须给 -1，否则首帧之后粒子就死光了）
+/particlex video minecraft:end_rod ~ ~3 ~ test32.mp4 0.4 0 0 0 not 10 0 0 0 -1 "null" 1.0 vidG
+```
+
+**清场与查看**：
+
+```mcfunction
+/particlex clear-particle          # 删掉所有本模组生成的粒子
+/particlex stats count             # 引擎里多少粒子、本模组托管多少
+/particlex stats dump 组名          # 逐条列出某个组的粒子（位置/速度/寿命/颜色）
+/particlex functions               # 可用的数学函数与自定义函数
+```
+
+**放自己的图 / 视频**，丢进这两个目录，命令行里只写文件名：
+
+```
+D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\particleImages\
+D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\particleVideos\
+```
+
+---
+
+## 改代码的完整循环
+
+改完 Java 代码，一条命令构建 + 部署 + 进游戏（约 60 秒进世界）：
+
+```bash
+cd /e/Minecraft-Particle/mod && \
+  GRADLE_USER_HOME=E:/Minecraft-Particle/_tools/gradle-home \
+  JAVA_HOME=D:/Java/jdk-25 \
+  ./gradlew build --no-daemon -q -Dorg.gradle.java.home="D:/Java/jdk-25"
+
+cd /e/Minecraft-Particle && python tools/restart_mc.py
+```
+
+**给游戏发指令不用碰窗口焦点**（走文件投递，比模拟按键可靠得多）：
+
+```bash
+MSYS_NO_PATHCONV=1 python tools/mcrun.py "/particlex stats count"
+MSYS_NO_PATHCONV=1 python tools/mcrun.py "/particlex clear-particle" "/particlex image minecraft:end_rod ~ ~3 ~ test8.png 0.5"
+```
+
+`MSYS_NO_PATHCONV=1` 不能省 —— 否则 bash 会把 `/particlex` 当成路径改写成 `E:/dsh_store/.../particlex`。
+
+**验证靠数字不靠截图**：`stats dump <组>` 会打印粒子数、坐标、颜色（rgba 四位小数）。这是本项目的标准判据，比"看画面里有没有东西"可靠。
+
+---
+
+## 目录地图
+
+```
+src/engine/    表达式引擎（Lexer / Parser / Optimize / 类型系统 / CodeGen 的 JS 移植，约 2000 行）
+src/command/   指令双向转换（Brigadier 词法 + parser + printer）
+src/sim/       仿真器（粒子状态机 / Java Random / 粒子类型寿命表）
+web/           预览页（canvas 点云渲染 + 时间轴，5 个文件）
+test/          四道检查：解析、仿真、差分、十万条随机
+ref/           Java 参考实现（对拍基准，独立于 src/）
+tools/         构建、启动、发指令、截图比对、规格提取
+mod/           26.3 Fabric 模组（44 个 java 文件，约 8300 行）
+_research/     反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
+docs/          四份文档，见下
+```
+
+`mod/` 内部：
+
+```
+mod/src/main/java/com/isgk/pc/expr/       表达式引擎的 Java 版（与上游同构，26.3 适配）
+mod/src/client/java/com/isgk/pc/client/
+    command/ParticleRunner.java           所有生成逻辑（约 1000 行）
+    command/ParticleLabCommand.java       命令树主入口（约 900 行）
+    command/ImageCommands.java            image 四条命令
+    command/VideoCommands.java            video 四条命令
+    command/TextCommands.java + TextRenderer.java
+    command/ImageUtil.java / VideoUtil.java / VideoParticleConsumer.java
+    mixin/ParticleMixin.java              接管 Particle.tick，跑自定义表达式
+    mixin/ParticleGroupMixin.java         tickParticle 的 @Redirect
+    mixin/SingleQuadParticleMixin.java    颜色与 size 的读写通道
+```
+
+---
+
+## 命令速查
+
+### 生成模式
+
+| 命令 | 形状由谁决定 | 特点 |
+|---|---|---|
+| `normal` | 随机高斯散布 | 一团，不是形状 |
+| `conditional` | 表达式返回非零的点才生成 | 用不等式挖形状 |
+| `parameter` | 表达式直接写 `x/y/z` | `t` 从 `begin` 走到 `end` |
+| `polar-parameter` | 表达式写 `dis/s1/s2` | 极坐标，适合旋转体 |
+| `tick-parameter` | 同 parameter | 每 tick 只生成 `cpt` 个，逐帧铺开 |
+| `rgba-*` 系列 | 同 parameter | 颜色也由表达式给，不要命令行颜色参数 |
+| `custom-normal` / `custom-parameter` / `custom-conditional` | 表达式 + `attr` 表达式 | `attr` 能动 size/light/gravity/friction/颜色/速度/寿命 |
+| `image` / `image-matrix` | 图片像素 | `image-matrix` 用矩阵而不是旋转角 |
+| `custom-image*` | 图片 + `attr` | 同 image，但属性由表达式控制 |
+| `text` | 文字栅格化 | 像素来源是 `java.awt` |
+| `video` / `video-matrix` | 视频首帧 | 之后逐帧改色 |
+| `custom-video*` | 视频 + `attr` | 同上，属性由表达式控制 |
+
+### 组与变量
+
+```mcfunction
+/particlex group remove <组> [表达式 [坐标]]       # 按条件删，不带表达式删全部
+/particlex group change parameter <组> <表达式> [条件 [坐标]]      # 用表达式改位置/速度/颜色
+/particlex group change speedexpression <组> <表达式> [条件 [坐标]] # 换掉运动表达式
+
+/particlex global-variable define int v 42
+/particlex global-variable define double v 3.14
+/particlex global-variable define quat q "(1,2,3,4)"    # 括号不能省
+/particlex global-variable peek v
+/particlex global-variable undefine v
+
+/particlex user-function define square "a" "a*a"
+/particlex user-function list
+/particlex user-function undefine square
+```
+
+### 参数顺序（最容易写错的地方）
+
+`parameter` 的参数顺序是**先表达式、后 step**，与直觉相反：
+
+```
+parameter <粒子> <坐标> <颜色4> <速度3> <begin> <end> "<表达式>" [step] [age] [速度表达式] [速度步长] [组]
+```
+
+`normal`：
+
+```
+normal <粒子> <坐标> <颜色4> <速度3> <范围3> [数量] [寿命] [速度表达式] [速度步长] [组]
+```
+
+`conditional`：
+
+```
+conditional <粒子> <坐标> <颜色4> <速度3> <范围3> "<表达式>" [步长] [寿命] ... 
+```
+
+`image`：
+
+```
+image <粒子> <坐标> <文件名> [scaling] [xRotate] [yRotate] [zRotate] [flip] [dpb] [速度3] [寿命] [速度表达式] [速度步长] [组]
+```
+
+`video` 与 `image` 同形（把旋转四件套/矩阵换掉而已）。`video` 的 `速度` 是**三个 double 必须都给**，只写两个会报 `Expected integer`。
+
+---
+
+## 网页端只覆盖一部分命令
+
+`src/command/spec.generated.json` 是从 1.16.5 反编译源码机械抠出来的，所以网页预览器认得的是**上游老版的 18 条路径**：
+
+```
+functionlist / clearparticle / clearcache / normal / conditional
+parameter / polarparameter / tickparameter / tickpolarparameter
+rgbaparameter / rgbapolarparameter / rgbatickparameter / rgbatickpolarparameter
+image / imagematrix / group / group remove / group change
+```
+
+**网页端不认识的**：`custom-*` 三个、`text`、`video` 四个、`global-variable`、`user-function`、`stats`。这些只在游戏模组里有。
+
+另外网页端的 `image` 是**占位**：它解析参数树、但在仿真层直接返回「没有图片源」的提示，不会真的读图渲染。浏览器里没有 `particleImages/` 目录这个概念。
+
+---
+
+## 游戏模组能做什么，做不到什么
+
+**能做到**：
+
+- 任意 PNG / JPG / BMP / GIF 单帧 → 粒子群，透明像素自动跳过
+- 任意角度旋转（只支持 90° 的整数倍）、水平/垂直翻转、矩阵变换（`E3` 或手写 3×4）
+- 任意文字 → 粒子群
+- 视频 → 粒子群，之后逐帧改色
+- 表达式控制位置、颜色、大小、光照、重力、摩擦、寿命、速度
+
+**做不到 / 有代价**：
+
+| 限制 | 原因 |
+|---|---|
+| **别人看不到你放的粒子** | 只注册客户端指令，粒子只在自己客户端渲染。换多人共享要补服务端注册 + 序列化 |
+| 视频只认 MP4/MOV(H.264)、MJPEG、PNG 序列 | 用 jcodec 而不是 JavaCV，不认 WebM/VP9/AV1 |
+| `text` 是系统无衬线字体，不是 MC 像素字体 | 26.3 把整条字体渲染管线换掉了，上游那条路已不存在 |
+| 图像旋转只支持 90° 整数倍 | 上游的 `RotateArgumentType` 就是这么定的 |
+
+---
+
+## 已知限制
+
+1. **`&&` / `||` 不能用**，要写单个 `&` / `|`。写 `&&` 报 `need matrix, function call, assign expression, var, number`。
+2. **`quat` 必须写成 `(1,2,3,4)` 带括号**，不带括号抛 `IllegalArgumentException`。
+3. **`destory` 已改名 `destroy`**。这是 26.3 相对 1.16.5 的真实变化，对拍脚本因此剔除所有 `destory` 用例。
+4. **视频必须显式给寿命 `-1`**。机制是「首帧铺满粒子，之后每帧只改色」，粒子按原版寿命 4–44 tick 就死了。
+5. **不写组名就查不回来**。`stats dump` 只能按组查；`clear-particle` 是清全部。
+6. **粒子上限是引擎硬约束，而且超了是静默丢弃**。`ParticleGroup.MAX_PARTICLES = 16384`、`RESERVOIR_START = 12288`、`RESERVOIR_SIZE = 4096`，接受概率是 `f²`（`f = (16384-size)/4096`）——12288 以下全接受，到 16384 时归零，中间按平方衰减。**关键是 `ParticleEngine.createParticle` 即使被 `add` 拒绝也照样返回非 null**（拒绝发生在之后 `tick()` 排空队列时，而且不通知任何人），所以本模组的 `addToGroup` 仍会把它记进组里 —— **`stats dump` 数出来的可能比屏幕上看到的多**。超过 16384 后应该以画面为准。
+
+---
+
+## 性能
+
+**没有专门做过性能优化**。以下是现有的结构性事实，不是调优结果：
+
+**已经有的机制**：
+
+- 表达式**编译成字节码**而不是每 tick 解释（`MethodHandles.defineHiddenClass`）。变量类型在首次赋值时定型，运行期零解析开销
+- 表达式编译结果有缓存（键是表达式原文），同一条指令生成一万个粒子只编译一次
+- 图像有缓存（键是「文件 + scaling」两元组），换 scaling 才重新缩放
+- `tick` 模式天然限流：每 client tick 最多生成 `cpt` 个
+- `conditional` 有 20 万格点上限，超了明确提示而不是卡死
+- 视频解码在独立单线程，且每帧等主线程跑完才解下一帧（`CompletableFuture` + 10 秒超时），避免积压
+
+**没做的**：
+
+- 粒子的对象池 / 复用
+- LOD 或远处粒子降采样
+- 批量渲染优化（用的是 MC 原版渲染路径）
+- 多线程生成（生成必须在主线程，因为要碰 `ParticleEngine`）
+- 视锥剔除的额外处理
+
+**实测数据来自哪里**：
+
+- 网页预览端：5500 粒子 144fps、6165 粒子 107fps（Chrome，canvas 2D）
+- 游戏端：**没测过帧率**。当时的验证判据是 `stats dump` 的粒子数与 rgba，不是 fps
+- 硬边界（这些是确定的）：单组 16384 上限、视频首帧 20000 像素上限、conditional 20 万格点上限
+
+真正的瓶颈在**每帧每粒子跑一次表达式 invoke**，这是 O(粒子数) 的，且表达式越复杂越慢。如果要往上撑，第一步应该是把「静止粒子」和「运动粒子」分开——没有 `speedExpression` 的粒子其实不需要每 tick 调表达式。
+
+---
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/colorBlock-调研报告.md](docs/colorBlock-调研报告.md) | 上游项目考古：谁做的、还能不能下载、架构什么样 |
+| [docs/编辑器架构.md](docs/编辑器架构.md) | 四层架构设计（能力层/语义层/文档层/交互层），版本自适应的思路 |
+| [docs/P0-交付说明.md](docs/P0-交付说明.md) | 网页预览器的验收记录与三个设计决定 |
+| [docs/26.3-模组交付说明.md](docs/26.3-模组交付说明.md) | 游戏模组的实现范围、与上游的差异、实机验证结果、构建环境的坑 |
+
+---
+
+## 环境依赖
+
+| 用途 | 需要什么 |
+|---|---|
+| 网页预览 / JS 测试 | Node 20+（无 npm 依赖，不需要 `npm install`） |
+| 构建模组 | JDK **25**（必须，loom 会拒绝更低的版本），且**必须在项目目录之外**（放工作区内会让 loom 把 zip 判定为只读） |
+| 运行模组 | Minecraft 26.3 + Fabric Loader 0.20.1 + Fabric API 0.165.2+26.3 |
+
+本机固定路径：`D:\Java\jdk-25`、`_tools/gradle-home`（`GRADLE_USER_HOME`，预置 gradle 9.8.2）。这套是可重建的，`_tools/` 1.1 GB 已 gitignore。
