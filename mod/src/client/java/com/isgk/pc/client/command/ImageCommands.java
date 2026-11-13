@@ -7,6 +7,7 @@ import com.isgk.pc.client.command.arg.EnumArgumentType;
 import com.isgk.pc.client.command.arg.FileArgumentType;
 import com.isgk.pc.client.command.arg.RotateArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
+import com.isgk.pc.particle.ParticleSpec;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -179,9 +180,9 @@ final class ImageCommands {
 
         if (has(ctx, "attr")) {
             spec.attrExpression = StringArgumentType.getString(ctx, "attr");
-            ParticleRunner.spawnCustomImage(spec);
+            ParticleRunner.run(spec, "custom-image");
         } else {
-            ParticleRunner.spawnImage(spec);
+            ParticleRunner.run(spec, "image");
         }
         return 1;
     }

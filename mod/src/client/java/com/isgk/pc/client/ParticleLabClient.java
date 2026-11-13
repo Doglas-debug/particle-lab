@@ -32,6 +32,8 @@ public final class ParticleLabClient implements ClientModInitializer {
         // 本地 HTTP 调试通道：只绑回环地址，不进游戏也能查粒子数、读聊天回显、抓画面。
         // 放在指令注册之前启动，这样第一条指令执行完立刻就能查到结果。
         DebugServer.start();
+        // 网络：收到别人的 spec 就本地跑一遍（不再往外发，否则回环）。
+        ParticleLabClientNet.register();
         ParticleLabCommand.register();
     }
 }

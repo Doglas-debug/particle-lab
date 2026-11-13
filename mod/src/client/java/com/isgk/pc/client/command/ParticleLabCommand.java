@@ -8,6 +8,7 @@ import com.isgk.pc.client.command.arg.DefaultedArgumentType;
 import com.isgk.pc.client.command.arg.EnumArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
 import com.isgk.pc.expr.ExpressionUtil;
+import com.isgk.pc.particle.ParticleSpec;
 import com.isgk.pc.expr.GlobalVariableUtil;
 import com.isgk.pc.expr.UserFunction;
 import com.isgk.pc.expr.UserFunctionUtil;
@@ -215,7 +216,7 @@ public final class ParticleLabCommand {
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
         spec.group = group;
-        ParticleRunner.customParameter(spec);
+        ParticleRunner.run(spec, "custom-parameter");
         return 1;
     }
 
@@ -273,7 +274,7 @@ public final class ParticleLabCommand {
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
         spec.group = group;
-        ParticleRunner.customNormal(spec);
+        ParticleRunner.run(spec, "custom-normal");
         return 1;
     }
 
@@ -335,7 +336,7 @@ public final class ParticleLabCommand {
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
         spec.group = group;
-        ParticleRunner.customConditional(spec);
+        ParticleRunner.run(spec, "custom-conditional");
         return 1;
     }
 

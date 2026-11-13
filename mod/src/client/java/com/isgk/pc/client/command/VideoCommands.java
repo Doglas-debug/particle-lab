@@ -7,6 +7,7 @@ import com.isgk.pc.client.command.arg.EnumArgumentType;
 import com.isgk.pc.client.command.arg.FileArgumentType;
 import com.isgk.pc.client.command.arg.RotateArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
+import com.isgk.pc.particle.ParticleSpec;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -165,9 +166,9 @@ final class VideoCommands {
 
         if (has(ctx, "attr")) {
             spec.attrExpression = StringArgumentType.getString(ctx, "attr");
-            ParticleRunner.spawnCustomVideo(spec);
+            ParticleRunner.run(spec, "custom-video");
         } else {
-            ParticleRunner.spawnVideo(spec);
+            ParticleRunner.run(spec, "video");
         }
         return 1;
     }

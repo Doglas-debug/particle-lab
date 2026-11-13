@@ -9,8 +9,11 @@
   ],
   "contact": {},
   "license": "MIT",
-  "environment": "client",
+  "environment": "*",
   "entrypoints": {
+    "main": [
+      "com.isgk.pc.network.ParticleLabNet"
+    ],
     "client": [
       "com.isgk.pc.client.ParticleLabClient"
     ]

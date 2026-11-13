@@ -304,7 +304,6 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 
 | 限制 | 原因 |
 |---|---|
-| **别人看不到你放的粒子** | 只注册客户端指令，粒子只在自己客户端渲染。换多人共享要补服务端注册 + 序列化 |
 | 视频只认 MP4/MOV(H.264)、MJPEG、PNG 序列 | 用 jcodec 而不是 JavaCV，不认 WebM/VP9/AV1 |
 | `text` 是系统无衬线字体，不是 MC 像素字体 | 26.3 把整条字体渲染管线换掉了，上游那条路已不存在 |
 | 图像旋转只支持 90° 整数倍 | 上游的 `RotateArgumentType` 就是这么定的 |

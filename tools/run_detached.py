@@ -14,7 +14,10 @@ DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 version = json.loads(VERSION_JSON.read_text(encoding="utf-8"))
-cmd, missing = build_command(version, "SmoothWind")
+# 带存档名就直接进世界，省掉主菜单点"单人游戏"这一步（锁屏时点不了）。
+# 不传则停主菜单，与以前行为一致。
+world = sys.argv[1] if len(sys.argv) > 1 else None
+cmd, missing = build_command(version, "SmoothWind", world)
 log = pathlib.Path(r"E:/Minecraft-Particle/_tools/tmp/mc.log")
 with log.open("wb") as fh:
     proc = subprocess.Popen(

@@ -2,6 +2,8 @@ package com.isgk.pc.client.http;
 
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.ParticleRunner;
+import com.isgk.pc.client.ParticleLabClientNet;
+import com.isgk.pc.particle.ParticleSpec;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -135,6 +137,13 @@ public final class DebugServer {
                 }
                 case "/cmd" -> sendCmd(ex);
                 case "/screenshot" -> sendScreenshot(ex);
+                case "/nettest" -> {
+                    boolean spawn = "1".equals(param(ex, "spawn"));
+                    // loop=1：让服务端把包也回给发起者，用于在单人环境验证完整往返。
+                    boolean loop = "1".equals(param(ex, "loop"));
+                    com.isgk.pc.network.ParticleLabNet.echoToSender = loop;
+                    sendJson(ex, 200, onMainThread(() -> netTestJson(spawn)));
+                }
                 default -> sendText(ex, 404, "not found: " + path);
             }
         } catch (RuntimeException e) {
@@ -163,6 +172,42 @@ public final class DebugServer {
     }
 
     /** 必须回主线程：{@code ParticleRunner} 的组表与引擎计数都只在客户端线程安全。 */
+    /**
+     * 编解码自检：用当前命令行参数造一个 spec，编码再解码，比字段是否一致，
+     * 可选再生成一遍验证"收到别人的包"那条路径能出粒子。
+     *
+     * <p>参数全可选，缺省值挑的是"最容易暴露编码问题"的那种：
+     * 有可空字段（expression/speedExpression/group 留空）、有双精度（pos）、有 varInt（age）。
+     */
+    private static String netTestJson(boolean spawn) {
+        ParticleSpec spec = new ParticleSpec();
+        spec.particle = net.minecraft.core.particles.ParticleTypes.END_ROD;
+        spec.pos = new net.minecraft.world.phys.Vec3(-133.5, 120.25, -78.75);
+        spec.r = 0.25f;
+        spec.g = 0.5f;
+        spec.b = 0.75f;
+        spec.a = 1.0f;
+        spec.vx = 0.125;
+        spec.count = 7;
+        spec.age = 300;
+        spec.group = "nettest";
+        spec.expression = "x=t;y=t^2";
+        spec.speedExpression = "vx=0.01";
+        spec.speedStep = 0.5;
+        spec.begin = -3.0;
+        spec.end = 3.0;
+        spec.step = 0.25;
+        spec.textContent = "网络";
+        spec.imageMatrix = "E3";
+        if (spawn) {
+            // 这一支真正走"收到别人的包"那条路径：解码后的 spec 交给 runLocal。
+            spec.pos = new net.minecraft.world.phys.Vec3(-133.5, 118.5, -78.5);
+            spec.age = 400;
+            return NetSelfTest.roundTripAndSpawn(spec, "normal");
+        }
+        return NetSelfTest.roundTrip(spec);
+    }
+
     private static String statsJson() {
         Minecraft mc = Minecraft.getInstance();
         int managed = ParticleRunner.countManaged();
@@ -173,6 +218,7 @@ public final class DebugServer {
                 + ",\"groups\":" + groups
                 + ",\"chat\":" + ChatLog.cursor()
                 + ",\"inWorld\":" + (mc.level != null)
+                + "," + ParticleLabClientNet.describe()
                 + "}";
     }
 
@@ -368,7 +414,7 @@ public final class DebugServer {
         return "";
     }
 
-    private static String quote(String s) {
+    static String quote(String s) {
         if (s == null) {
             return "null";
         }

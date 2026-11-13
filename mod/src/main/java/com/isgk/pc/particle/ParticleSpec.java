@@ -1,4 +1,4 @@
-package com.isgk.pc.client.command;
+package com.isgk.pc.particle;
 
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.phys.Vec3;

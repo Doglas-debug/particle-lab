@@ -4,6 +4,7 @@ import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
 import com.isgk.pc.client.command.arg.DefaultedArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
+import com.isgk.pc.particle.ParticleSpec;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -88,7 +89,7 @@ final class TextCommands {
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
         spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
-        ParticleRunner.spawnText(spec);
+        ParticleRunner.run(spec, "text");
         return 1;
     }
 

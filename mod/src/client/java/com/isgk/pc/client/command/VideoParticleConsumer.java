@@ -6,6 +6,7 @@ import com.isgk.pc.client.IParticle;
 import com.isgk.pc.expr.ExpressionUtil;
 import com.isgk.pc.expr.IExecutable;
 import com.isgk.pc.expr.ParticleStruct;
+import com.isgk.pc.particle.ParticleSpec;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;

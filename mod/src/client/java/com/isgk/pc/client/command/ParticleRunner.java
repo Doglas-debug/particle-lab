@@ -1,9 +1,10 @@
 package com.isgk.pc.client.command;
 
 import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.ParticleLabClientNet;
 import com.isgk.pc.client.IColorAccess;
 import com.isgk.pc.client.IParticle;
-import com.isgk.pc.client.command.ParticleSpec;
+import com.isgk.pc.particle.ParticleSpec;
 import com.isgk.pc.expr.ClassExpression;
 import com.isgk.pc.expr.ExpressionUtil;
 import com.isgk.pc.expr.IExecutable;
@@ -75,14 +76,36 @@ public final class ParticleRunner {
 
     // ------------------------------------------------------------------ 入口
 
-    /** 分派一条已解析的指令。 */
+    /**
+     * 分派一条已解析的指令：本地生成一份，再发给服务端转发给别人。
+     *
+     * <p>发不出去是常态而不是故障 —— 单人游戏没装服务端、服务器没装模组、
+     * 或者连接刚断，都会让 {@code publish} 返回 false。这时本地那份已经生成了，
+     * 行为退回"只有自己看得见"，与加网络层之前完全一样。
+     */
     public static void run(ParticleSpec spec, String mode) {
+        runLocal(spec, mode);
+        ParticleLabClientNet.publish(spec, mode);
+    }
+
+    /**
+     * 只生成，不发布。
+     *
+     * <p>收到的网络包走这条。两条路径必须分开，否则收到别人的就会再转发出去，
+     * 形成无限回环。
+     */
+    public static void runLocal(ParticleSpec spec, String mode) {
         switch (mode) {
             case "normal" -> normal(spec);
             case "conditional" -> conditional(spec);
             case "custom-normal" -> customNormal(spec);
             case "custom-conditional" -> customConditional(spec);
             case "custom-parameter" -> customParameter(spec);
+            case "image" -> spawnImage(spec);
+            case "custom-image" -> spawnCustomImage(spec);
+            case "text" -> spawnText(spec);
+            case "video" -> spawnVideo(spec);
+            case "custom-video" -> spawnCustomVideo(spec);
             default -> parameter(spec);
         }
     }
