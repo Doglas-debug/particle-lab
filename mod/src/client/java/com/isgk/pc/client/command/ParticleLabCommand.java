@@ -1,6 +1,7 @@
 package com.isgk.pc.client.command;
 
 import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
 import com.isgk.pc.client.command.arg.Color4ArgumentType;
@@ -89,7 +90,7 @@ public final class ParticleLabCommand {
                 .then(new VideoCommands(buildContext).videoMatrix())
                 .then(new VideoCommands(buildContext).customVideo())
                 .then(new VideoCommands(buildContext).customVideoMatrix())
-                .then(stats());
+                .then(stats()).then(cap());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -373,6 +374,38 @@ public final class ParticleLabCommand {
                                 }));
 
         return ClientCommands.literal("stats").then(count).then(dump);
+    }
+
+    /**
+     * 调整每个渲染组的粒子数上限。
+     *
+     * <p>原版把这几个常量写死在 {@code ParticleGroup.add} 里（16384 硬上限、
+     * 12288 起二次衰减），没有配置文件可改，所以只能由本模组改写判定
+     * （见 {@code ParticleCap} 与 {@code ParticleGroupMixin}）。
+     *
+     * <p>不带参数时只报告当前值，方便确认改动有没有生效。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> cap() {
+        return ClientCommands.literal("cap")
+                .executes(ctx -> {
+                    int cap = ParticleCap.get();
+                    ClientMessages.info(cap == ParticleCap.DEFAULT
+                            ? "每渲染组上限：" + cap + "（原版默认）"
+                            : "每渲染组上限：" + cap + "（已放开，默认 " + ParticleCap.DEFAULT + "）");
+                    return cap;
+                })
+                .then(ClientCommands.argument("value", DefaultedArgumentType.IntArg.of(0, ParticleCap.MAX, ParticleCap.DEFAULT))
+                        .executes(ctx -> {
+                            int value = DefaultedArgumentType.IntArg.get(ctx, "value", 0);
+                            int now = ParticleCap.set(value);
+                            if (now == ParticleCap.DEFAULT) {
+                                ClientMessages.info("每渲染组上限已恢复为原版默认 " + now + "。");
+                            } else {
+                                ClientMessages.info("每渲染组上限已设为 " + now
+                                        + "。注意原版粒子也共用这个额度，调大之后卡顿会一起变多。");
+                            }
+                            return now;
+                        }));
     }
 
     // ------------------------------------------------------------------ global-variable / user-function

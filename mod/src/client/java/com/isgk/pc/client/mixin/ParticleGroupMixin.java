@@ -6,6 +6,7 @@ import net.minecraft.client.particle.ParticleGroup;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import com.isgk.pc.client.ParticleCap;
 
 /**
  * 26.3 把粒子遍历从 {@code ParticleEngine} 搬进了 {@code ParticleGroup}，
@@ -30,5 +31,26 @@ public abstract class ParticleGroupMixin {
     )
     private void redirectParticleTick(Particle particle) {
         ((IParticle) particle).customTick();
+    }
+
+    /**
+     * 放开每组的粒子数上限。
+     *
+     * <h2>为什么是 Redirect 而不是 Inject</h2>
+     * {@code add} 的判定是「{@code particles.size()} 和两个立即数比大小」，
+     * 即 {@code getfield particles} 之后紧跟 {@code invokeinterface Queue.size()}。
+     * 用 Redirect 把那次 {@code size()} 调用换掉，判定逻辑一个字都不用碰，
+     * 12288 起的二次衰减也自动跟着等比例移动。
+     *
+     * <h2>为什么返回值还能当容量用</h2>
+     * 见 {@link ParticleCap#scaleForVanilla}：把真实的 size 缩放成原版眼里该有的数字。
+     * 没开的时候 {@code ParticleCap.get() == 16384}，缩放是恒等，行为与原版完全一致。
+     */
+    @Redirect(
+            method = "add",
+            at = @At(value = "INVOKE", target = "Ljava/util/Queue;size()I")
+    )
+    private int redirectSizeForCap(java.util.Queue<?> queue) {
+        return ParticleCap.scaleForVanilla(queue.size());
     }
 }

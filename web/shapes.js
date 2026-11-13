@@ -40,6 +40,12 @@ export const COMMON_DEFAULTS = {
   alpha: 1,
   age: -1,
   spin: 0,
+  // 运动参数（第②条）：这些都不改形状本身，只在生成好的点上叠一层整体运动。
+  bobAmp: 0,      // 上下摆动幅度
+  bobFreq: 0.05,  // 上下摆动频率（弧度/tick）
+  drift: 0,       // 整体朝 +x 平移速度（每 tick）
+  driftZ: 0,      // 整体朝 +z 平移速度
+  rise: 0,        // 整体上浮速度（每 tick）
 };
 
 export const PARTICLE_CHOICES = [
@@ -49,6 +55,72 @@ export const PARTICLE_CHOICES = [
   'minecraft:smoke',
   'minecraft:flame',
 ];
+
+/**
+ * 把「自转 + 上下摆动 + 整体平移」合成一段 speedExpression。
+ *
+ * <h2>为什么这些效果都写在速度里</h2>
+ * 带 speedExpression 的粒子每 tick 是 {@code pos += v}（customMove 把原版摩擦与
+ * 重力都回滚了），所以 v 是**每 tick 的位移**。任何周期性运动都能表达成
+ * 「此刻我想要的速度」，不需要模组提供额外的动画通道。
+ *
+ * <h2>顺序不能乱</h2>
+ * 自转和摆动都会改写 vx/vy/vz，所以**基线位移必须最后加**：先算自转（那是绕 y 轴
+ * 的圆周运动，只动 x/z），再叠加摆动（只动 y），最后把整体平移加上去。
+ * 反过来写会让平移量被自转公式当成「相对中心的偏移」再转一次，
+ * 表现为图案一边平移一边被拧成螺旋。
+ *
+ * <h2>摆动为什么不是直接给 vy</h2>
+ * 直接写 {@code vy=sin(t*k)*amp} 得到的是「速度按正弦变化」，位置是它的积分
+ * （-cos），看上去确实在上下摆动，但**摆动中心会随时间漂移**：一旦把幅度调大，
+ * 图案会整体往上跑。这里用「对目标高度做比例回拉」：
+ * <pre>
+ *   target = amp*sin(t*k)     想要的偏移
+ *   vy    += (target - y) * gain
+ * </pre>
+ * 它是一阶跟随，稳态误差与 gain 成反比，而 y 被钉在 target 附近不会跑掉。
+ */
+function speedExpression(p) {
+  const parts = [];
+
+  if (p.spin) {
+    // 精确旋转（推导见 docs/造型库.md §2）：v = R(θ)·pos − pos，cosθ=1/n、sinθ=a/n。
+    parts.push(`a=${fmt(p.spin)}`);
+    parts.push('n=sqrt(1+a*a)');
+    parts.push('c=1/n-1');
+    parts.push('s=a/n');
+    parts.push('vx=x*c-z*s');
+    parts.push('vz=x*s+z*c');
+  } else {
+    parts.push('vx=0');
+    parts.push('vz=0');
+  }
+
+  if (p.bobAmp) {
+    // 刚体上下摆：目标是「整团一起上下」，而不是「每颗都飞到同一个高度」。
+    //
+    // 用 (y-dy) 而不是 y —— dy 是这颗粒子出生时的高度，所以 (y-dy) 是它相对
+    // 原位的偏移。拿它去追同一个目标，等于所有粒子被同一个位移推着走，形状
+    // 保持；直接追 y 的话，球顶(球面形状 y 在 0..2R)会被压成同一高度的一层
+    // 薄片——实测 yMean 3.925 → 1.379、yAbsMax 5 → 1.379，球形彻底没了。
+    //
+    // 一阶跟随对正弦输入的稳态幅度是 A/sqrt(1+(w/g)²)，即实际摆幅比设定值小
+    // （w=0.05、g=0.12 时只剩 93.4%）。这里把系数在生成时预先取倒数补偿掉。
+    const GAIN = 0.12;
+    const comp = Math.sqrt(1 + (p.bobFreq / GAIN) ** 2);
+    parts.push(`vy=(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`);
+  } else {
+    parts.push('vy=0');
+  }
+
+  // 基线位移最后加，且用 += 而不是 =（保留上面算出来的分量）。
+  if (p.drift) parts.push(`vx=vx+${fmt(p.drift)}`);
+  if (p.driftZ) parts.push(`vz=vz+${fmt(p.driftZ)}`);
+  if (p.rise) parts.push(`vy=vy+${fmt(p.rise)}`);
+
+  const body = parts.join(';');
+  return body === 'vx=0;vz=0;vy=0' ? '"null"' : `"${body}"`;
+}
 
 /**
  * 组装指令。
@@ -75,9 +147,7 @@ function cmd(kind, p, body) {
   //   v = (x*(cosθ-1) - z*sinθ, 0, x*sinθ + z*(cosθ-1))
   // 这样每 tick 是严格旋转 atan(a) 弧度，半径逐 tick 精确不变（实测 600 tick
   // 后仍是 5.000000）。小角度下与原来的 atan(a)≈a 一致，大角度才显出区别。
-  const speedExpr = p.spin
-    ? `"a=${fmt(p.spin)};n=sqrt(1+a*a);c=1/n-1;s=a/n;vx=x*c-z*s;vz=x*s+z*c"`
-    : '"null"';
+  const speedExpr = body.speedOverride ? `"${body.speedOverride}"` : speedExpression(p);
   const tail = `${speedExpr} 1.0 shape`;
 
   if (kind === 'conditional') {
@@ -104,9 +174,13 @@ export const SHAPES = [
       { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 2000 },
     ],
     build(p) {
-      // u∈[0,1]：s2 从 0 扫到 π（纬度），s1 转 turns 圈（经度）。
-      // acos(1-2u) 是球面上的等面积映射，比线性扫纬度更均匀。
-      const expr = `u=t;s2=acos(1-2*u);s1=u*2*PI*${fmt(p.turns)};dis=${fmt(p.radius)}`;
+      // u∈[0,1]：s2 从 -π/2 扫到 +π/2（纬度，s2 是仰角，dy = dis*sin(s2)），
+      // s1 转 turns 圈（经度）。
+      //
+      // 用 asin(2u-1) 而不是 acos(1-2u)：后者让 s2 落在 [0,π]，sin(s2) 恒非负，
+      // 于是整个球只剩上半球（实测 yAbsMax 正好等于半径、yMean 是半径的 0.785）。
+      // asin(2u-1) 让 sin(s2) 在 [-1,1] 上均匀，既覆盖整球又是等面积映射。
+      const expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${fmt(p.radius)}`;
       return {
         command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
         note: `${p.count + 1} 个点`,
@@ -275,6 +349,75 @@ export const SHAPES = [
     },
   },
   {
+    id: 'galaxy',
+    name: '银河卷入',
+    note: '对数螺旋多臂 + 逐颗内流，越靠银心转得越快',
+    params: [
+      { key: 'arms', label: '旋臂数', min: 1, max: 6, step: 1, value: 2 },
+      { key: 'twist', label: '缠绕圈数', min: 1, max: 22, step: 0.5, value: 12 },
+      { key: 'radius', label: '半径', min: 2, max: 30, step: 0.5, value: 10 },
+      { key: 'coreRatio', label: '银心占比', min: 0.02, max: 0.3, step: 0.005, value: 0.055 },
+      { key: 'count', label: '点数', min: 200, max: 6000, step: 100, value: 2000 },
+      { key: 'inflow', label: '内流速度', min: 0, max: 0.02, step: 0.001, value: 0.006 },
+    ],
+    build(p) {
+      // 移植自 galaxy-vue 的 engine.js + GalaxyCanvas.vue，两处公式原样保留：
+      //   径向：r = rMax * R_CORE^u   —— 对数螺旋，u=0 在外缘、u=1 在银心
+      //   角度：ang = 臂基准角 + twist*u
+      // 原版一个臂内的 u 是随机的（每颗星 t=rand()），这里取均匀铺点，
+      // 因为 parameter 家族只有一个自由度 t，不能同时控制「落在哪个臂」和
+      // 「沿臂走多远」——用 q=t*arms 把两者串起来，q 的整数部分是臂号、
+      // 小数部分是沿臂进度，于是 arms 条臂首尾相接、整体仍然均匀。
+      const arms = Math.max(1, Math.round(p.arms));
+      const expr = `q=t*${arms};arm=floor(q);u=q-arm;`
+        + `s1=arm*2*PI/${arms}+${fmt(p.twist)}*u;`
+        + `dis=${fmt(p.radius)}*pow(${fmt(p.coreRatio)},u);s2=0`;
+      // 速度式：自转（精确旋转）+ 径向内流。
+      // 内流速度照 engine.js 的 `0.5 + 2.1*r01²`：越靠银心越快，
+      // r01 由 dis 反解（dis = rMax*R_CORE^r01 → r01 = log(dis/rMax)/log(R_CORE)）。
+      const spin = p.spin || 0.03;
+      const flow = p.inflow;
+      // 内流停止半径：取半径的 8%，约等于银心光晕的大小（参考实现是 rMax*0.16 的球）。
+      const stop = Math.max(0.05, p.radius * 0.08);
+      const inner = stop * 0.4;
+      // 呼吸周期：一次「收起—放开」约 900 tick（45 秒）。写死在生成时，
+      // 它决定的是整体节奏而不是形状，不值得再占一个滑杆。
+      const BREATH = 0.007;
+      const geo = [];
+      if (spin) {
+        geo.push(`a=${fmt(spin)}`, 'n=sqrt(1+a*a)', 'c=1/n-1', 's=a/n');
+      }
+      if (flow) {
+        // log 的底换成除法：log(x)/log(b)，模组的 log 是自然对数。
+        geo.push(`u0=log(dis/${fmt(p.radius)})/log(${fmt(p.coreRatio)})`);
+        // 越靠银心内流越快（照 engine.js 的 0.5+2.1*r01²）。
+        geo.push('k=0.5+2.1*u0*u0');
+        // 参考实现让粒子卷到 p.t>=1 时从外缘重生，这里没有重生机制。
+        // 单向内流跑久了会把所有点压进核心，所以让它**呼吸**：
+        // 径向速度按 cos(t*W) 变号，正半周往里收、负半周往外放。
+        geo.push(`ph=cos(t*${fmt(BREATH)})`);
+        geo.push('ci=max(ph,0)');
+        geo.push('co=max(-ph,0)');
+        // 两道闸：内闸挡住继续往核心塌，外闸挡住继续往外散。
+        // 外闸的宽度必须很窄（半径的 6%），否则行为不对称——实测宽度取 35% 时，
+        // 外圈 0.65R~1.0R 这段里 gout<1 而 gin 恒为 1，收进去的点再也推不出来，
+        // 外缘半径单调收缩（10.00→9.58→8.95→8.20→7.77→7.51），整团慢慢塌。
+        geo.push(`gin=max(min((dis-${fmt(inner)})/${fmt(stop - inner)},1),0)`);
+        geo.push(`gout=max(min((${fmt(p.radius)}-dis)/${fmt(p.radius * 0.06)},1),0)`);
+        geo.push(`f=${fmt(flow)}*k*(ci*gin-co*gout)`);
+      }
+      const rot = spin ? ['vx=x*c-z*s', 'vz=x*s+z*c'] : ['vx=0', 'vz=0'];
+      const pull = flow ? ['vx=vx-x/dis*f', 'vz=vz-z/dis*f'] : [];
+      const body = [...geo, ...rot, ...pull, 'vy=0'].join(';');
+      // cmd() 会自己从 p.spin 生成 speedExpression，银河要额外带内流，
+      // 所以这里直接给一个已经拼好的整体覆盖掉（见下面 cmd 的第四参）。
+      return {
+        command: cmd('polar-parameter', p, { expr, step: 1 / p.count, speedOverride: body }),
+        note: `${p.count + 1} 个点，${arms} 条臂`,
+      };
+    },
+  },
+  {
     id: 'vshape',
     name: 'V 形折线',
     note: '最简单的一条曲线，用来理解 x/y 是怎么被写出来的',
@@ -313,5 +456,27 @@ export function buildShapeCommand(shapeId, values) {
   const shape = findShape(shapeId);
   const p = { ...defaultValues(shape), ...values };
   const { command, note } = shape.build(p);
-  return { command, note, shape };
+  return { command, note: [note, motionHint(p)].filter(Boolean).join(' · '), shape };
+}
+
+/**
+ * 运动组合里有一条不能靠调参绕开的限制，直接说在面板上。
+ *
+ * <p>自转是绕**生成中心**做的：表达式拿到的 x/z 是「相对中心」的偏移，
+ * 变换完再挪回去。平移改的是同一个位置，于是平移出去的点偏移量变大，
+ * 下一 tick 就被转得更多——结果是整团绕中心公转，而不是直线挪走。
+ * 实测：只有平移时 x 均值 0.1 → 20.1；叠加自转 0.1 后变成 0.097 → -0.071。
+ *
+ * <p>这不是 bug，是「绕中心转」和「整体平移」在同一套坐标里无法同时成立。
+ * 想要一边转一边走，得让中心跟着走（模组没有这个接口），或者干脆分两个形状：
+ * 一个转、一个平移。
+ */
+function motionHint(p) {
+  if (p.spin && (p.drift || p.driftZ)) {
+    return '自转与平移会互相干扰：自转绕的是生成中心，平移出去的点会被带着公转';
+  }
+  if (p.spin && p.rise) {
+    return '自转与上浮同时使用时，上浮会被自转带着偏斜';
+  }
+  return '';
 }

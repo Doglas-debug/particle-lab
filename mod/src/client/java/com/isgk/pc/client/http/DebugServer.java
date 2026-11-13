@@ -137,6 +137,14 @@ public final class DebugServer {
                 }
                 case "/cmd" -> sendCmd(ex);
                 case "/screenshot" -> sendScreenshot(ex);
+                case "/cap" -> {
+                    int value = parseInt(param(ex, "value"), -1);
+                    int now = value < 0 ? com.isgk.pc.client.ParticleCap.get()
+                            : com.isgk.pc.client.ParticleCap.set(value);
+                    sendJson(ex, 200, "{\"cap\":" + now
+                            + ",\"default\":" + com.isgk.pc.client.ParticleCap.DEFAULT
+                            + ",\"max\":" + com.isgk.pc.client.ParticleCap.MAX + "}");
+                }
                 case "/nettest" -> {
                     boolean spawn = "1".equals(param(ex, "spawn"));
                     // loop=1：让服务端把包也回给发起者，用于在单人环境验证完整往返。
@@ -218,6 +226,7 @@ public final class DebugServer {
                 + ",\"groups\":" + groups
                 + ",\"chat\":" + ChatLog.cursor()
                 + ",\"inWorld\":" + (mc.level != null)
+                + ",\"cap\":" + com.isgk.pc.client.ParticleCap.get()
                 + "," + ParticleLabClientNet.describe()
                 + "}";
     }

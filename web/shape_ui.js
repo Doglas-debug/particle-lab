@@ -133,6 +133,14 @@ export class ShapeUI {
     grid.appendChild(this._slider('alpha', { label: '不透明度', min: 0.05, max: 1, step: 0.05 }));
     grid.appendChild(this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
 
+    // 运动：这三组都不改形状，只给已经生成好的点叠一层整体运动。
+    // 单独成组是因为它们对任何形状都成立，用户不需要理解 vy/x 怎么来的。
+    grid.appendChild(this._slider('bobAmp', { label: '上下摆幅', min: 0, max: 3, step: 0.05 }));
+    grid.appendChild(this._slider('bobFreq', { label: '摆动快慢', min: 0.01, max: 0.3, step: 0.01 }));
+    grid.appendChild(this._slider('rise', { label: '整体上浮', min: -0.2, max: 0.2, step: 0.005 }));
+    grid.appendChild(this._slider('drift', { label: '整体平移 X', min: -0.2, max: 0.2, step: 0.005 }));
+    grid.appendChild(this._slider('driftZ', { label: '整体平移 Z', min: -0.2, max: 0.2, step: 0.005 }));
+
     // age 用离散档位：这是一个「活多久」的语义，连续滑杆没有意义而且容易点错。
     const ageWrap = el('label', 'param');
     ageWrap.appendChild(el('span', 'param-label', '寿命'));

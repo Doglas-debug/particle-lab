@@ -15,6 +15,7 @@ import { createSimulation } from '../src/sim/simulator.js';
 import { PointRenderer } from './renderer.js';
 import { SceneUI } from './scene_ui.js';
 import { ShapeUI } from './shape_ui.js';
+import { DocUI } from './doc_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
 import { clearScene, loadScene, saveScene } from './scene_store.js';
@@ -38,6 +39,7 @@ let sim = null;          // 单指令模式下的仿真
 let player = null;       // 场景模式下的播放器（与 sim 互斥）
 let sceneUI = null;
 let shapeUI = null;
+let docUI = null;
 let sceneMode = false;
 // 场景模式里可以就地打开造型面板生成指令（不用切到造型 tab 再复制回来）。
 let sceneShapeOpen = false;
@@ -569,6 +571,8 @@ commandBox.addEventListener('keydown', (e) => {
 // 边敲，松焦才生效会显得没反应。
 commandBox.addEventListener('input', () => {
   if (sceneMode) previewSceneCommand();
+  // 说明面板跟着命令框走，但用防抖：每敲一个字重排一段文字没有意义。
+  if (docUI) docUI.refresh();
 });
 
 $('playing').onchange = (e) => {
@@ -765,6 +769,15 @@ function download(name, text, mime) {
       }
       run(cmd);
     },
+  });
+
+  docUI = new DocUI({
+    root: $('doc-body'),
+    getCommand: () => commandBox.value,
+  });
+  // 展开折叠区时重算一次：收起状态下内容更新了用户也看不见，没必要提前渲染。
+  $('doc-wrap').addEventListener('toggle', () => {
+    if ($('doc-wrap').open && docUI) docUI.refresh();
   });
 
   try {
