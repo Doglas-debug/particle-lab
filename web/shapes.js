@@ -46,6 +46,13 @@ export const COMMON_DEFAULTS = {
   drift: 0,       // 整体朝 +x 平移速度（每 tick）
   driftZ: 0,      // 整体朝 +z 平移速度
   rise: 0,        // 整体上浮速度（每 tick）
+  // 朝向：把整个形状绕三个轴转，单位是度。默认全 0 = 躺在 xz 平面上。
+  // 想让图案竖起来（换到 yz / xy 面）或者随便歪一个角度，就动这三个。
+  tiltX: 0,
+  tiltY: 0,
+  tiltZ: 0,
+  // 边缘静止：自转角速度按半径衰减，外圈逐渐停住。0 = 不启用（整团刚体自转）。
+  edgeLock: 0,
 };
 
 export const PARTICLE_CHOICES = [
@@ -80,12 +87,24 @@ export const PARTICLE_CHOICES = [
  * </pre>
  * 它是一阶跟随，稳态误差与 gain 成反比，而 y 被钉在 target 附近不会跑掉。
  */
-function speedExpression(p) {
+function speedExpression(p, edgeR) {
   const parts = [];
 
   if (p.spin) {
     // 精确旋转（推导见 docs/造型库.md §2）：v = R(θ)·pos − pos，cosθ=1/n、sinθ=a/n。
-    parts.push(`a=${fmt(p.spin)}`);
+    //
+    // 边缘静止要**改角速度**，不是改位移。第一版写成 `v=(R·p−p)*g`，跑 400 tick
+    // 后 rMean 从 3.925 掉到 3.001：因为 (1−g)p + g·Rp 是 p 与 Rp 之间的线性插值，
+    // 两点等长但插值点在弦上，长度必然短一截——每 tick 缩一点，累积起来就是整团
+    // 往中心塌。改成让转速本身乘 g（a_eff = g·a）之后，每 tick 仍是严格旋转，
+    // 半径逐 tick 精确不变，只是边缘转得慢、中心转得快。
+    if (p.edgeLock) {
+      parts.push('r=sqrt(x*x+z*z)');
+      parts.push(`g=max(min((1-r/${fmt(edgeR)})/${fmt(p.edgeLock)},1),0)`);
+      parts.push(`a=${fmt(p.spin)}*g`);
+    } else {
+      parts.push(`a=${fmt(p.spin)}`);
+    }
     parts.push('n=sqrt(1+a*a)');
     parts.push('c=1/n-1');
     parts.push('s=a/n');
@@ -123,6 +142,28 @@ function speedExpression(p) {
 }
 
 /**
+ * 朝向矩阵：绕 x、y、z 三个轴依次转（先 z 后 y 后 x），单位是度。
+ *
+ * 为什么在生成时就算好九个数字、写死进表达式，而不是把 cos/sin 也放进表达式：
+ * 表达式里每个 tick 都要重算一遍，而这三个角是整条指令的常数——
+ * 算一次写死，既短又快，还少三个中间变量名要起。
+ */
+function tiltMatrix(degX, degY, degZ) {
+  const rx = (degX * Math.PI) / 180;
+  const ry = (degY * Math.PI) / 180;
+  const rz = (degZ * Math.PI) / 180;
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  // R = Rx · Ry · Rz（行主序，作用在列向量上：p' = R·p）
+  return [
+    cy * cz, -cy * sz, sy,
+    cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
+    sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
+  ];
+}
+
+/**
  * 组装指令。
  *
  * @param {string} kind  particlex 的子命令（parameter / polar-parameter / conditional）
@@ -147,14 +188,81 @@ function cmd(kind, p, body) {
   //   v = (x*(cosθ-1) - z*sinθ, 0, x*sinθ + z*(cosθ-1))
   // 这样每 tick 是严格旋转 atan(a) 弧度，半径逐 tick 精确不变（实测 600 tick
   // 后仍是 5.000000）。小角度下与原来的 atan(a)≈a 一致，大角度才显出区别。
-  const speedExpr = body.speedOverride ? `"${body.speedOverride}"` : speedExpression(p);
-  const tail = `${speedExpr} 1.0 shape`;
+  const edgeR = body.edgeR || p.radius || p.half || p.width || 10;
+  const speedExpr = body.speedOverride ? `"${body.speedOverride}"` : speedExpression(p, edgeR);
+
+  const hasTilt = !!(p.tiltX || p.tiltY || p.tiltZ);
+  const m = hasTilt ? tiltMatrix(p.tiltX, p.tiltY, p.tiltZ) : null;
+  const abs = m ? m.map((v) => Math.abs(v)) : null;
+
+  /**
+   * 把矩阵的一行写成 `a*_ox+b*_oy+c*_oz`。
+   *
+   * 三件事：系数是 0 的项整项省掉（转 90° 时一半是 0，省下来指令短一半）；
+   * 系数是 ±1 时不写 `1*`（读起来就是 `-_oz`）；负数用减号而不是 `+-`。
+   * 全 0 的行返回 '0'——理论上不会出现（正交矩阵每行必有非零），保险起见。
+   */
+  const line = (vals) => {
+    const names = ['_ox', '_oy', '_oz'];
+    const terms = [];
+    for (let k = 0; k < 3; k++) {
+      const v = vals[k];
+      if (Math.abs(v) < 1e-12) continue;
+      const mag = Math.abs(v);
+      const body = Math.abs(mag - 1) < 1e-12 ? names[k] : `${fmt(mag)}*${names[k]}`;
+      terms.push({ neg: v < 0, body });
+    }
+    if (terms.length === 0) return '0';
+    let out = (terms[0].neg ? '-' : '') + terms[0].body;
+    for (let k = 1; k < terms.length; k++) {
+      out += (terms[k].neg ? '-' : '+') + terms[k].body;
+    }
+    return out;
+  };
+
+  // 行 i = [m[i*3], m[i*3+1], m[i*3+2]]，列 j = [m[j], m[3+j], m[6+j]]。
+  // 正向用行（p' = R·p），逆向用列（p = Rᵀ·p'）。
+  const row = (i) => line([m[i * 3], m[i * 3 + 1], m[i * 3 + 2]]);
+  const col = (j) => line([m[j], m[3 + j], m[6 + j]]);
 
   if (kind === 'conditional') {
-    const range = `${fmt(body.rx)} ${fmt(body.ry)} ${fmt(body.rz)}`;
-    return `particlex conditional ${p.particle} ~ ~ ~ ${color} 0 0 0 ${range} "${body.expr}" ${fmt(body.step)} ${p.age} ${tail}`;
+    // 形状的判据是在「原始坐标系」里写的（比如立方体就是 |x|=h），所以这里把
+    // **格点逆着转回去**再判，等价于把形状正向转过去。逆矩阵就是转置。
+    //
+    // 格点范围也要跟着放大：一个轴对齐的盒子转过 θ 之后，它的轴对齐包围盒会变大，
+    // 沿用原来的范围会把转出去的部分裁掉。这里按 |R|·(rx,ry,rz) 精确算新的半长。
+    let rx = body.rx, ry = body.ry, rz = body.rz;
+    if (hasTilt) {
+      const nx = abs[0] * rx + abs[1] * ry + abs[2] * rz;
+      const ny = abs[3] * rx + abs[4] * ry + abs[5] * rz;
+      const nz = abs[6] * rx + abs[7] * ry + abs[8] * rz;
+      rx = nx; ry = ny; rz = nz;
+    }
+    // 逆矩阵就是转置：把格点乘 Rᵀ 等于把形状乘 R，所以这里用列。
+    const pre = hasTilt
+      ? `_ox=x;_oy=y;_oz=z;x=${col(0)};y=${col(1)};z=${col(2)};`
+      : '';
+    const expr = pre + body.expr;
+    const range = `${fmt(rx)} ${fmt(ry)} ${fmt(rz)}`;
+    return `particlex conditional ${p.particle} ~ ~ ~ ${color} 0 0 0 ${range} "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 shape`;
   }
-  return `particlex ${kind} ${p.particle} ~ ~ ~ ${color} 0 0 0 0 1 "${body.expr}" ${fmt(body.step)} ${p.age} ${tail}`;
+
+  // parameter 家族：形状可能写的是直角坐标（x/y/z），也可能是极坐标（dis/s1/s2）。
+  // 极坐标的要先把三个极坐标量还原成直角，转完再反算回去——因为真正决定粒子
+  // 位置的是 dis/s1/s2（见 simulator 的 _emitOne），光改 x/y/z 不会生效。
+  const polar = kind === 'polar-parameter';
+  let post = '';
+  if (hasTilt) {
+    post = (polar
+      ? '_ox=dis*cos(s2)*cos(s1);_oy=dis*sin(s2);_oz=dis*cos(s2)*sin(s1);'
+      : '_ox=x;_oy=y;_oz=z;')
+      + `x=${row(0)};y=${row(1)};z=${row(2)};`;
+    if (polar) {
+      post += 'dis=sqrt(x*x+y*y+z*z);s2=atan2(y,sqrt(x*x+z*z));s1=atan2(z,x);';
+    }
+  }
+  const expr = post ? `${body.expr};${post}` : body.expr;
+  return `particlex ${kind} ${p.particle} ~ ~ ~ ${color} 0 0 0 0 1 "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 shape`;
 }
 
 /**
@@ -418,6 +526,72 @@ export const SHAPES = [
     },
   },
   {
+    id: 'spiral',
+    name: '银河旋臂',
+    note: '盘面按对数螺旋臂筛选，内圈快外圈慢，边缘静止',
+    params: [
+      { key: 'radius', label: '半径', min: 2, max: 40, step: 0.5, value: 14 },
+      { key: 'arms', label: '旋臂数', min: 1, max: 8, step: 1, value: 2 },
+      { key: 'twist', label: '缠绕圈数', min: 0.2, max: 6, step: 0.1, value: 1.4 },
+      { key: 'width', label: '臂宽', min: 0.04, max: 0.5, step: 0.01, value: 0.16 },
+      { key: 'thick', label: '盘厚', min: 0.05, max: 3, step: 0.05, value: 0.9 },
+      { key: 'count', label: '每轴格数', min: 20, max: 200, step: 5, value: 120 },
+    ],
+    // 这个形状的「默认就该是转的」：旋臂不转就是一坨静止的斑点。
+    // 用 defaults 覆盖通用滑杆的初值，而不是再声明一遍同名滑杆——
+    // 声明两次会让面板上长出两个同名滑杆，用户不知道哪个生效。
+    defaults: { spin: 0.06, edgeLock: 0.7 },
+    build(p) {
+      // 这是「密度波」写法，和上面 galaxy 的「参数化螺旋」是两条完全不同的路。
+      //
+      // galaxy 是一个自由度 t 铺出一条曲线；这里是在整个盘面上撒格点，再用
+      // 密度波判据筛掉不在臂上的点。好处是盘面有厚度、有密度起伏、臂宽可控，
+      // 看起来像真的星系盘；代价是点数由格点决定，不能靠 count 精确控制。
+      //
+      // 判据（对数螺旋）：
+      //   u  = log(r/R) / log(core)      —— r=R 时 u=0（外缘），r=R·core 时 u=1（银心）
+      //   θ0 = twist·2π·u                —— 臂的缠绕角，u 越大转得越多
+      //   dev = θ − θ0                   —— 该点偏离「最近那条臂」的角度
+      //   w  = min(f, 1−f)，f = frac(dev·arms/2π)
+      //   w < width·(0.45+0.55u) 才保留    —— 臂在外缘宽、靠银心窄
+      //
+      // 除以 arms 再把小数部分折到 [0,0.5]，是因为 dev 本身可以是任意大角度
+      // （缠绕圈数一多就是十几圈），直接比 |dev|<w 只会命中第一条臂。
+      const R = p.radius;
+      const core = 0.055;
+      const arms = Math.max(1, Math.round(p.arms));
+      const gstep = (2 * R) / p.count;
+      const thick = Math.max(p.thick, gstep * 1.2);
+      // 用位置哈希给每个格点一个稳定的 0..1 随机数（sin 取小数部分，
+      // 这是 shader 里的经典写法）。用来做两件事：
+      //   1. 边缘不再是一条精确的圆——外圈按概率裁掉，看起来是散开的恒星而非硬边；
+      //   2. 臂的边界也有毛刺，不是几何课上画出来的曲线。
+      // 为什么要哈希而不是 random()：random() 每 tick 都不同，粒子会闪；
+      // 哈希只跟坐标有关，同一个点每次算出来一样，静止的形状就是静止的。
+      const expr = `r=sqrt(x*x+z*z);rr=max(r,0.001);`
+        + `u=log(rr/${fmt(R)})/log(${fmt(core)});uu=max(min(u,1),0);`
+        + `h=sin(x*127.1+z*311.7)*43758.5453;hh=h-floor(h);`
+        + `th=atan2(z,x);dev=th-${fmt(p.twist)}*2*PI*uu;`
+        + `k=dev*${arms}/(2*PI);f=k-floor(k);w=min(f,1-f);`
+        + `w<${fmt(p.width)}*(0.45+0.55*uu)*(0.55+0.9*hh)&abs(y)<${fmt(thick / 2)}*(0.4+1.2*hh)&r<${fmt(R)}*(0.94+0.09*hh)`;
+
+      // 转速交给通用 speedExpression：它已经实现了「边缘静止」——角速度按半径
+      // 线性衰减，到形状半径处归零。对旋臂来说这正好就是差速旋转
+      // （differential rotation），是星系旋臂真正的物理来源：
+      // 内圈转得快、外圈转得慢，跑几十秒之后旋臂自己就缠得更紧。
+      //
+      // 一开始这里自己拼了一份速度表达式，结果面板上出现两个「边缘静止」滑杆
+      // （形状自己的 + 通用的），而且两个值谁生效说不清。去掉重复的那份。
+      return {
+        command: cmd('conditional', p, {
+          expr, step: gstep, rx: R, ry: thick / 2, rz: R,
+          edgeR: R,
+        }),
+        note: `网格 ${p.count + 1}³，${arms} 条臂，盘厚 ${thick.toFixed(2)}`,
+      };
+    },
+  },
+  {
     id: 'vshape',
     name: 'V 形折线',
     note: '最简单的一条曲线，用来理解 x/y 是怎么被写出来的',
@@ -438,7 +612,7 @@ export const SHAPES = [
 
 /** 取某形状的默认参数（形状自己的参数 + 通用参数）。 */
 export function defaultValues(shape) {
-  const out = { ...COMMON_DEFAULTS };
+  const out = { ...COMMON_DEFAULTS, ...(shape.defaults || {}) };
   for (const f of shape.params) out[f.key] = f.value;
   return out;
 }

@@ -132,6 +132,18 @@ export class ShapeUI {
 
     grid.appendChild(this._slider('alpha', { label: '不透明度', min: 0.05, max: 1, step: 0.05 }));
     grid.appendChild(this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
+    // 边缘静止：自转的角速度按半径衰减，到「形状半径」处归零。
+    // 0 = 整团刚体自转（默认，与以前一致）；1 = 中心全速、边缘完全不动。
+    grid.appendChild(this._slider('edgeLock', { label: '边缘静止', min: 0, max: 1, step: 0.05 }));
+
+    // 朝向：三个角度轴。默认全 0 = 躺在 xz 平面上（和以前完全一样），
+    // 「tiltX 90」就是把它竖起来（xz → xy），「tiltY 90」转到 yz 面。
+    //
+    // 这里用「绕世界轴」，不是「绕形状自己的轴」：先绕 x 转，再绕 y，再绕 z，
+    // 顺序固定。想做万向节那种逐次叠加的，分三个形状做更直观。
+    grid.appendChild(this._slider('tiltX', { label: '倾斜 X°', min: -180, max: 180, step: 5 }));
+    grid.appendChild(this._slider('tiltY', { label: '倾斜 Y°', min: -180, max: 180, step: 5 }));
+    grid.appendChild(this._slider('tiltZ', { label: '倾斜 Z°', min: -180, max: 180, step: 5 }));
 
     // 运动：这三组都不改形状，只给已经生成好的点叠一层整体运动。
     // 单独成组是因为它们对任何形状都成立，用户不需要理解 vy/x 怎么来的。

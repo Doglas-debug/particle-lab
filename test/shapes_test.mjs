@@ -148,4 +148,100 @@ for (const spin of [0.01, 0.05, 0.1, 0.2, 0.5]) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// 朝向（tiltX/Y/Z）必须真的把形状转过去，而且不能改变形状本身
+//
+// 判据三条：
+//   1. 转 90° 前后，三个轴的「平均绝对值」按预期交换（心形本来躺在 xy 面，
+//      z 恒为 0；tiltX=90 之后应当反过来：y 恒为 0、z 拿到原来的 y 分布）。
+//   2. 球面转任意角度，每个点到原点的距离必须一模一样（旋转是等距变换）。
+//   3. conditional 形状转过之后包围盒变大，裁掉的点数不能超过一半。
+// ---------------------------------------------------------------------------
+console.log('\n== 朝向 ==');
+function collect(id, over, ticks = 2) {
+  const values = { ...defaultValues(SHAPES.find((x) => x.id === id)), ...over };
+  const { command } = buildShapeCommand(id, values);
+  const sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 12345 });
+  for (let t = 0; t < ticks; t++) sim.step();
+  return sim.particles.filter((x) => !x.dead);
+}
+const axis = (ps) => [0, 1, 2].map((k) => {
+  const vals = ps.map((x) => Math.abs([x.x, x.y, x.z][k]));
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+});
+{
+  const flat = collect('heart', {});
+  const up = collect('heart', { tiltX: 90 });
+  const a0 = axis(flat), a1 = axis(up);
+  const ok = a0[2] < 0.01 && a1[1] < 0.01 && Math.abs(a1[2] - a0[1]) < 0.02 * a0[1];
+  if (!ok) bad++;
+  console.log(`${ok ? '✓' : '✗'} 心形 tiltX=90：|x,y,z| ${a0.map((v) => v.toFixed(3)).join('/')}`
+    + ` → ${a1.map((v) => v.toFixed(3)).join('/')}（应 y→0、z← 原 y）`);
+}
+{
+  const side = collect('heart', { tiltY: 90 });
+  const a = axis(side);
+  const ok = a[0] < 0.01;
+  if (!ok) bad++;
+  console.log(`${ok ? '✓' : '✗'} 心形 tiltY=90：|x,y,z| ${a.map((v) => v.toFixed(3)).join('/')}（应 x→0）`);
+}
+{
+  const base = collect('sphere', {});
+  const r0 = base.map((p) => Math.hypot(p.x, p.y, p.z)).sort((a, b) => a - b);
+  for (const ang of [30, 90, 135]) {
+    const ps = collect('sphere', { tiltX: ang, tiltY: ang * 0.7, tiltZ: ang * 0.3 });
+    const r1 = ps.map((p) => Math.hypot(p.x, p.y, p.z)).sort((a, b) => a - b);
+    // 容差 1e-5 相对：极坐标要先把 dis/s1/s2 还原成直角、转完再反算回去，
+    // 中间隔着两次 sqrt 与四个三角函数，double 累积极小误差（实测 1.87e-6）。
+    const same = r0.length === r1.length && r0.every((v, i) => Math.abs(v - r1[i]) < 1e-5 * v);
+    if (!same) bad++;
+    console.log(`${same ? '✓' : '✗'} 球面 tilt=${ang}°：${r1.length} 个点，半径逐个与未旋转一致`);
+  }
+}
+{
+  const base = collect('cube', {}, 3).length;
+  const rot = collect('cube', { tiltY: 45 }, 3).length;
+  const ok = rot > 0 && rot > base * 0.5;
+  if (!ok) bad++;
+  console.log(`${ok ? '✓' : '✗'} 立方体 tiltY=45：${base} → ${rot} 个点（包围盒放大后不该只剩一半）`);
+}
+
+// ---------------------------------------------------------------------------
+// 边缘静止：半径必须守恒，且外圈转得比内圈慢
+//
+// 这里钉住一次真实 bug：第一版把衰减乘在**位移**上（v=(R·p−p)*g），
+// 结果 rMean 从 3.925 掉到 3.001 —— 因为 (1−g)p + g·Rp 是弦上插值，长度必然短。
+// 正确做法是让**角速度**乘 g。
+// ---------------------------------------------------------------------------
+console.log('\n== 边缘静止 ==');
+for (const lock of [0, 0.5, 1]) {
+  const values = { ...defaultValues(SHAPES.find((x) => x.id === 'sphere')), spin: 0.1, edgeLock: lock };
+  const { command } = buildShapeCommand('sphere', values);
+  const sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 12345 });
+  for (let t = 0; t < 5; t++) sim.step();
+  const ps0 = sim.particles.filter((p) => !p.dead);
+  const init = ps0.map((p) => ({ r: Math.hypot(p.x, p.z), a: Math.atan2(p.z, p.x) }));
+  const r0 = init.reduce((a, b) => a + b.r, 0) / init.length;
+  for (let t = 0; t < 8; t++) sim.step();
+  const live = sim.particles.filter((p) => !p.dead);
+  const r1 = live.reduce((a, p) => a + Math.hypot(p.x, p.z), 0) / live.length;
+  const rel = Math.abs(r1 - r0) / r0;
+  // 分内外圈看转过多少度
+  const deg = [[], []];
+  live.forEach((p, i) => {
+    const r = init[i].r;
+    if (r < 0.5) return;
+    let da = Math.atan2(p.z, p.x) - init[i].a;
+    while (da > Math.PI) da -= 2 * Math.PI;
+    while (da < -Math.PI) da += 2 * Math.PI;
+    (r < 3 ? deg[0] : deg[1]).push(Math.abs(da * 180 / Math.PI));
+  });
+  const avg = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
+  const okR = rel < 1e-3;
+  const okGrad = lock === 0 ? Math.abs(avg(deg[0]) - avg(deg[1])) < 2 : avg(deg[1]) < avg(deg[0]) * 0.6;
+  if (!okR || !okGrad) bad++;
+  console.log(`${okR && okGrad ? '✓' : '✗'} edgeLock=${lock}：半径 ${r0.toFixed(4)} → ${r1.toFixed(4)}`
+    + `（${(rel * 100).toFixed(3)}%）；内圈 ${avg(deg[0]).toFixed(1)}° 外圈 ${avg(deg[1]).toFixed(1)}°`);
+}
+
 process.exitCode = bad === 0 ? 0 : 1;
