@@ -249,8 +249,8 @@ public final class DebugServer {
 
     private static void sendCmd(HttpExchange ex) throws IOException {
         String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        int accepted = submitCommands(body);
-        sendJson(ex, 200, "{\"accepted\":" + accepted + "}");
+        int[] counts = submitCommands(body);
+        sendJson(ex, 200, "{\"accepted\":" + counts[0] + ",\"rejected\":" + counts[1] + "}");
     }
 
     /**
@@ -261,34 +261,62 @@ public final class DebugServer {
      *
      * <p>回主线程排进执行队列、不等待结果：指令是异步生效的（tick 系子命令要好几刻才铺完），
      * 想确认结果的人应该随后 {@code /chat?since=...} 去读回显。
+     *
+     * <p>返回 {@code {accepted, rejected}}：超长的行会被丢掉并计数，不交给客户端。
+     * 不挡的话不是"指令失败"，而是 {@code ServerboundChatCommandPacket} 的
+     * {@code writeUtf} 越界 —— 客户端编码失败、<b>直接把玩家踢出世界</b>
+     * （实测 {@code String too big (was 33101 characters, max 32767)}）。
+     * 这种"发错一个字就掉线"的失败模式不能留给调用方自己注意。
      */
-    private static int submitCommands(String body) {
-        CompletableFuture<Integer> future = new CompletableFuture<>();
+    private static int[] submitCommands(String body) {
+        CompletableFuture<int[]> future = new CompletableFuture<>();
         Minecraft.getInstance().submit(() -> {
             Minecraft mc = Minecraft.getInstance();
             ClientPacketListener conn = mc.getConnection();
             if (conn == null) {
-                future.complete(0);
+                future.complete(new int[]{0, 0});
                 return;
             }
             int n = 0;
+            int rejected = 0;
             for (String raw : body.split("\\R")) {
                 String line = raw.trim();
                 if (line.isEmpty() || line.startsWith("#")) {
                     continue;
                 }
+                // 1 是去掉前导斜杠之后的实际长度，与数据包里的字节数对得上。
+                if (line.length() - 1 > MAX_COMMAND_CHARS) {
+                    rejected++;
+                    LOGGER.warn("跳过超长指令：{} 字符 > {}", line.length() - 1, MAX_COMMAND_CHARS);
+                    continue;
+                }
                 conn.sendCommand(line.startsWith("/") ? line.substring(1) : line);
                 n++;
             }
-            future.complete(n);
+            future.complete(new int[]{n, rejected});
         });
         try {
             return future.get(5, TimeUnit.SECONDS);
         } catch (Exception e) {
             LOGGER.warn("提交指令超时", e);
-            return 0;
+            return new int[]{0, 0};
         }
     }
+
+    /**
+     * 单行指令的字符上限。
+     *
+     * <p>{@code ServerboundChatCommandPacket} 用的 {@code FriendlyByteBuf.writeUtf()}
+     * 默认上限是 <b>32767 字符</b>（注意是字符不是字节 —— 报错原文写的是
+     * {@code String too big (was 33101 characters, max 32767)}）。超了客户端编码失败，
+     * <b>直接把玩家踢出世界</b>，不会返回任何错误。
+     *
+     * <p>这里限的是<b>这一行本身</b>，不是行里那条 {@code particlex}。两者有时不等长：
+     * 例如 {@code data merge block ... {Command:"particlexs run @p <3 万字符指令>"}}
+     * 这一行比内层指令长几十个字符，但它同样是合法的、也要放行。所以取 32700 而不是
+     * 更小的数 —— 留 67 字符余量足够覆盖行内开销，又不会误杀正常的近上限写法。
+     */
+    private static final int MAX_COMMAND_CHARS = 32700;
 
     /**
      * 抓当前画面。

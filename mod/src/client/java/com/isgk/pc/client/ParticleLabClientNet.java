@@ -59,6 +59,10 @@ public final class ParticleLabClientNet {
      * @return true 表示已经交给网络层；false 表示当前环境发不了（没有连接、服务端没装模组）
      */
     public static boolean publish(ParticleSpec spec, String mode) {
+        if (CommandBridgeClient.isExecuting()) {
+            // 桥在执行：目标选择器已经决定了谁能看到，再广播会让每人看到 N 份重叠的粒子
+            return false;
+        }
         if (!ClientPlayNetworking.canSend(ParticleSpecPayload.TYPE)) {
             // 最常见的一种：单人游戏里 MinecraftServer 没装模组，或者服务器端没有我们的 channel
             unsendable++;

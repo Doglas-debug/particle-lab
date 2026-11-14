@@ -233,6 +233,64 @@ image <粒子> <坐标> <文件名> [scaling] [xRotate] [yRotate] [zRotate] [fli
 
 ---
 
+## 命令方块跑长指令：`particlexs`
+
+**聊天栏装不下长指令**，这是硬限制不是 bug：`ChatScreen` 里 `EditBox.setMaxLength(256)`。
+造型面板生成的指令通常 150–250 字符，加上参数就超了，粘进去会被截断。
+
+而 `/particlex` 是**客户端指令**（`ClientCommandRegistrationCallback` 注册），命令方块在服务端执行，
+服务端指令表里没有它 —— 直接往命令方块里写 `particlex ...` 是不动的（实测：同一个方块里
+`say` 有输出、`particlex` 一点反应都没有）。
+
+所以加了一条服务端桥：
+
+```
+particlexs run <玩家> <指令...>
+```
+
+它**不解析**后面那串指令，只把它转发给目标玩家的客户端，由客户端用自己那份指令表执行。
+解析语义只有一个实现，不可能两边不一致。
+
+```
+# 手动触发
+/particlexs run @p particlex normal minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 0.5 0.5 0.5 100 40 "null" 1.0 null
+
+# 命令方块里（方块上限 32500 字符，比聊天框宽 127 倍）
+particlexs run @p particlex polar-parameter minecraft:end_rod ~ ~1 ~ ...
+```
+
+**三个必需知道的点**：
+
+1. **坐标按目标玩家解析**。指令里的 `~ ~1 ~` 执行时在客户端、以玩家位置为原点，
+   不是命令方块的位置。想让粒子出现在方块处就写绝对坐标。
+2. **桥执行期间客户端不广播**（`ParticleLabClientNet.isExecuting()`）。否则
+   `particlexs run @a` 会每人各自再广播一次，每人看到 N 份重叠粒子。
+   实测桥执行后 `sent` 保持 0，那是正确的。
+3. **上限 32500 是命令方块的上限**，不是传输上限。从聊天栏或 HTTP `/cmd` 发时，
+   指令会被打包进 `ServerboundChatCommandPacket`，它的 `writeUtf` 上限是 **32767 字符**，
+   **超了不是报错、是客户端编码失败直接断线**（实测 `String too big (was 33101 characters,
+   max 32767)` → 掉回标题界面）。`/cmd` 与 `serve.mjs` 都已在入口挡在 32700，
+   返回 `{"accepted":0,"rejected":1}` 或 413，不会把玩家踢出去。
+
+---
+
+## 网页一键推送到游戏
+
+页面上命令框右侧有「发送到游戏」与「对比」两颗按钮。前者把命令框里那条指令发给正在运行的游戏，
+后者读回 `/dump` 把游戏里的粒子数与 RMS 半径跟预览比一遍。
+
+**为什么必须走 `tools/serve.mjs` 的同源反代**（`/api/*` → `127.0.0.1:25580`）：三种直连写法实测全废。
+`mode:'cors'` 报 `Failed to fetch`（DebugServer 不返 CORS 头）；带 json 头的 POST 触发 OPTIONS 预检，
+而 `dispatch` 没有 OPTIONS 分支，落到 404；`mode:'no-cors'` 能投进去但响应是 opaque，
+读不到 `accepted`、读不到 `/stats` 和 `/dump`。
+
+反代的 `/api/cmd` **强制要求 `Content-Type: application/json`**：json 头让请求必须走预检，
+而本服务不应答预检、浏览器直接拒发，于是「任意本地网页都能往游戏里投指令」这个洞被堵上
+（`text/plain` 这类 simple request 不触发预检，挡不住）。读端点只放行
+`health/stats/dump/chat/cap/nettest`。
+
+---
+
 ## 网页端：解析全通，仿真覆盖一部分
 
 `src/command/spec.generated.json` **不再手写、也不再从反编译产物里抠**，而是由 `tools/extract_cmd_spec.py` 直接读 `mod/src/` 生成。它不是一个正则扫描器，而是一个跑 `ParticleLabCommand.build()` 的受限 Java 解释器——详见 [docs/指令规格提取.md](docs/指令规格提取.md)。
@@ -332,7 +390,8 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 3. **`destory` 已改名 `destroy`**。这是 26.3 相对 1.16.5 的真实变化，对拍脚本因此剔除所有 `destory` 用例。
 4. **视频必须显式给寿命 `-1`**。机制是「首帧铺满粒子，之后每帧只改色」，粒子按原版寿命 4–44 tick 就死了。
 5. **不写组名就查不回来**。`stats dump` 只能按组查；`clear-particle` 是清全部。
-6. **粒子上限是引擎硬约束，而且超了是静默丢弃**。`ParticleGroup.MAX_PARTICLES = 16384`、`RESERVOIR_START = 12288`、`RESERVOIR_SIZE = 4096`，接受概率是 `f²`（`f = (16384-size)/4096`）——12288 以下全接受，到 16384 时归零，中间按平方衰减。**关键是 `ParticleEngine.createParticle` 即使被 `add` 拒绝也照样返回非 null**（拒绝发生在之后 `tick()` 排空队列时，而且不通知任何人），所以本模组的 `addToGroup` 仍会把它记进组里 —— **`stats dump` 数出来的可能比屏幕上看到的多**。超过 16384 后应该以画面为准。
+6. **聊天栏装不下长指令**（256 字符硬上限，不是 bug）。超了就掉字。两条出路：网页「发送到游戏」按钮走 HTTP 通道，或者 `particlexs run @p <指令>` 让命令方块转发（命令方块上限 32500 字符）。详见上面「命令方块跑长指令」一节。
+7. **粒子上限是引擎硬约束，而且超了是静默丢弃**。`ParticleGroup.MAX_PARTICLES = 16384`、`RESERVOIR_START = 12288`、`RESERVOIR_SIZE = 4096`，接受概率是 `f²`（`f = (16384-size)/4096`）——12288 以下全接受，到 16384 时归零，中间按平方衰减。**关键是 `ParticleEngine.createParticle` 即使被 `add` 拒绝也照样返回非 null**（拒绝发生在之后 `tick()` 排空队列时，而且不通知任何人），所以本模组的 `addToGroup` 仍会把它记进组里 —— **`stats dump` 数出来的可能比屏幕上看到的多**。超过 16384 后应该以画面为准。
 
 ---
 

@@ -39,6 +39,10 @@ public final class ParticleLabNet implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
 
+        // 桥只走服务端 → 客户端这一个方向：命令方块在服务端触发，执行在客户端。
+        PayloadTypeRegistry.clientboundPlay().register(CommandBridgePayload.TYPE, CommandBridgePayload.CODEC);
+        CommandBridge.register();
+
         ServerPlayNetworking.registerGlobalReceiver(ParticleSpecPayload.TYPE, (payload, context) -> {
             ServerPlayer sender = context.player();
             // 转发给除发起者外的所有人：发起者本地已经跑过了，绕回来只会慢一个 RTT。

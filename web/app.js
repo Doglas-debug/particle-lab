@@ -266,8 +266,166 @@ function escapeHtml(s) {
 }
 
 // ---------------------------------------------------------------------------
-// 场景模式
+// 游戏通道：把指令推到运行中的游戏，再把粒子读回来对比
 // ---------------------------------------------------------------------------
+//
+// 页面不能直连 25580，必须走 tools/serve.mjs 的 /api/* 同源反代。
+// 三种直连写法实测全废（cors 被拒、json 头触发 OPTIONS 预检 404、no-cors 读不到响应），
+// 细节见 docs/网页到游戏一键推送.md。
+//
+// 之所以不复用 `sim`，是因为「推送到游戏」和「预览」是两件事：
+// 推送只要求指令语法合法，不要求已经算完仿真；反过来推送失败（游戏没开）也不该
+// 影响预览。所以它自己解析一次、自己报错。
+
+/** 调反代。返回解析后的 JSON；失败抛带中文消息的 Error。 */
+async function gameApi(path, init) {
+  let res;
+  try {
+    res = await fetch('/api/' + path, init);
+  } catch (e) {
+    // fetch 本身抛（不是 4xx/5xx）通常是预览服务没起来
+    throw new Error(`连不上预览服务：${e.message}`);
+  }
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { raw: text };
+  }
+  if (!res.ok) {
+    const msg = data.message || data.raw || `HTTP ${res.status}`;
+    throw new Error(data.error === 'game-unreachable' ? `连不上游戏（模组没开？）：${msg}` : msg);
+  }
+  return data;
+}
+
+/** 从命令行里取 group。取不到就当它没写（游戏侧 null）。 */
+function groupOf(parsed) {
+  const arg = parsed.args.find((a) => a.name === 'group');
+  const v = arg && arg.value;
+  return typeof v === 'string' && v && v !== 'null' ? v : null;
+}
+
+async function pushToGame() {
+  const raw = commandBox.value.trim();
+  if (!raw) return addNotice('命令框是空的', true);
+  const text = upgradeLegacyCommand(raw);
+
+  let parsed;
+  try {
+    parsed = parseCommand(text);
+  } catch (e) {
+    showError(e, text);
+    return;
+  }
+
+  // 带位置参数的命令在游戏里按玩家脚下算，这里不做坐标替换；
+  // 但 `~` 是相对玩家，所以推送前必须让玩家站到想放的位置。
+  const group = groupOf(parsed);
+  // 同一个组名反复推送会一直累加，直到撞上 16384 上限然后静默丢弃。
+  // 先清一次是最省事的做法，代价是会把别处同名的组也清掉。
+  const lines = [text];
+  if (group) lines.unshift(`/particlex group remove ${group}`);
+
+  try {
+    const r = await gameApi('cmd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commands: lines }),
+    });
+    addNotice(`已发送 ${r.accepted} 条到游戏${group ? `（先清了组 ${group}）` : ''}`, false);
+    if (sim) setTimeout(() => compareWithGame({ quiet: true }), 600);
+  } catch (e) {
+    addNotice(e.message, true);
+  }
+}
+
+// /dump 的行格式（ParticleRunner.describeGroup）：
+//   EndRodParticle[1] pos=(1.000, 2.000, 3.000) v=(0.0000, ...) age=41 rgba=...
+// 只取 pos 就够算统计量了；速度与颜色不在对比范围内（浮点与 RNG 都不同源）。
+const DUMP_LINE = /pos=\(([-\d.]+), ([-\d.]+), ([-\d.]+)\)/;
+
+/** 从 /dump 的行里算统计量。与预览侧用同一套定义，数字才可比。 */
+function statsOf(points) {
+  const n = points.length;
+  if (!n) return null;
+  let sx = 0, sy = 0, sz = 0;
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+  for (const [x, y, z] of points) {
+    sx += x; sy += y; sz += z;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  const cx = sx / n, cy = sy / n, cz = sz / n;
+  // 半径用「到质心的距离」，与预览侧一致；不用包围盒对角线，那个对稀疏形状太敏感。
+  let r2 = 0;
+  for (const [x, y, z] of points) {
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    r2 += dx * dx + dy * dy + dz * dz;
+  }
+  return {
+    n,
+    centroid: [cx, cy, cz],
+    rms: Math.sqrt(r2 / n),
+    span: [maxX - minX, maxY - minY, maxZ - minZ],
+  };
+}
+
+async function compareWithGame(opts = {}) {
+  const group = sim ? groupOf(sim.cmd) : null;
+  if (!group) {
+    addNotice('这条指令没有组名，游戏里读不回来（组名是最后一个参数）', true);
+    return;
+  }
+
+  let dump;
+  try {
+    dump = await gameApi(`dump?group=${encodeURIComponent(group)}&limit=20000`, { method: 'GET' });
+  } catch (e) {
+    addNotice(e.message, true);
+    return;
+  }
+
+  const gamePoints = [];
+  for (const line of dump.lines || []) {
+    const m = DUMP_LINE.exec(line);
+    if (m) gamePoints.push([+m[1], +m[2], +m[3]]);
+  }
+  if (!gamePoints.length) {
+    addNotice(`游戏里组 ${group} 没有粒子（${dump.summary || ''}）`, true);
+    return;
+  }
+
+  const game = statsOf(gamePoints);
+  // 预览侧原点在 [0,0,0]，游戏侧在世界坐标——算半径/跨度前先把质心差抵掉，
+  // 否则会看到「(0,0,0) 与 (-230, 8, -31) 差 230 米」这种毫无意义的数字。
+  const previewPoints = sim ? sim.particles.map((p) => [p.x, p.y, p.z]) : [];
+  const preview = statsOf(previewPoints);
+
+  const lines = [
+    `游戏：${game.n} 粒子 · RMS ${game.rms.toFixed(3)} · 跨度 ${game.span.map((v) => v.toFixed(2)).join(' × ')}`,
+  ];
+  if (preview) {
+    lines.push(
+      `预览：${preview.n} 粒子 · RMS ${preview.rms.toFixed(3)} · 跨度 ${preview.span.map((v) => v.toFixed(2)).join(' × ')}`,
+    );
+    const dn = game.n - preview.n;
+    const dr = Math.abs(game.rms - preview.rms);
+    // 判据是量级不是逐点：粒子数差为零、半径差在 1e-2 以内即认为一致。
+    // 逐点对拍做不了——模组侧是 new Random() 无种子，预览侧种子固定 12345。
+    const ok = dn === 0 && dr < 0.01;
+    lines.push(ok ? '✓ 一致（粒子数与半径都在误差内）' : `✗ 不一致（粒子数差 ${dn}，RMS 差 ${dr.toFixed(4)}）`);
+  }
+  for (const l of lines) addNotice(l, preview ? !(game.n === preview.n) : false);
+  if (!opts.quiet) statusEl.textContent = '已对比';
+}
 //
 // 进入场景模式时把 `sim` 让位给 `player`：两者都会推进时间，同时存在就会双重
 // 推进。`sceneMode` 这个布尔量是唯一的真值来源，渲染/推进/对准三处都先看它。
@@ -556,6 +714,8 @@ $('tab-seq').onclick = () => selectTab('seq');
 $('tab-scene').onclick = () => selectTab('scene');
 
 $('run').onclick = () => run(commandBox.value.trim());
+$('push').onclick = () => pushToGame();
+$('compare').onclick = () => compareWithGame();
 
 commandBox.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {

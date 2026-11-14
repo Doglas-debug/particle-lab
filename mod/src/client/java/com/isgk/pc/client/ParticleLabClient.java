@@ -34,6 +34,8 @@ public final class ParticleLabClient implements ClientModInitializer {
         DebugServer.start();
         // 网络：收到别人的 spec 就本地跑一遍（不再往外发，否则回环）。
         ParticleLabClientNet.register();
+        // 桥的客户端那半：服务端（含命令方块）转发来的指令，用它自己的指令表执行。
+        CommandBridgeClient.register();
         ParticleLabCommand.register();
     }
 }
