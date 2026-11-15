@@ -42,3 +42,6 @@ logs/
 # 3D 参考实现的依赖 jar（joml）
 ref3/lib/*.jar
 _research/tools/*.tiny
+
+# 游戏运行时产生的配置（Sodium 等模组按游戏 cwd 生成，不是项目产物）
+config/

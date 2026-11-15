@@ -155,8 +155,19 @@ test('toMcfunctions 一个图层一个文件，按 tick 分组', () => {
   const body = files[0].body;
   assert.ok(body.includes('# tick 0'));
   assert.ok(body.includes('# tick 20'));
-  // 两条 tick 0 的指令都要在，且带前导斜杠
-  assert.equal((body.match(/^\/particlex /gm) || []).length, 3);
+  // 两条 tick 0 的指令都要在，且**不带前导斜杠** —— mcfunction 的行首不认 `/`，
+  // 带了会整行「Unknown or invalid command」，那个函数文件直接加载失败。
+  assert.equal((body.match(/^particlex /gm) || []).length, 3);
+  assert.equal((body.match(/^\//gm) || []).length, 0, 'mcfunction 行首不能有斜杠');
+});
+
+test('事件里写了斜杠也会被去掉', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'L' });
+  addEvent(a, 0, '/particlex normal minecraft:end_rod ~ ~ ~ 1 1 1 1 0 0 0 0.5 0.5 0.5 10 40 "null" 1.0 null');
+  const body = toMcfunctions(scene)[0].body;
+  assert.ok(body.includes('\nparticlex normal '), '应当去掉前导斜杠');
+  assert.equal((body.match(/^\//gm) || []).length, 0);
 });
 
 test('文件名里的非法字符会被替换', () => {

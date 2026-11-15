@@ -327,4 +327,61 @@ console.log('\n== 混沌球 ==');
   console.log(`${rigid ? '✓' : '✗'} 关掉混沌项（spin=0.1）：600 tick 半径平均相对变化 ${(drift * 100).toFixed(4)}%`);
 }
 
+// ---- 混沌是通用能力，不是某个形状的专属 ----
+//
+// 四个混沌滑杆（换向幅度 / 换向快慢 / 胀缩幅度 / 弹性刚度）住在通用组里，
+// 任何形状都能拉起来。这里对 13 个形状逐一验证两件事：
+//   1. 关掉混沌时指令里不该出现混沌那几行（默认行为一个字都不能变）
+//   2. 打开混沌后不能报错、不能塌成一团、也不能炸开
+//
+// 判据取「半径标准差」而不是半径均值：胀缩会让整团周期性变大变小，
+// 均值随之起伏是**正确**的，但形状不能变形 —— 变形才会让 sd 明显变化。
+console.log('\n== 混沌对每个形状都生效 ==');
+
+function radiusStats(values, shapeId, ticks = 400) {
+  const { command } = buildShapeCommand(shapeId, values);
+  const sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 7 });
+  for (let t = 0; t < ticks && !sim.pending; t++) sim.step();
+  const live = sim.particles.filter((q) => q.alive !== false && !q.dead);
+  const rs = live.map((q) => Math.hypot(q.x, q.y, q.z));
+  const mean = rs.reduce((a, b) => a + b, 0) / (rs.length || 1);
+  const sd = Math.sqrt(rs.reduce((a, b) => a + (b - mean) ** 2, 0) / (rs.length || 1));
+  return { command, count: live.length, mean, sd, errors: sim.errors };
+}
+
+for (const shape of SHAPES) {
+  const off = { ...defaultValues(shape), chaosWobble: 0, breath: 0 };
+  const on = { ...off, chaosWobble: 1.0, breath: 0.26 };
+
+  const a = radiusStats(off, shape.id);
+  const b = radiusStats(on, shape.id);
+
+  const problems = [];
+  // 关掉时不该有混沌那几行
+  if (a.command.includes('chaos') || a.command.includes('ax=a1*abs(a1)')) problems.push('关着却生成了混沌代码');
+  // 打开后不能报错、不能没粒子
+  if (b.errors.length) problems.push(`打开后报错：${b.errors[0]}`);
+  if (a.count > 50 && b.count < a.count * 0.5) problems.push(`粒子数塌了 ${a.count}→${b.count}`);
+  // 形状不能变形：标准差最多涨 60%（胀缩会短暂拉开分布）
+  if (a.sd > 0.01 && b.sd > a.sd * 1.6) problems.push(`形状变形 sd ${a.sd.toFixed(3)}→${b.sd.toFixed(3)}`);
+  // 也不能炸开：均值不能涨到 1.6 倍以上
+  if (a.mean > 0.01 && (b.mean > a.mean * 1.6 || b.mean < a.mean * 0.4)) {
+    problems.push(`尺度失控 均值 ${a.mean.toFixed(3)}→${b.mean.toFixed(3)}`);
+  }
+
+  if (problems.length) bad++;
+  console.log(`${problems.length ? '✗' : '✓'} ${shape.name.padEnd(6)} `
+    + `关 ${a.mean.toFixed(3)}±${a.sd.toFixed(3)} → 开 ${b.mean.toFixed(3)}±${b.sd.toFixed(3)}`
+    + (problems.length ? `  ${problems.join('、')}` : ''));
+}
+
+// 混沌必须真的让画面在动，而且关掉后必须完全静止 —— 否则「默认不影响旧指令」是假的
+{
+  const still = radiusStats({ ...defaultValues(SHAPES.find((s) => s.id === 'cube')), chaosWobble: 0, breath: 0, spin: 0 }, 'cube');
+  const moving = radiusStats({ ...defaultValues(SHAPES.find((s) => s.id === 'cube')), chaosWobble: 1.0, breath: 0.26, spin: 0 }, 'cube');
+  const same = still.command === moving.command;
+  if (same) bad++;
+  console.log(`${same ? '✗' : '✓'} 立方体开/关混沌生成的是不同指令`);
+}
+
 process.exitCode = bad === 0 ? 0 : 1;

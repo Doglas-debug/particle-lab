@@ -136,6 +136,16 @@ export class ShapeUI {
     // 0 = 整团刚体自转（默认，与以前一致）；1 = 中心全速、边缘完全不动。
     grid.appendChild(this._slider('edgeLock', { label: '边缘静止', min: 0, max: 1, step: 0.05 }));
 
+    // 混沌：把「定轴自转」换成「旋转轴自己也在变」，外加一层弹性胀缩。
+    //
+    // 这两组是通用能力，不是某个形状的专属：任何形状把换向幅度拉起来都会开始
+    // 翻滚，胀缩幅度拉起来都会呼吸。默认全 0，所以不动它们时指令一个字都不变。
+    // 放在「边缘静止」后面是因为三者都在改自转这一个动作，挨着好对照。
+    grid.appendChild(this._slider('chaosWobble', { label: '换向幅度', min: 0, max: 1.5, step: 0.05 }));
+    grid.appendChild(this._slider('chaosSpeed', { label: '换向快慢', min: 0.004, max: 0.08, step: 0.002 }));
+    grid.appendChild(this._slider('breath', { label: '胀缩幅度', min: 0, max: 0.5, step: 0.02 }));
+    grid.appendChild(this._slider('stiff', { label: '弹性刚度', min: 0.02, max: 0.4, step: 0.01 }));
+
     // 朝向：三个角度轴。默认全 0 = 躺在 xz 平面上（和以前完全一样），
     // 「tiltX 90」就是把它竖起来（xz → xy），「tiltY 90」转到 yz 面。
     //

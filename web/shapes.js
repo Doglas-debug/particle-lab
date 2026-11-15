@@ -53,6 +53,15 @@ export const COMMON_DEFAULTS = {
   tiltZ: 0,
   // 边缘静止：自转角速度按半径衰减，外圈逐渐停住。0 = 不启用（整团刚体自转）。
   edgeLock: 0,
+  // 混沌：换成「旋转轴自己也在变」的自转，外加一层弹性胀缩。
+  //
+  // 这四个是**通用**参数，不是某个形状的专属——任何形状打开 chaosWobble 就会
+  // 从定轴自转换成混沌翻滚，打开 breath 就会开始呼吸。默认全关，所以以前的
+  // 指令一个字都不会变。
+  chaosWobble: 0,   // 换向幅度：轴摆动的深度，0 = 不启用
+  chaosSpeed: 0.028, // 换向快慢（弧度/tick 量级）
+  breath: 0,        // 胀缩幅度：0 = 不启用
+  stiff: 0.1,       // 弹性刚度：越大回拉越快（一阶跟随的增益）
 };
 
 export const PARTICLE_CHOICES = [
@@ -87,10 +96,21 @@ export const PARTICLE_CHOICES = [
  * </pre>
  * 它是一阶跟随，稳态误差与 gain 成反比，而 y 被钉在 target 附近不会跑掉。
  */
-function speedExpression(p, edgeR) {
+function speedExpression(p, edgeR, override) {
   const parts = [];
+  // 混沌开关：任何一个混沌项打开，就走 chaosExpression 那条路。
+  const chaos = p.chaosWobble > 0 || p.breath > 0;
 
-  if (p.spin) {
+  if (override) {
+    // 形状给了自己的速度式（银河卷入的旋臂内流就是这样）。那种情况通用自转
+    // 不参与——两套自转同时写 vx 只会互相覆盖。混沌仍然叠上去，但用叠加模式
+    // （vx=vx+...），于是「旋臂在卷」和「整团在翻滚」可以同时成立。
+    parts.push(override);
+    if (chaos) for (const line of chaosExpression(p, edgeR, true)) parts.push(line);
+  } else if (chaos) {
+    // chaosExpression 已经算好 vx/vy/vz 三条了，这里只负责再叠通用运动。
+    for (const line of chaosExpression(p, edgeR)) parts.push(line);
+  } else if (p.spin) {
     // 精确旋转（推导见 docs/造型库.md §2）：v = R(θ)·pos − pos，cosθ=1/n、sinθ=a/n。
     //
     // 边缘静止要**改角速度**，不是改位移。第一版写成 `v=(R·p−p)*g`，跑 400 tick
@@ -127,8 +147,11 @@ function speedExpression(p, edgeR) {
     // （w=0.05、g=0.12 时只剩 93.4%）。这里把系数在生成时预先取倒数补偿掉。
     const GAIN = 0.12;
     const comp = Math.sqrt(1 + (p.bobFreq / GAIN) ** 2);
-    parts.push(`vy=(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`);
-  } else {
+    const line = `(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`;
+    // 混沌/自定义速度式下 vy 已经被写过，这里必须叠加而不是覆盖，
+    // 否则上下摆会把竖直方向的所有运动抹掉，看起来就是「一摆就只剩摆动」。
+    parts.push(chaos || override ? `vy=vy+${line}` : `vy=${line}`);
+  } else if (!chaos && !override) {
     parts.push('vy=0');
   }
 
@@ -139,6 +162,18 @@ function speedExpression(p, edgeR) {
 
   const body = parts.join(';');
   return body === 'vx=0;vz=0;vy=0' ? '"null"' : `"${body}"`;
+}
+
+/**
+ * 有没有任何一个「会动」的开关。
+ *
+ * 全关时必须输出 `"null"` 而不是一段恒等式：`"null"` 意味着这颗粒子**不接管
+ * 速度**，走原版 tick（带摩擦和重力）；一旦给了表达式，customMove 会把原版的
+ * 摩擦与重力都回滚掉。两者视觉差别很大，不能混。
+ */
+function hasMotion(p) {
+  return !!(p.spin || p.bobAmp || p.drift || p.driftZ || p.rise
+    || p.chaosWobble || p.breath);
 }
 
 /**
@@ -178,18 +213,24 @@ function speedExpression(p, edgeR) {
  * 一次开方保证），跑多久半径都不漂。按「位置差 / 位移」的写法在这里同样成立：
  * 公式给出的直接是新位置，减掉旧位置就是这一 tick 的位移。
  *
- * <h2>胀缩为什么用 ddis 而不是当前半径</h2>
- * `ddis` 是首 tick 记下的 dis（见 simulator 的 customMove，只在第一次写）。用它当
- * 「这颗粒子原本离中心多远」的基准，缩放目标就是 `ddis·s(t)`——所有粒子按各自
- * 原始半径等比缩放，形状保持；拿当前半径当基准会变成自我指涉，缩放率会被上一次
- * 的结果吃掉，越缩越小或越放越大。
+ * <h2>胀缩为什么用出生半径，而不是当前半径</h2>
+ * 缩放目标取 `br·s(t)`（br = 这颗粒子出生时离中心多远），所有粒子按各自原始
+ * 半径等比缩放，形状保持；拿当前半径当基准会变成自我指涉，缩放率会被上一次的
+ * 结果吃掉，越缩越小或越放越大。
  *
- * 注意：`parameter` 子命令不带极坐标，`dis` 默认是 0，所以几何表达式末尾必须显式
- * `dis=sqrt(x*x+y*y+z*z)` 把这颗点的原始半径写进结构体，否则 ddis 恒为 0，
- * 缩放会把所有粒子往中心拽。
+ * 一开始用的是 `ddis`（首 tick 记下的 dis），后来换成 `sqrt(dx²+dy²+dz²)`：
+ * `ddis` 只有 parameter 子命令里形状自己写了 `dis=` 才有值，conditional 与直角
+ * parameter 的 dis 默认是 0，那样一开混沌就会被整体拽成一个点。`dx/dy/dz` 是
+ * customMove 每 tick 都写的出生偏移，任何形状都有，语义也正好是「原本离中心多远」。
+ *
+ * <h2>适用范围</h2>
+ * 这套表达式不依赖任何特定形状：它只读 x/y/z/dx/dy/dz 与 t，所以球、环、心形、
+ * 立方体、旋臂都能直接开。开关是通用参数 chaosWobble / breath，默认全关。
  */
-function chaosExpression(p, radius) {
-  const S = p.chaosSpeed;            // 换向快慢（弧度/tick 量级）
+function chaosExpression(p, radius, additive = false) {
+  // 换向快慢兜底：拖到 0 会让三条正弦退化成常数，轴彻底不动。留一个极小值，
+  // 让「看起来停住」与「完全不更新」是同一件事之外的两种状态，好排查。
+  const S = Math.max(p.chaosSpeed || 0, 1e-4);
   const W = 2.4 * p.chaosWobble;     // 轴调制深度：0 时轴不动，退化成普通定轴自转
   const wob = 0.04 * p.chaosWobble;  // 转速本身的波动幅度
   const base = p.spin || 0;          // 通用「每 tick 自转」滑杆当地基转速
@@ -239,9 +280,23 @@ function chaosExpression(p, radius) {
     // 当前半径要在算 vr 之前取到——写成「先算 vr 再用 ra2」是引用未定义变量，
     // 表达式引擎会在第一次求值时抛 undefine var，整条粒子全部消失。
     'rr=sqrt(x*x+y*y+z*z)', 'ri=max(rr,0.001)',
+    // 胀缩基准用**出生半径** sqrt(dx²+dy²+dz²)，不是 ddis。
+    //
+    // ddis 只在 parameter 子命令里由形状自己写 dis 才有值（conditional 与
+    // 直角 parameter 的 dis 默认是 0），用它当基准会让那些形状一开混沌就被
+    // 拽成一点。dx/dy/dz 是 customMove 每 tick 都会写的「出生偏移」，任何形状
+    // 都有，含义也正好是「这颗粒子原本离中心多远」。
+    'br=sqrt(dx*dx+dy*dy+dz*dz)', 'br=max(br,0.001)',
     `sr=1+${fmt(p.breath)}*(0.65*sin(t*${fmt(B1)})+0.35*sin(t*${fmt(B2)}+1.9))`,
-    `vr=max(min((ddis*sr-rr)*${fmt(K)},ddis*0.5),-ddis*0.5)`,
-    'vx=(rx-x)+x/ri*vr', 'vy=(ry-y)+y/ri*vr', 'vz=(rz-z)+z/ri*vr',
+    `vr=max(min((br*sr-rr)*${fmt(K)},br*0.5),-br*0.5)`,
+    // additive=false：整套速度就由这里给出（vx=...）。
+    // additive=true ：叠在已有速度上（vx=vx+...），给那些自带运动体系的形状用
+    //                 （比如银河卷入有自己的旋臂内流，混沌只该再叠一层旋转）。
+    additive
+      ? 'vx=vx+(rx-x)+x/ri*vr'
+      : 'vx=(rx-x)+x/ri*vr',
+    additive ? 'vy=vy+(ry-y)+y/ri*vr' : 'vy=(ry-y)+y/ri*vr',
+    additive ? 'vz=vz+(rz-z)+z/ri*vr' : 'vz=(rz-z)+z/ri*vr',
   );
 
   return out;
@@ -287,8 +342,9 @@ function cmd(kind, p, body) {
   //   v = (x*(cosθ-1) - z*sinθ, 0, x*sinθ + z*(cosθ-1))
   // 这样每 tick 是严格旋转 atan(a) 弧度，半径逐 tick 精确不变（实测 600 tick
   // 后仍是 5.000000）。小角度下与原来的 atan(a)≈a 一致，大角度才显出区别。
+  // edgeR 是「边缘静止」的归零半径：形状自己没给就从常见参数名里猜一个。
   const edgeR = body.edgeR || p.radius || p.half || p.width || 10;
-  const speedExpr = body.speedOverride ? `"${body.speedOverride}"` : speedExpression(p, edgeR);
+  const speedExpr = speedExpression(p, edgeR, body.speedOverride);
 
   const hasTilt = !!(p.tiltX || p.tiltY || p.tiltZ);
   const m = hasTilt ? tiltMatrix(p.tiltX, p.tiltY, p.tiltZ) : null;
@@ -712,6 +768,9 @@ export const SHAPES = [
     name: '混沌球',
     // 这个名字是直的：不是「随机的球」，是「按混沌信号持续改变旋转轴与转速、
     // 同时按带混沌扰动的弹簧振子胀缩的球」。给定同一组参数，每一帧都完全一样。
+    //
+    // 混沌本身是**通用能力**，任何形状把「换向幅度」「胀缩幅度」拉起来就能用；
+    // 这个形状只是把两者默认打开，再配一个压扁的椭球让翻滚看得见。
     note: '混沌换轴 + 弹性胀缩，确定性但看不出规律',
     params: [
       { key: 'radius', label: '半径', min: 2, max: 20, step: 0.5, value: 6 },
@@ -719,46 +778,25 @@ export const SHAPES = [
       // 压扁：球是旋转对称的，光靠转看不出在动。把 y 压一下成椭球，
       // 旋转立刻可见（实测球面混沌的邻帧差只有旋转的话接近 0，椭球一眼能看出）。
       { key: 'squash', label: '压扁', min: 0.2, max: 1, step: 0.05, value: 0.65 },
-      { key: 'chaosWobble', label: '换向幅度', min: 0, max: 1.5, step: 0.05, value: 1.0 },
-      { key: 'chaosSpeed', label: '换向快慢', min: 0.004, max: 0.08, step: 0.002, value: 0.028 },
-      { key: 'breath', label: '胀缩幅度', min: 0, max: 0.5, step: 0.02, value: 0.26 },
-      { key: 'stiff', label: '弹性刚度', min: 0.02, max: 0.4, step: 0.01, value: 0.1 },
     ],
-    defaults: { spin: 0.03 },
+    // 混沌的开关是**通用参数**（chaosWobble / breath），这里只是把它默认打开：
+    // 这个形状的卖点就是混沌，一进来就该在翻滚。
+    defaults: { spin: 0.03, chaosWobble: 1.0, breath: 0.26 },
     build(p) {
       const R = p.radius;
       const SQ = p.squash;
       // 椭球面铺点：和球面同一套等面积映射（asin(2u-1)），只是把 y 乘上压扁系数。
       //
-      // 末尾那句 `dis=sqrt(...)` 不能省：parameter 子命令不带极坐标，dis 默认 0，
-      // 而速度表达式用 ddis（首 tick 的 dis）当胀缩基准，不写就恒为 0，
-      // 缩放会把所有粒子往中心拽成一团。
+      // 压扁不是审美选择：球是旋转对称的，光靠转看不出在动。压成椭球之后
+      // 翻滚立刻可见（实测球面混沌的邻帧差接近 0，椭球一眼能看出）。
       const expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*24;`
-        + `x=${fmt(R)}*cos(s2)*cos(s1);y=${fmt(R * SQ)}*sin(s2);z=${fmt(R)}*cos(s2)*sin(s1);`
-        + `dis=sqrt(x*x+y*y+z*z)`;
-
-      const parts = chaosExpression(p, R);
-
-      // 通用运动里除自转/边缘静止之外的几项，最后叠上去（顺序：自转 → 胀缩 → 摆动 → 基线）。
-      if (p.bobAmp) {
-        const GAIN = 0.12;
-        const comp = Math.sqrt(1 + (p.bobFreq / GAIN) ** 2);
-        parts.push(`vy=vy+(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`);
-      }
-      if (p.drift) parts.push(`vx=vx+${fmt(p.drift)}`);
-      if (p.driftZ) parts.push(`vz=vz+${fmt(p.driftZ)}`);
-      if (p.rise) parts.push(`vy=vy+${fmt(p.rise)}`);
-
-      const body = parts.join(';');
-      // 椭球上各点的原始半径不同，报「平均半径」比报单一半径有用。
-      const meanR = R * (1 + SQ) / 2;
-
+        + `x=${fmt(R)}*cos(s2)*cos(s1);y=${fmt(R * SQ)}*sin(s2);z=${fmt(R)}*cos(s2)*sin(s1)`;
+      // 速度交给通用的 speedExpression —— 它看见 chaosWobble/breath 就会走
+      // chaosExpression，并把摆动/平移按正确顺序叠在后面。这里不再自己拼，
+      // 免得通用滑杆和形状滑杆算出来不一样。
       return {
-        command: cmd('parameter', p, {
-          expr, step: 1 / p.count,
-          speedOverride: body, edgeR: R,
-        }),
-        note: `椭球 ${fmt(meanR)} 半径，表达式 ${body.length} 字符`,
+        command: cmd('parameter', p, { expr, step: 1 / p.count, edgeR: R }),
+        note: `椭球 ${fmt(R * (1 + SQ) / 2)} 半径`,
       };
     },
   },

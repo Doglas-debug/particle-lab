@@ -187,7 +187,11 @@ export function toMcfunctions(scene) {
         lines.push(`# tick ${e.tick}`);
         lastTick = e.tick;
       }
-      lines.push(`/${e.command.replace(/^\//, '')}`);
+      // 行首不能有斜杠：mcfunction 里写 `/particlex ...` 会整行报
+      // `Unknown or invalid command (did you mean 'particlex'? Do not use a
+      // preceding forwards slash.)`，那个文件随后被判为加载失败、整条函数不存在，
+      // 调用时报「未知的函数」。旧版这里加了 `/`，导出的包一个函数都跑不起来。
+      lines.push(e.command.replace(/^\/+/, '').trim());
     }
     files.push({ name: safeFileName(layer.name, layer.id), body: lines.join('\n') + '\n' });
   }
