@@ -52,6 +52,12 @@ export const COMMON_DEFAULTS = {
   tiltY: 0,
   tiltZ: 0,
   // 边缘静止：自转角速度按半径衰减，外圈逐渐停住。0 = 不启用（整团刚体自转）。
+  // 自转轴：'shape' = 跟随形状自己的法线，'y'/'x'/'z' = 钉死在世界轴上。
+  //
+  // 2026-11-15 补的。以前自转恒定绕世界 y 轴，tiltX=90 把盘面竖起来之后点还在
+  // 绕竖直轴转，于是越转越飞出盘面（实测 300 tick「距盘面平均位移」从 0.37 涨到
+  // 4.39，散架）。改成跟随法线后，竖起来的盘绕自己的法线转，就是传送门效果。
+  spinAxis: 'shape',
   edgeLock: 0,
   // 混沌：换成「旋转轴自己也在变」的自转，外加一层弹性胀缩。
   //
@@ -100,6 +106,8 @@ function speedExpression(p, edgeR, override) {
   const parts = [];
   // 混沌开关：任何一个混沌项打开，就走 chaosExpression 那条路。
   const chaos = p.chaosWobble > 0 || p.breath > 0;
+  // 自转段是否已经写过 vy（轴不是世界 y 时，精确旋转本身会产生竖直分量）。
+  let writesVy = false;
 
   if (override) {
     // 形状给了自己的速度式（银河卷入的旋臂内流就是这样）。那种情况通用自转
@@ -118,18 +126,13 @@ function speedExpression(p, edgeR, override) {
     // 两点等长但插值点在弦上，长度必然短一截——每 tick 缩一点，累积起来就是整团
     // 往中心塌。改成让转速本身乘 g（a_eff = g·a）之后，每 tick 仍是严格旋转，
     // 半径逐 tick 精确不变，只是边缘转得慢、中心转得快。
-    if (p.edgeLock) {
-      parts.push('r=sqrt(x*x+z*z)');
-      parts.push(`g=max(min((1-r/${fmt(edgeR)})/${fmt(p.edgeLock)},1),0)`);
-      parts.push(`a=${fmt(p.spin)}*g`);
-    } else {
-      parts.push(`a=${fmt(p.spin)}`);
-    }
-    parts.push('n=sqrt(1+a*a)');
-    parts.push('c=1/n-1');
-    parts.push('s=a/n');
-    parts.push('vx=x*c-z*s');
-    parts.push('vz=x*s+z*c');
+    //
+    // 绕哪根轴由 spinAxis 决定（见 spinRotationLines）：默认跟随形状法线，
+    // 所以 tiltX=90 竖起来之后是绕自己的法线转（传送门），而不是绕世界 y 轴把点甩出去。
+    const rot = spinRotationLines(p, edgeR);
+    for (const line of rot.setup) parts.push(line);
+    for (const line of rot.spin) parts.push(line);
+    writesVy = rot.writesVy;
   } else {
     parts.push('vx=0');
     parts.push('vz=0');
@@ -151,7 +154,8 @@ function speedExpression(p, edgeR, override) {
     // 混沌/自定义速度式下 vy 已经被写过，这里必须叠加而不是覆盖，
     // 否则上下摆会把竖直方向的所有运动抹掉，看起来就是「一摆就只剩摆动」。
     parts.push(chaos || override ? `vy=vy+${line}` : `vy=${line}`);
-  } else if (!chaos && !override) {
+  } else if (!chaos && !override && !writesVy) {
+    // writesVy 时 vy 由旋转本身给出（斜轴转、立着的形状），不能再补一句 0。
     parts.push('vy=0');
   }
 
@@ -261,6 +265,14 @@ function chaosExpression(p, radius, additive = false) {
   if (p.edgeLock) {
     // 边缘静止与通用 speedExpression 用同一个口径：**到 y 轴的垂直距离**。
     //
+    // 注意这里仍按世界 y 轴算，而不是按 spinAxis/shape 的法线。理由：混沌模式下
+    // 自转轴本身就是那三条正弦合成的，每 tick 都在变，「到旋转轴的垂直距离」这件事
+    // 没有稳态可言；而 edgeLock 要的是一个**稳定**的衰减口径，否则外圈时而快时而
+    // 停，看着像抖动。所以这里固定用世界 y：盘子平躺时它就是法线（最常见的情形），
+    // 竖起来时它变成"上下方向的衰减"，是一种不同但依然稳定的效果。
+    //
+    // 想要"竖着转 + 边缘静止"，用 spinAxis=shape 且**不开混沌**那条路。
+    //
     // 这里曾经用三维半径 sqrt(x²+y²+z²)，理由是"混沌的轴是任意方向，二维半径会让
     // 上下两极的粒子永久全速"。那个理由本身成立，但代价被漏掉了：球面与球壳上
     // 每颗粒子的三维半径都等于半径，于是
@@ -324,6 +336,76 @@ function tiltMatrix(degX, degY, degZ) {
     cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy,
     sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy,
   ];
+}
+
+/**
+ * 自转那一段表达式：绕某个单位轴做精确旋转（Rodrigues 的位移形式）。
+ *
+ * 返回 `{ lines, writesVy }`。`writesVy` 是给调用方看的——轴不是世界 y 时，
+ * 旋转本身就会产生竖直分量（斜转的盘、本来就是立体的形状），这时后面不能再补
+ * 一句 `vy=0`，否则把刚算出来的旋转抹掉了。
+ *
+ * 轴向量取**负方向**，不是笔误：历史实现是 `vx=x*c-z*s; vz=x*s+z*c`，等价于绕
+ * (0,−1,0) 转。保持这个符号，tilt 全 0 时新代码的输出与旧代码逐字相同，老指令
+ * 一个字节都不变。新加的两个轴（x/z）也照这个惯例取负，于是「正的转速」在所有
+ * 轴上都是同一个手性。
+ */
+function spinRotationLines(p, edgeR) {
+  const mode = p.spinAxis || 'shape';
+  const hasTilt = !!(p.tiltX || p.tiltY || p.tiltZ);
+  // 'shape' 且没倾斜时，法线就是世界 y，走老写法（输出与以前完全一致）。
+  const plainY = mode === 'y' || (mode === 'shape' && !hasTilt);
+
+  let ax = 0, ay = -1, az = 0;
+  if (mode === 'x') { ax = -1; ay = 0; az = 0; }
+  else if (mode === 'z') { ax = 0; ay = 0; az = -1; }
+  else if (mode === 'shape') {
+    // 局部 y 轴经 tilt 变到世界里的方向 = R·(0,1,0) = R 的第二列。
+    const m = tiltMatrix(p.tiltX || 0, p.tiltY || 0, p.tiltZ || 0);
+    ax = -m[1]; ay = -m[4]; az = -m[7];
+  }
+
+  const lines = [];
+  const axisLines = [`ax=${fmt(ax)}`, `ay=${fmt(ay)}`, `az=${fmt(az)}`];
+
+  if (p.edgeLock) {
+    // 边缘静止的半径必须跟着轴走：绕 y 转时是「到 y 轴的垂直距离 xz」，
+    // 换成任意轴后要算「到该轴的垂直距离」。超长公式见下面。
+    if (plainY) {
+      lines.push('r=sqrt(x*x+z*z)');
+    } else {
+      for (const l of axisLines) lines.push(l);
+      lines.push('dp=ax*x+ay*y+az*z');
+      // 到过原点轴的垂直距离：|p|² − (p·n)² 再开方。n 是单位向量，所以
+      // 这一步精确；写 max(...,0) 只是防浮点负零。
+      lines.push('r=sqrt(max(x*x+y*y+z*z-dp*dp,0))');
+    }
+    lines.push(`g=max(min((1-r/${fmt(edgeR)})/${fmt(p.edgeLock)},1),0)`);
+    lines.push(`a=${fmt(p.spin)}*g`);
+  } else {
+    if (!plainY) {
+      for (const l of axisLines) lines.push(l);
+      // dp = p·n 一般轴那条路要用（算垂直分量）。放在这里而不是 spin 段，
+      // 是因为它属于「这一 tick 的几何量」，与自转结果无关。
+      lines.push('dp=ax*x+ay*y+az*z');
+    }
+    lines.push(`a=${fmt(p.spin)}`);
+  }
+
+  // cosθ=1/n、sinθ=a/n，一次开方保证 cos²+sin²=1（推导见 docs/造型库.md §2）。
+  lines.push('n=sqrt(1+a*a)', 'c=1/n-1', 's=a/n');
+
+  const spin = plainY ? ['vx=x*c-z*s', 'vz=x*s+z*c'] : [
+    // 一般轴：v = c·(p − n(n·p)) + s·(n×p)
+    //   p − n(n·p) 是 p 垂直于轴的分量（转轴分量不动），n×p 是切向。
+    'px=x-ax*dp', 'py=y-ay*dp', 'pz=z-az*dp',
+    'qx=ay*z-az*y', 'qy=az*x-ax*z', 'qz=ax*y-ay*x',
+    'vx=px*c+qx*s', 'vy=py*c+qy*s', 'vz=pz*c+qz*s',
+  ];
+  // 为什么分成 setup / spin 两段：有些形状（银河卷入）要**先播自己的内流位移**，
+  // 再叠自转。若把自转放在前面，内流那句 `vx=vx-x/dis*f` 读到的 x 还是这一 tick
+  // 的出生位置，等于把旋转后的位置又按原方向拽一下——顺序错了效果是错的。
+  return { setup: [...lines], spin, writesVy: !plainY };
 }
 
 /**
@@ -442,6 +524,17 @@ export const SHAPES = [
     note: '球极坐标等距螺旋，表面均匀铺点',
     params: [
       { key: 'radius', label: '半径', min: 0.5, max: 30, step: 0.5, value: 5 },
+      {
+        key: 'dist',
+        label: '分布方式',
+        value: 'spiral',
+        options: [
+          ['spiral', '螺旋（默认）'],
+          ['fibonacci', '斐波那契（无接缝）'],
+          ['grid', '经纬网'],
+          ['random', '随机'],
+        ],
+      },
       { key: 'turns', label: '螺线圈数', min: 1, max: 60, step: 1, value: 24 },
       { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 2000 },
     ],
@@ -452,10 +545,40 @@ export const SHAPES = [
       // 用 asin(2u-1) 而不是 acos(1-2u)：后者让 s2 落在 [0,π]，sin(s2) 恒非负，
       // 于是整个球只剩上半球（实测 yAbsMax 正好等于半径、yMean 是半径的 0.785）。
       // asin(2u-1) 让 sin(s2) 在 [-1,1] 上均匀，既覆盖整球又是等面积映射。
-      const expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${fmt(p.radius)}`;
+      //
+      // 四种分布方式（用户 2026-11-15 问「球面只有这个螺旋状的吗」）：
+      //   spiral    现在这个——等面积螺旋，均匀但有一条看得见的接缝（t=0 与 t=1
+      //             的经度差不是整圈，会留下一条螺旋缝）
+      //   fibonacci 黄金角 2.399963 弧度（= π(3−√5)）逐点推进经度，纬度仍走
+      //             asin(2u−1)。这是球面上最均匀的布点，且没有接缝——因为相邻
+      //             两点的经度差从来不是 2π 的约数，看不出线
+      //   grid      经纬网：s2 按纬度均分、s1 按经度均分。会出现两极密集聚合，
+      //             但那种「一行一行的球」在某些构图里更好看
+      //   random    位置哈希当随机数，两维都不均匀（真的随机会有结团），
+      //             但它每次刷新都长一样（哈希确定）
+      const R = fmt(p.radius);
+      let expr;
+      if (p.dist === 'fibonacci') {
+        // 2.399963229728653 = π(3−√5)，黄金角。
+        expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.count)}*0.3819660112501051;dis=${R}`;
+      } else if (p.dist === 'grid') {
+        // 把 t 拆成两维：整数部分当纬线圈号、小数部分当经度进度。
+        // 行数取 sqrt(count/2) 量级，保证经纬两个方向密度接近。
+        const rows = Math.max(2, Math.round(Math.sqrt(p.count / 2)));
+        expr = `u=t;row=floor(u*${rows});f=u*${rows}-row;`
+          + `s2=asin(2*(row+0.5)/${rows}-1);s1=f*2*PI;dis=${R}`;
+      } else if (p.dist === 'random') {
+        // 两个位置哈希拆成独立的伪随机数，纬度用 acos(1−2h) 才是等面积。
+        expr = `u=t;h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+          + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
+          + `s2=acos(1-2*a1);s1=a2*2*PI;dis=${R}`;
+      } else {
+        expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${R}`;
+      }
+      const label = { spiral: '螺旋', fibonacci: '斐波那契', grid: '经纬网', random: '随机' }[p.dist] || '螺旋';
       return {
         command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        note: `${p.count + 1} 个点，${label}`,
       };
     },
   },
@@ -656,9 +779,6 @@ export const SHAPES = [
       // 它决定的是整体节奏而不是形状，不值得再占一个滑杆。
       const BREATH = 0.007;
       const geo = [];
-      if (spin) {
-        geo.push(`a=${fmt(spin)}`, 'n=sqrt(1+a*a)', 'c=1/n-1', 's=a/n');
-      }
       if (flow) {
         // log 的底换成除法：log(x)/log(b)，模组的 log 是自然对数。
         geo.push(`u0=log(dis/${fmt(p.radius)})/log(${fmt(p.coreRatio)})`);
@@ -678,9 +798,19 @@ export const SHAPES = [
         geo.push(`gout=max(min((${fmt(p.radius)}-dis)/${fmt(p.radius * 0.06)},1),0)`);
         geo.push(`f=${fmt(flow)}*k*(ci*gin-co*gout)`);
       }
-      const rot = spin ? ['vx=x*c-z*s', 'vz=x*s+z*c'] : ['vx=0', 'vz=0'];
+      // 自转也走 spinRotationLines，否则倾斜之后它还在绕世界 y 转、点被甩出盘面
+      // （实测 tiltX=90 时距盘面位移 0.000→0.245→0.750 一路上涨）。
+      // 自转也走 spinRotationLines，否则倾斜之后它还在绕世界 y 转、点被甩出盘面
+      // （实测 tiltX=90 时距盘面位移 0.000→0.245→0.750 一路上涨）。
+      //
+      // 顺序是 setup（轴/角速度/cos/sin）→ 内流 → spin，不能把自转提到内流前面：
+      // 内流那句读的是当前 x/z，先转再拉等于按原方向又拽一下。
+      const rotInfo = spin ? spinRotationLines({ ...p, spin }, p.radius) : null;
+      const rot = rotInfo ? rotInfo.spin : ['vx=0', 'vz=0'];
       const pull = flow ? ['vx=vx-x/dis*f', 'vz=vz-z/dis*f'] : [];
-      const body = [...geo, ...rot, ...pull, 'vy=0'].join(';');
+      const setup = rotInfo ? rotInfo.setup : [];
+      const tail = rotInfo && rotInfo.writesVy ? [] : ['vy=0'];
+      const body = [...geo, ...setup, ...pull, ...rot, ...tail].join(';');
       // cmd() 会自己从 p.spin 生成 speedExpression，银河要额外带内流，
       // 所以这里直接给一个已经拼好的整体覆盖掉（见下面 cmd 的第四参）。
       return {

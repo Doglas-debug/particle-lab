@@ -96,6 +96,34 @@ export class ShapeUI {
     return wrap;
   }
 
+  /**
+   * 下拉选择，用于分布方式这类「非数值」参数。
+   *
+   * 和 _slider 分开是因为滑杆的 value 一定是 number，混用会让 emit 里的
+   * fmt() 把字符串变成 NaN。选项里 key 存字符串，值与形状参数同名。
+   */
+  _select(key, spec) {
+    const wrap = el('label', 'param');
+    wrap.appendChild(el('span', 'param-label', spec.label));
+
+    const sel = document.createElement('select');
+    for (const [v, label] of spec.options) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      if (String(this.values[key] ?? spec.value) === v) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => {
+      this.values[key] = sel.value;
+      this.emit(true);
+    });
+
+    wrap.appendChild(sel);
+    wrap.appendChild(el('span', 'param-value', ''));
+    return wrap;
+  }
+
   _renderPanel() {
     const shape = findShape(this.shapeId);
     this.panelEl.innerHTML = '';
@@ -109,7 +137,7 @@ export class ShapeUI {
 
     // 形状自己的参数
     for (const spec of shape.params) {
-      grid.appendChild(this._slider(spec.key, spec));
+      grid.appendChild(spec.options ? this._select(spec.key, spec) : this._slider(spec.key, spec));
     }
 
     // 通用参数
@@ -135,6 +163,32 @@ export class ShapeUI {
     // 边缘静止：自转的角速度按半径衰减，到「形状半径」处归零。
     // 0 = 整团刚体自转（默认，与以前一致）；1 = 中心全速、边缘完全不动。
     grid.appendChild(this._slider('edgeLock', { label: '边缘静止', min: 0, max: 1, step: 0.05 }));
+
+    // 自转轴：默认「跟随形状」，所以 tiltX=90 竖起来之后是绕自己的法线转
+    // （传送门），而不是绕世界 y 轴把点甩出去。选 y/x/z 则钉死在世界轴上，
+    // 平躺的盘子绕水平轴翻跟头就是这时候的用法。
+    const axisWrap = el('label', 'param');
+    axisWrap.appendChild(el('span', 'param-label', '自转轴'));
+    const axisSel = document.createElement('select');
+    for (const [v, label] of [
+      ['shape', '跟随形状'],
+      ['y', '固定 Y（竖直）'],
+      ['x', '固定 X（水平）'],
+      ['z', '固定 Z（水平）'],
+    ]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      if ((this.values.spinAxis || 'shape') === v) o.selected = true;
+      axisSel.appendChild(o);
+    }
+    axisSel.addEventListener('change', () => {
+      this.values.spinAxis = axisSel.value;
+      this.emit(true);
+    });
+    axisWrap.appendChild(axisSel);
+    axisWrap.appendChild(el('span', 'param-value', ''));
+    grid.appendChild(axisWrap);
 
     // 混沌：把「定轴自转」换成「旋转轴自己也在变」，外加一层弹性胀缩。
     //

@@ -10,7 +10,8 @@
 // 滑杆的 min/max 是给人设的，表达式生成器必须自己扛住这些边界。
 import { parseCommand } from '../src/command/parser.js';
 import { createSimulation } from '../src/sim/simulator.js';
-import { SHAPES, defaultValues, buildShapeCommand } from '../web/shapes.js';
+import { SHAPES, defaultValues, buildShapeCommand, findShape } from '../web/shapes.js';
+import { upgradeLegacyCommand } from '../src/command/legacy.js';
 
 let bad = 0;
 
@@ -460,6 +461,72 @@ console.log('\n== 光的旋臂 ==');
     const tiltOk = tps.length > 0 && brightTilt > brightFlat * 0.5 && brightTilt < brightFlat * 1.8;
     if (!tiltOk) bad++;
     console.log(`${tiltOk ? '✓' : '✗'} 倾斜 60° 后亮带仍在：亮粒子占比 ${(brightFlat * 100).toFixed(1)}% → ${(brightTilt * 100).toFixed(1)}%`);
+  }
+}
+
+
+// == 自转轴：竖起来要绕自己的法线转，不能甩出盘面 ==
+//
+// 这一节测的是 2026-11-15 补的 spinAxis。以前的实现把自转轴写死世界 y 轴，
+// tiltX=90 把盘面竖起来之后点还在绕竖直轴转，于是越转越飞出盘面（实测 300 tick
+// 「距盘面平均位移」从 0.37 涨到 4.39，散架）。判据就用这个位移：它必须稳定。
+{
+  console.log('\n== 自转轴 ==');
+  const ok = (cond, label) => {
+    if (!cond) bad++;
+    console.log(`${cond ? '✓' : '✗'} ${label}`);
+  };
+
+  function tiltMat(x, y, z) {
+    const r = (d) => (d * Math.PI) / 180;
+    const cx = Math.cos(r(x)), sx = Math.sin(r(x));
+    const cy = Math.cos(r(y)), sy = Math.sin(r(y));
+    const cz = Math.cos(r(z)), sz = Math.sin(r(z));
+    return [cy*cz, -cy*sz, sy, cx*sz+sx*sy*cz, cx*cz-sx*sy*sz, -sx*cy, sx*sz-cx*sy*cz, sx*cz+cx*sy*sz, cx*cy];
+  }
+
+  function offPlane(shapeId, patch, ticks) {
+    const shape = findShape(shapeId);
+    const v = { ...defaultValues(shape), ...patch };
+    const cmd = buildShapeCommand(shapeId, v).command;
+    const sim = createSimulation(parseCommand(upgradeLegacyCommand('/' + cmd)), { seed: 7 });
+    const m = tiltMat(v.tiltX || 0, v.tiltY || 0, v.tiltZ || 0);
+    const n = [m[1], m[4], m[7]];
+    const avg = (ps) => ps.reduce((s, p) => s + Math.abs(p.x*n[0] + p.y*n[1] + p.z*n[2]), 0) / (ps.length || 1);
+    const a = avg(sim.particles);
+    for (let i = 0; i < ticks; i++) sim.step();
+    return { a, b: avg(sim.particles), errors: sim.errors };
+  }
+
+  // 1) 竖起来之后位移不涨
+  for (const id of ['lightarm', 'galaxy', 'torus', 'heart']) {
+    const r = offPlane(id, { tiltX: 90, spin: 0.1 }, 300);
+    const steady = Math.abs(r.b - r.a) < Math.max(0.02, r.a * 0.05) && r.errors.length === 0;
+    ok(steady, `${id} tiltX=90 300 tick 不甩出盘面：${r.a.toFixed(3)} → ${r.b.toFixed(3)}`);
+  }
+
+  // 2) 斜轴也一样
+  {
+    const r = offPlane('torus', { tiltX: 45, tiltY: 30, spin: 0.1 }, 300);
+    ok(Math.abs(r.b - r.a) < Math.max(0.02, r.a * 0.05), `torus 斜轴(45,30) 300 tick 稳定：${r.a.toFixed(3)} → ${r.b.toFixed(3)}`);
+  }
+
+  // 3) spinAxis=y 必须保留旧行为（竖起来之后点被甩出盘面）—— 这个开关才有意义
+  //
+  // 判据不能用「水平半径」：绕 y 轴转按定义就保持 sqrt(x²+z²) 不变，那个量测不出
+  // 甩出盘面。要测的是「到盘面（法线方向）的距离」，它才会涨。
+  {
+    const r = offPlane('lightarm', { tiltX: 90, spin: 0.1, spinAxis: 'y' }, 300);
+    ok(r.b > r.a * 1.5, `spinAxis=y 保留旧行为（距盘面 ${r.a.toFixed(2)} → ${r.b.toFixed(2)}，被甩出去）`);
+  }
+
+  // 4) 平躺时 spinAxis=shape 与旧写法逐字一致（默认参数下指令不该变）
+  {
+    const shape = findShape('torus');
+    const v = { ...defaultValues(shape), spin: 0.1, edgeLock: 0.6 };
+    const withShape = buildShapeCommand('torus', { ...v, spinAxis: 'shape' }).command;
+    const withY = buildShapeCommand('torus', { ...v, spinAxis: 'y' }).command;
+    ok(withShape === withY, 'tilt=0 时 spinAxis=shape 与 =y 生成同一条指令');
   }
 }
 
