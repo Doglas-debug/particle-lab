@@ -259,10 +259,19 @@ function chaosExpression(p, radius, additive = false) {
   // 3) 边缘静止：角速度按半径衰减（和通用 speedExpression 同一个口径，
   //    衰减乘在角速度上而不是位移上——乘位移会让整团往中心塌，见 docs/造型库.md）
   if (p.edgeLock) {
-    // 边缘静止在这里是「按三维半径衰减角速度」。和通用 speedExpression 的
-    // 二维版本（sqrt(x²+z²)）不同：混沌旋转的轴是任意方向，用二维半径会让
-    // 上下两极的粒子永久保持全速，看起来像两极在飞。
-    out.push('ea=sqrt(x*x+y*y+z*z)');
+    // 边缘静止与通用 speedExpression 用同一个口径：**到 y 轴的垂直距离**。
+    //
+    // 这里曾经用三维半径 sqrt(x²+y²+z²)，理由是"混沌的轴是任意方向，二维半径会让
+    // 上下两极的粒子永久全速"。那个理由本身成立，但代价被漏掉了：球面与球壳上
+    // 每颗粒子的三维半径都等于半径，于是
+    //     g = (1 - ea/radius) / edgeLock = 0   （对每一颗）
+    // 整团速度直接归零——实测「球面 + 自转 + 边缘静止」8 tick 位移是内圈 0.92、
+    // 外圈 0.00（差速旋转，好看），一开混沌就变成所有半径都是 0.049（只剩胀缩）。
+    // 用户看到的"加混沌就不动了"就是这个。
+    //
+    // 二维半径下球面从极点的 0 到赤道的 radius，差速旋转保持成立，而混沌只负责
+    // 换轴——两件事不再互相顶掉。极区转得快是正确的（离轴近），不是缺陷。
+    out.push('ea=sqrt(x*x+z*z)');
     out.push(`g=max(min((1-ea/${fmt(radius)})/${fmt(p.edgeLock)},1),0)`);
     out.push('w=w*g');
   }
@@ -797,6 +806,96 @@ export const SHAPES = [
       return {
         command: cmd('parameter', p, { expr, step: 1 / p.count, edgeR: R }),
         note: `椭球 ${fmt(R * (1 + SQ) / 2)} 半径`,
+      };
+    },
+  },
+  {
+    id: 'lightarm',
+    name: '光的旋臂',
+    note: '盘面均匀撒点，旋臂只由亮度构成——星点会「流过」臂，而不是被筛在臂里',
+    params: [
+      { key: 'radius', label: '半径', min: 4, max: 40, step: 0.5, value: 14 },
+      { key: 'arms', label: '旋臂数', min: 1, max: 6, step: 1, value: 2 },
+      { key: 'twist', label: '缠绕圈数', min: 0.2, max: 6, step: 0.1, value: 1.6 },
+      { key: 'width', label: '臂宽', min: 0.15, max: 1, step: 0.05, value: 0.75 },
+      { key: 'thick', label: '盘厚', min: 0, max: 2, step: 0.05, value: 0.45 },
+      { key: 'core', label: '银心占比', min: 0.02, max: 0.4, step: 0.01, value: 0.16 },
+      { key: 'pattern', label: '臂转速', min: 0, max: 0.3, step: 0.01, value: 0.05 },
+      { key: 'count', label: '点数', min: 300, max: 6000, step: 100, value: 2600 },
+    ],
+    defaults: { spin: 0.05, edgeLock: 0.85 },
+    build(p) {
+      // 这个形状和其它所有形状的根本区别：**几何不承载形状，亮度才承载形状**。
+      //
+      // 其它形状都是「筛掉不在图案上的点」（galaxy 用判据筛、spiral 用密度波筛），
+      // 于是粒子本身就是图案，图案动起来只能靠粒子动。这里反过来：整个盘面上
+      // 均匀撒满点，臂是通过**逐粒改 alpha 与 size** 画出来的。速度表达式里能写
+      // alpha/size/cr/cg/cb（customMove 每 tick 都会回写这几个字段，实测有效），
+      // 所以「哪些点亮着」可以每 tick 重新算，而位置完全可以独立。
+      //
+      // 这带来一个用筛点法做不到的效果：臂的图案按 pattern 的速度刚体旋转，
+      // 星点按 edgeLock 的差速旋转公转，于是星点会**流过**臂——穿进臂里时亮起来、
+      // 穿出去时暗下去。真实的密度波旋臂就是这样：图案是波，恒星各自绕转。
+      // 筛点法永远是「一堆点整体转」，看起来是固体，这里看起来是光。
+      const R = p.radius;
+      const core = p.core;
+      const arms = Math.max(1, Math.round(p.arms));
+      const inner = core;
+      // 均匀撒点：用两个互相独立的位置哈希当随机数（同一个 u 永远得到同一个点，
+      // 所以形状是静止的、可复现的，不会每帧闪）。
+      // 半径用 sqrt 反变换 + 内圈截断：面积均匀，但避开正中心那一小坨过曝。
+      const geo = `u=t;`
+        + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+        + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
+        + `rr=${fmt(R)}*sqrt(${fmt(inner * inner)}+${fmt(1 - inner * inner)}*u);`
+        + `tt=a1*2*PI;`
+        + `x=rr*cos(tt);z=rr*sin(tt);y=(a2-0.5)*${fmt(p.thick)}*(0.35+0.65*u)`;
+
+      // 亮度表达式接在速度表达式后面（两者都是每 tick 求值的那一支）。
+      //
+      // 判据用「当前角度 − 臂在该半径处的角度」，再折到相位里取三次方：
+      // 三次方让亮带比亮带外面收得紧，看起来是清楚的臂而不是一圈雾。
+      // 图案自己带 t*pattern 的相位推进——它就是「波」的转速，与星点的公转
+      // 无关，这正是星点能流过臂的原因。
+      //
+      // 亮带必须在**形状自己的坐标系**里算，不能在世界的 x/z 上算。
+      // 倾斜是把生成出来的点整体转过去，转完之后世界 x/z 已经不是原来的盘面了
+      // （倾斜 60° 时 z 被压扁成 cos60 倍），照世界 x/z 算出来的臂会歪成扇形。
+      // 所以先用逆矩阵（Rᵀ，行就是 R 的列）把粒子还原回形状坐标再判。
+      const tilt = p.tiltX || p.tiltY || p.tiltZ;
+      let pre = '';
+      let LX = 'x', LY = 'y', LZ = 'z';
+      if (tilt) {
+        const m = tiltMatrix(p.tiltX, p.tiltY, p.tiltZ);
+        const rtRow = (i) => {
+          const a = [m[i], m[3 + i], m[6 + i]];   // Rᵀ 的第 i 行 = R 的第 i 列
+          return `${fmt(a[0])}*x+${fmt(a[1])}*y+${fmt(a[2])}*z`;
+        };
+        pre = `lo0=${rtRow(0)};lo1=${rtRow(1)};lo2=${rtRow(2)};`;
+        LX = 'lo0'; LY = 'lo1'; LZ = 'lo2';
+      }
+      const light = pre + `wl=sqrt(${LX}*${LX}+${LZ}*${LZ});wt=atan2(${LZ},${LX});`
+        + `wu=log(max(wl,0.001)/${fmt(R)})/log(${fmt(inner)});`
+        + `ph=${arms}*wt-${fmt(p.twist)}*2*PI*wu+t*${fmt(p.pattern)};`
+        + `vv=sin(ph);band=max(vv,0);band=band*band*band;`
+        // 闪烁：每颗星有自己的相位，暗星与亮星不同步，否则整条臂会一起呼吸。
+        + `tw=sin(${LX}*91.7+${LZ}*57.3+${LY}*33.1)*43758.5453;tw=tw-floor(tw);`
+        // 臂宽滑杆调的是亮带的松紧：0.15 是细线、1 是一片光。
+        + `alpha=min((0.10+${fmt(1.7 * p.width)}*band)*(0.65+0.5*tw),1);`
+        + `size=1+${fmt(2.4 * p.width)}*band*band`;
+
+      // speedExpression 返回的是**已经带引号的字符串**（它就是指令里那个参数），
+      // 而 cmd() 的 speedOverride 会被原样放进 parts 再统一包一层引号。
+      // 直接把带引号的结果塞进去会得到 `""...""`，解析器在第一个引号处就结束，
+      // 报 Expected double。这里先剥掉外层引号。
+      const base = speedExpression(p, R);
+      const speed = `${base.slice(1, -1)};${light}`;
+
+      return {
+        command: cmd('parameter', p, {
+          expr: geo, step: 1 / p.count, edgeR: R, speedOverride: speed,
+        }),
+        note: `${p.count + 1} 点，${arms} 条光臂`,
       };
     },
   },

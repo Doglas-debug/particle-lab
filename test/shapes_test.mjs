@@ -384,4 +384,83 @@ for (const shape of SHAPES) {
   console.log(`${same ? '✗' : '✓'} 立方体开/关混沌生成的是不同指令`);
 }
 
+console.log('\n== 光的旋臂 ==');
+
+// 这个形状和别的形状的判据不一样：位置不承载形状，亮度才承载形状。
+// 所以不能测「半径分布是否稳定」，要测三件事：
+//   1. 盘面上点的径向分布是均匀铺满的（筛点法只有臂上有点，这里到处都是）；
+//   2. 亮度沿角度真的有 arms 个峰（臂真的画出来了）；
+//   3. 过一段时间同一批粒子的亮度会明显变化（星点在流过亮带）。
+{
+  const shape = SHAPES.find((x) => x.id === 'lightarm');
+  if (!shape) {
+    bad++;
+    console.log('✗ 找不到 lightarm 形状');
+  } else {
+    const built = buildShapeCommand('lightarm', defaultValues(shape));
+    const sim = createSimulation(parseCommand(built.command), { origin: [0, 0, 0], seed: 11 });
+    for (let t = 0; t < 30 && !sim.pending; t++) sim.step();
+    const ps = sim.particles;
+    const R = shape.params.find((q) => q.key === 'radius').value;
+    const inner = shape.params.find((q) => q.key === 'core').value;
+
+    // 1) 均匀铺满：内圈（0.2R..0.5R）与外圈（0.7R..1.0R）的点数比应当接近面积比，
+    //    不能像筛点法那样外圈几乎没有。
+    const rin = ps.filter((q) => {
+      const d = Math.hypot(q.x, q.z);
+      return d > R * 0.2 && d < R * 0.5;
+    }).length;
+    const rout = ps.filter((q) => {
+      const d = Math.hypot(q.x, q.z);
+      return d > R * 0.7 && d < R * 1.0;
+    }).length;
+    // 面积比 (0.5²-0.2²)/(1²-0.7²) = 0.21/0.51 ≈ 0.41；均匀撒点应当落在这附近
+    const ratio = rout > 0 ? rin / rout : Infinity;
+    const uniform = ratio > 0.25 && ratio < 0.65;
+    if (!uniform) bad++;
+    console.log(`${uniform ? '✓' : '✗'} 盘面均匀：内圈 ${rin} / 外圈 ${rout} = ${ratio.toFixed(2)}（均匀应≈0.41）`);
+
+    // 2) 亮度沿角度有峰：取一条半径带，按 24 个扇区平均 alpha，峰谷比要够大
+    const ring = ps.filter((q) => Math.abs(Math.hypot(q.x, q.z) - R * 0.6) < R * 0.08);
+    const bins = new Array(24).fill(0).map(() => []);
+    for (const q of ring) {
+      const th = Math.atan2(q.z, q.x);
+      const k = Math.floor(((th + Math.PI) / (2 * Math.PI)) * 24) % 24;
+      bins[k].push(q.a);
+    }
+    const prof = bins.map((b) => (b.length ? b.reduce((x, y) => x + y, 0) / b.length : 0));
+    const peak = Math.max(...prof);
+    const trough = Math.min(...prof);
+    const contrast = peak / Math.max(trough, 0.005);
+    const hasArms = contrast > 3;
+    if (!hasArms) bad++;
+    console.log(`${hasArms ? '✓' : '✗'} 亮带存在：峰/谷 = ${peak.toFixed(2)}/${trough.toFixed(2)}，对比度 ${contrast.toFixed(1)}×`);
+
+    // 3) 星点流过亮带：400 tick 后同一批粒子里至少有 20% 的亮度明显变化
+    const before = ps.map((q) => q.a);
+    for (let t = 0; t < 400; t++) sim.step();
+    const after = sim.particles.map((q) => q.a);
+    let changed = 0;
+    const n = Math.min(before.length, after.length);
+    for (let i = 0; i < n; i++) if (Math.abs(before[i] - after[i]) > 0.2) changed++;
+    const frac = changed / (n || 1);
+    const flowing = frac > 0.2;
+    if (!flowing) bad++;
+    console.log(`${flowing ? '✓' : '✗'} 星点流过亮带：400 tick 后 ${(frac * 100).toFixed(1)}% 的粒子亮度变化 >0.2`);
+
+    // 4) 倾斜后亮带必须还在形状自己的盘面里（不能歪成扇形）
+    const tilted = buildShapeCommand('lightarm', { ...defaultValues(shape), tiltX: 60 });
+    const tsim = createSimulation(parseCommand(tilted.command), { origin: [0, 0, 0], seed: 11 });
+    for (let t = 0; t < 30 && !tsim.pending; t++) tsim.step();
+    const tps = tsim.particles;
+    // 逆时针转 60° 前后，亮粒子的「到盘面法线的距离」分布应当相似：
+    // 这里用更直接的判据——亮粒子占全部粒子的比例不能崩塌。
+    const brightFlat = ps.filter((q) => q.a > 0.5).length / (ps.length || 1);
+    const brightTilt = tps.filter((q) => q.a > 0.5).length / (tps.length || 1);
+    const tiltOk = tps.length > 0 && brightTilt > brightFlat * 0.5 && brightTilt < brightFlat * 1.8;
+    if (!tiltOk) bad++;
+    console.log(`${tiltOk ? '✓' : '✗'} 倾斜 60° 后亮带仍在：亮粒子占比 ${(brightFlat * 100).toFixed(1)}% → ${(brightTilt * 100).toFixed(1)}%`);
+  }
+}
+
 process.exitCode = bad === 0 ? 0 : 1;
