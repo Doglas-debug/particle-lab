@@ -604,6 +604,29 @@ public final class ParticleLabCommand {
      * 曾经是逐层传的：链上少传一层，那个参数就静默回落到默认值 —— age 与 count 都这样丢过，
      * 表现是"给了 -1 却按默认寿命死掉"，而且不报错。单点取值让"漏传"这个失败模式消失。
      */
+    /**
+     * 把命令行里那四个颜色分量搬到 spec 上。
+     *
+     * <p>以前这一步只写在 {@code runParameter} 的 {@code !rgba} 分支里，normal 与 conditional
+     * 从头到尾没读过 color —— 于是 {@code spec.r/g/b/a} 一直是构造器的默认 1.0，也就是纯白。
+     * 网页预览读的是指令文本里的 color，所以"预览能改色、进游戏全是白"。
+     *
+     * <p>取不到 color 时静默返回而不是报错：{@code custom-*} 与 {@code rgba-*} 的链上没有这个参数，
+     * 它们本来就不用 spec 的颜色（前者看 attr 表达式，后者看 data.cr/cg/cb/alpha）。
+     */
+    private static void applyColor(CommandContext<FabricClientCommandSource> ctx, ParticleSpec spec) {
+        Color4ArgumentType.Color4 color;
+        try {
+            color = Color4ArgumentType.getColor4(ctx, "color");
+        } catch (RuntimeException e) {
+            return;
+        }
+        spec.r = color.r();
+        spec.g = color.g();
+        spec.b = color.b();
+        spec.a = color.a();
+    }
+
     private static int runNormal(CommandContext<FabricClientCommandSource> ctx) {
         ParticleSpec spec = baseSpec(ctx);
         if (spec == null) {
@@ -613,6 +636,7 @@ public final class ParticleLabCommand {
         spec.rx = range.x();
         spec.ry = range.y();
         spec.rz = range.z();
+        applyColor(ctx, spec);
         spec.count = DefaultedArgumentType.IntArg.get(ctx, "count", 1);
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
@@ -682,6 +706,7 @@ public final class ParticleLabCommand {
         spec.rx = range.x();
         spec.ry = range.y();
         spec.rz = range.z();
+        applyColor(ctx, spec);
         spec.expression = StringArgumentType.getString(ctx, "expression");
         spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
@@ -773,11 +798,7 @@ public final class ParticleLabCommand {
         spec.tick = tick;
         spec.rgbaFromExpression = rgba;
         if (!rgba) {
-            Color4ArgumentType.Color4 color = Color4ArgumentType.getColor4(ctx, "color");
-            spec.r = color.r();
-            spec.g = color.g();
-            spec.b = color.b();
-            spec.a = color.a();
+            applyColor(ctx, spec);
         }
         Vec3ArgumentType.Triple speed = Vec3ArgumentType.get(ctx, "speed");
         spec.vx = speed.x();
