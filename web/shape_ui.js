@@ -205,6 +205,13 @@ export class ShapeUI {
     //
     // 这里用「绕世界轴」，不是「绕形状自己的轴」：先绕 x 转，再绕 y，再绕 z，
     // 顺序固定。想做万向节那种逐次叠加的，分三个形状做更直观。
+    //
+    // 另有一对「立起来 / 朝向」（stand/facing）是同一件事的另一种说法，语义更直白：
+    // stand 把盘面绕 x 轴立起来（0=躺平，90=竖直），facing 再绕世界 y 轴转到想
+    // 面向的一边。两者二选一——只要 stand/facing 有一个非 0，上面三个倾斜角就被
+    // 忽略（shapes.js 的 orientOf 是唯一判据）。
+    grid.appendChild(this._slider('stand', { label: '立起来°', min: 0, max: 180, step: 5 }));
+    grid.appendChild(this._slider('facing', { label: '朝向°', min: -180, max: 180, step: 5 }));
     grid.appendChild(this._slider('tiltX', { label: '倾斜 X°', min: -180, max: 180, step: 5 }));
     grid.appendChild(this._slider('tiltY', { label: '倾斜 Y°', min: -180, max: 180, step: 5 }));
     grid.appendChild(this._slider('tiltZ', { label: '倾斜 Z°', min: -180, max: 180, step: 5 }));

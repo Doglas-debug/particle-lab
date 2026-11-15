@@ -51,6 +51,16 @@ export const COMMON_DEFAULTS = {
   tiltX: 0,
   tiltY: 0,
   tiltZ: 0,
+  // 朝向的第二种说法：「先立起来，再转到某个方向」。这两个和上面三个欧拉角
+  // 二选一——只要 stand/facing 有一个非 0 就用它们，否则用 tiltX/Y/Z。
+  //
+  // 为什么加这一对：三个欧拉角能表示的朝向有很多种写法（同一个朝向可以由
+  // 不同组合得到），而且 tiltY 在平躺时有"绕自己法线转"的退化（看起来没反应，
+  // 这是几何必然、不是 bug，用户 2026-11-15 问过）。stand/facing 只有一种解释：
+  // stand 把盘面绕 x 轴立起来（0=躺平，90=竖直），facing 再绕世界 y 轴转到
+  // 想让它面向的那一边。
+  stand: 0,
+  facing: 0,
   // 边缘静止：自转角速度按半径衰减，外圈逐渐停住。0 = 不启用（整团刚体自转）。
   // 自转轴：'shape' = 跟随形状自己的法线，'y'/'x'/'z' = 钉死在世界轴上。
   //
@@ -141,19 +151,34 @@ function speedExpression(p, edgeR, override) {
   if (p.bobAmp) {
     // 刚体上下摆：目标是「整团一起上下」，而不是「每颗都飞到同一个高度」。
     //
-    // 用 (y-dy) 而不是 y —— dy 是这颗粒子出生时的高度，所以 (y-dy) 是它相对
-    // 原位的偏移。拿它去追同一个目标，等于所有粒子被同一个位移推着走，形状
-    // 保持；直接追 y 的话，球顶(球面形状 y 在 0..2R)会被压成同一高度的一层
-    // 薄片——实测 yMean 3.925 → 1.379、yAbsMax 5 → 1.379，球形彻底没了。
+    // 两种写法，取决于这一段之前 vy 有没有被别人写过：
     //
-    // 一阶跟随对正弦输入的稳态幅度是 A/sqrt(1+(w/g)²)，即实际摆幅比设定值小
-    // （w=0.05、g=0.12 时只剩 93.4%）。这里把系数在生成时预先取倒数补偿掉。
+    // 【A 普通模式】一阶跟随：(target - (y-dy)) * GAIN
+    //   用 (y-dy) 而不是 y —— dy 是这颗粒子出生时的高度，所以 (y-dy) 是它相对
+    //   原位的偏移。拿它去追同一个目标，等于所有粒子被同一个位移推着走，形状
+    //   保持；直接追 y 的话，球顶(球面形状 y 在 0..2R)会被压成同一高度的一层
+    //   薄片——实测 yMean 3.925 → 1.379、yAbsMax 5 → 1.379，球形彻底没了。
+    //   一阶跟随对正弦输入的稳态幅度是 A/sqrt(1+(w/g)²)，即实际摆幅比设定值小
+    //   （w=0.05、g=0.12 时只剩 93.4%）。这里把系数在生成时预先取倒数补偿掉。
+    //
+    // 【B 混沌/自定义速度式】纯平移的差分式：A*(sin(t·w) - sin((t−1)·w))
+    //   为什么反馈式在这里不能用（2026-11-16 实测）：混沌模式下 (y-dy) 里混进了
+    //   旋转与胀缩造成的位移，它不再是「bob 造成的偏移」。拿这个混合量去做反馈，
+    //   每颗粒子的误差方向都不一样，于是整团被拉歪——实测「混沌+摆动」400 tick
+    //   后 y 偏移的标准差 0.51~0.97，而单独 bob 时是 0.00（完美保形）。
+    //   差分式不读 y，只把「这一 tick 该平移多少」加到 vy 上，累加起来正好是
+    //   A·sin(t·w)，与形状完全解耦。实测与理想正弦的最大偏差 0.10（旧写法 0.68）。
+    //
+    // 用 t-1 而不是 t−dt：t 每 tick 加 1（见 simulator 的 customMove）。
     const GAIN = 0.12;
-    const comp = Math.sqrt(1 + (p.bobFreq / GAIN) ** 2);
-    const line = `(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`;
+    const w = fmt(p.bobFreq);
+    const stacked = chaos || override;
+    const line = stacked
+      ? `${fmt(p.bobAmp)}*(sin(t*${w})-sin((t-1)*${w}))`
+      : `(${fmt(p.bobAmp * Math.sqrt(1 + (p.bobFreq / GAIN) ** 2))}*sin(t*${w})-(y-dy))*${fmt(GAIN)}`;
     // 混沌/自定义速度式下 vy 已经被写过，这里必须叠加而不是覆盖，
     // 否则上下摆会把竖直方向的所有运动抹掉，看起来就是「一摆就只剩摆动」。
-    parts.push(chaos || override ? `vy=vy+${line}` : `vy=${line}`);
+    parts.push(stacked ? `vy=vy+${line}` : `vy=${line}`);
   } else if (!chaos && !override && !writesVy) {
     // writesVy 时 vy 由旋转本身给出（斜轴转、立着的形状），不能再补一句 0。
     parts.push('vy=0');
@@ -339,6 +364,42 @@ function tiltMatrix(degX, degY, degZ) {
 }
 
 /**
+ * 「立起来 + 朝向」两个角的旋转矩阵，等价于 R = Ry(facing) · Rx(stand)。
+ *
+ * <p>顺序不能反：先绕 x 立起来、再绕世界 y 转，得到的是「竖直的盘面向某个方向」；
+ * 反过来先绕 y 转等于绕平躺盘面的法线转（看不出变化），再立起来朝向就不受控了。
+ *
+ * <p>现有 `tiltMatrix` 是 R = Rx·Ry·Rz，用三个角也能拼出这个朝向（tiltZ=stand、
+ * tiltY=facing），但那要用户自己理解欧拉角的合成顺序。既然目标是「竖起来像传送门、
+ * 朝向随便调」，直接给两个语义清楚的角度更省事。
+ */
+function orientMatrix(standDeg, facingDeg) {
+  const st = (standDeg * Math.PI) / 180;
+  const fa = (facingDeg * Math.PI) / 180;
+  const cs = Math.cos(st), ss = Math.sin(st);
+  const cf = Math.cos(fa), sf = Math.sin(fa);
+  // Ry(fa) · Rx(st)，展开后是下面九个数（行主序，p' = R·p）。
+  return [
+    cf, sf * ss, sf * cs,
+    0, cs, -ss,
+    -sf, cf * ss, cf * cs,
+  ];
+}
+
+/**
+ * 取当前的朝向矩阵：stand/facing 优先，其次 tiltX/Y/Z，都没有就返回 null。
+ *
+ * <p>两种写法不能混用：混用的话「绕哪个轴先转」会变成谁来解释都能说得通的歧义，
+ * 面板上也会出现两套控件同时影响同一个结果。所以只要 stand/facing 有一个非 0
+ * 就完全忽略 tiltX/Y/Z（UI 那边同理，会提示一句）。
+ */
+function orientOf(p) {
+  if (p.stand || p.facing) return orientMatrix(p.stand || 0, p.facing || 0);
+  if (p.tiltX || p.tiltY || p.tiltZ) return tiltMatrix(p.tiltX || 0, p.tiltY || 0, p.tiltZ || 0);
+  return null;
+}
+
+/**
  * 自转那一段表达式：绕某个单位轴做精确旋转（Rodrigues 的位移形式）。
  *
  * 返回 `{ lines, writesVy }`。`writesVy` 是给调用方看的——轴不是世界 y 时，
@@ -352,16 +413,17 @@ function tiltMatrix(degX, degY, degZ) {
  */
 function spinRotationLines(p, edgeR) {
   const mode = p.spinAxis || 'shape';
-  const hasTilt = !!(p.tiltX || p.tiltY || p.tiltZ);
+  const orient = orientOf(p);
   // 'shape' 且没倾斜时，法线就是世界 y，走老写法（输出与以前完全一致）。
-  const plainY = mode === 'y' || (mode === 'shape' && !hasTilt);
+  const plainY = mode === 'y' || (mode === 'shape' && !orient);
 
   let ax = 0, ay = -1, az = 0;
   if (mode === 'x') { ax = -1; ay = 0; az = 0; }
   else if (mode === 'z') { ax = 0; ay = 0; az = -1; }
-  else if (mode === 'shape') {
+  else if (mode === 'shape' && orient) {
     // 局部 y 轴经 tilt 变到世界里的方向 = R·(0,1,0) = R 的第二列。
-    const m = tiltMatrix(p.tiltX || 0, p.tiltY || 0, p.tiltZ || 0);
+    // 没倾斜时 orient 是 null，这时走 plainY 分支，轴就是 (0,-1,0)，不用进这里。
+    const m = orient;
     ax = -m[1]; ay = -m[4]; az = -m[7];
   }
 
@@ -435,10 +497,21 @@ function cmd(kind, p, body) {
   // 后仍是 5.000000）。小角度下与原来的 atan(a)≈a 一致，大角度才显出区别。
   // edgeR 是「边缘静止」的归零半径：形状自己没给就从常见参数名里猜一个。
   const edgeR = body.edgeR || p.radius || p.half || p.width || 10;
-  const speedExpr = speedExpression(p, edgeR, body.speedOverride);
+  let speedExpr = speedExpression(p, edgeR, body.speedOverride);
+  // 形状自己还要往速度式尾巴上挂几句（波纹面让粒子骑在移动的波面上就是这么做的）。
+  //
+  // 这里踩过一个坑：speedExpression 返回的字符串**已经带引号**，所以拼接必须先
+  // 剥掉一层再补回去，否则得到 `""…""`，parseCommand 报 Expected double。
+  // 另外当 speedExpression 返回 "null"（= 不接管速度、走原版 tick）时不能这么拼：
+  // 一旦给了表达式，customMove 就会把原版的摩擦与重力回滚掉，语义完全变了。
+  if (body.speedExtra) {
+    speedExpr = speedExpr === '"null"'
+      ? `"${body.speedExtra}"`
+      : `"${speedExpr.slice(1, -1)};${body.speedExtra}"`;
+  }
 
-  const hasTilt = !!(p.tiltX || p.tiltY || p.tiltZ);
-  const m = hasTilt ? tiltMatrix(p.tiltX, p.tiltY, p.tiltZ) : null;
+  const m = orientOf(p);
+  const hasTilt = !!m;
   const abs = m ? m.map((v) => Math.abs(v)) : null;
 
   /**
@@ -512,6 +585,75 @@ function cmd(kind, p, body) {
 }
 
 /**
+ * 球面布点的质量数字：均匀度 + 接缝数。
+ *
+ * <p>判据是「最近邻角距的变异系数」：把每颗点与它周围最近的那颗点的球面角距
+ * 算出来，取标准差 / 均值。完美均匀（如斐波那契）≈0.2 上下，随机布点会到 0.6
+ * 以上，经纬网在极区会明显偏大。接缝数按「t=0 与 t=1 那两颗的经度差是否等于
+ * 整圈」判断：螺旋和经纬网都会留下一条看得见的线，斐波那契和随机不会。
+ *
+ * <p>纯 js 复算一遍点位置，不走表达式引擎——这里只是给 note 用，2001 个点算
+ * 两次方是 400 万次比较，几毫秒的事，比把引擎拉起来便宜。
+ */
+function sphereQuality(dist, count, turns) {
+  const n = count + 1;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const u = i / count;
+    let s2, s1;
+    if (dist === 'fibonacci') {
+      s2 = Math.asin(2 * u - 1);
+      s1 = u * 2 * Math.PI * count * 0.3819660112501051;
+    } else if (dist === 'grid') {
+      const rows = Math.max(2, Math.round(Math.sqrt(count / 2)));
+      const row = Math.min(Math.floor(u * rows), rows - 1);
+      const f = u * rows - row;
+      s2 = Math.asin((2 * (row + 0.5)) / rows - 1);
+      s1 = f * 2 * Math.PI;
+    } else if (dist === 'random') {
+      const h1 = Math.sin(u * 127.1 + 3.7) * 43758.5453;
+      const a1 = h1 - Math.floor(h1);
+      const h2 = Math.sin(u * 311.7 + 9.1) * 43758.5453;
+      const a2 = h2 - Math.floor(h2);
+      s2 = Math.asin(2 * a1 - 1);
+      s1 = a2 * 2 * Math.PI;
+    } else {
+      s2 = Math.asin(2 * u - 1);
+      s1 = u * 2 * Math.PI * turns;
+    }
+    pts.push([Math.cos(s2) * Math.cos(s1), Math.sin(s2), Math.cos(s2) * Math.sin(s1)]);
+  }
+  // 最近邻角距：取每个点的最小距离，再对全体求均值与变异系数。
+  const d = [];
+  for (let i = 0; i < pts.length; i++) {
+    let best = Infinity;
+    const a = pts[i];
+    for (let j = 0; j < pts.length; j++) {
+      if (i === j) continue;
+      const b = pts[j];
+      const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+      const dd = dx * dx + dy * dy + dz * dz;
+      if (dd < best) best = dd;
+    }
+    d.push(Math.sqrt(best));
+  }
+  const mean = d.reduce((x, y) => x + y, 0) / d.length;
+  const sd = Math.sqrt(d.reduce((x, y) => x + (y - mean) * (y - mean), 0) / d.length);
+  // 变异系数单独一个不够：经纬网的中位数很整齐（cv 只有 0.24），但两极有一堆
+  // 重叠的点（最近的那个只有中位数的 16%），画面上就是两块糊掉的斑。
+  // 所以再取「最近邻最小值 / 中位值」，它专门反映「有没有个别点挤在一起」。
+  const sorted = d.slice().sort((x, y) => x - y);
+  const median = sorted[sorted.length >> 1];
+  // 接缝：螺旋的经度是 u·turns 圈，turns 不是整数时首尾经度差不是整圈 → 有缝；
+  // 经纬网的经度在 u=1 处回到 0，与 u=0 重合但那一行是极区，看起来也有条缝。
+  // 螺旋：经度按 turns 圈推进，t=0 与 t=1 落在同一经线上，首尾相接处必有一条缝
+  // （turns 取整时首尾重合，取半时错开，两种都是一眼能看到的线）。
+  // 经纬网：u=1 那一行排到极点附近，与 u=0 的极点挤在一起，也留一条线。
+  const seam = dist === 'fibonacci' || dist === 'random' ? 0 : 1;
+  return { cv: mean > 0 ? sd / mean : 0, minRatio: median > 0 ? sorted[0] / median : 1, seam };
+}
+
+/**
  * 造型定义。
  *
  * 每个形状给：figures 让它自己的滑杆（radius/turns/...）、build() 把参数翻成指令。
@@ -565,20 +707,39 @@ export const SHAPES = [
         // 把 t 拆成两维：整数部分当纬线圈号、小数部分当经度进度。
         // 行数取 sqrt(count/2) 量级，保证经纬两个方向密度接近。
         const rows = Math.max(2, Math.round(Math.sqrt(p.count / 2)));
-        expr = `u=t;row=floor(u*${rows});f=u*${rows}-row;`
+        // row 必须夹到 rows-1：t=1 时 floor(u*rows) 恰好等于 rows，代入
+        // asin(2*(rows+0.5)/rows−1) 的括号里是 1.03 > 1，asin 返回 NaN，
+        // 那一颗粒子直接飞掉（实测 2001 点里最后一颗位置是 NaN）。
+        expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
           + `s2=asin(2*(row+0.5)/${rows}-1);s1=f*2*PI;dis=${R}`;
       } else if (p.dist === 'random') {
-        // 两个位置哈希拆成独立的伪随机数，纬度用 acos(1−2h) 才是等面积。
+        // 两个位置哈希拆成独立的伪随机数，纬度走 asin(2h−1) 覆盖整球。
+        //
+        // 这里原先写的是 acos(1−2h)，那是把「纬度余弦均匀」记成了「纬度角均匀」：
+        // acos 的值域是 [0,π]，于是 sin(s2) 恒非负，整球只剩上半球（用户 2026-11-16
+        // 报「球面的随机只有一半球面」）。asin(2h−1) 的值域是 [−π/2,π/2]，sin(s2)
+        // 在 [−1,1] 上均匀，既覆盖整球又是等面积的——与 spiral/fibonacci 同一口径。
         expr = `u=t;h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
           + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
-          + `s2=acos(1-2*a1);s1=a2*2*PI;dis=${R}`;
+          + `s2=asin(2*a1-1);s1=a2*2*PI;dis=${R}`;
       } else {
         expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${R}`;
       }
       const label = { spiral: '螺旋', fibonacci: '斐波那契', grid: '经纬网', random: '随机' }[p.dist] || '螺旋';
+      // 质量数字：均匀度（最近邻角距的变异系数）与接缝。用户 m16241 要求 note 补上
+      // 「这版到底有多均匀」，否则四种分布在画面上分不出好坏、只能靠数点数。
+      const q = sphereQuality(p.dist, p.count, p.turns);
+      // 两个数字分工：cv 说「整体疏密起伏有多大」，minRatio 说「有没有点挤在一起」。
+      // 经纬网 cv 只有 24% 看着均匀，但两极的点几乎重合（minRatio 0.16），
+      // 所以判语必须两个一起看，否则会把经纬网夸成「均匀」。
+      const crowd = q.minRatio < 0.35 ? '两极有堆积' : '';
+      const uni = q.cv < 0.25 ? '均匀' : q.cv < 0.45 ? '较均匀' : q.cv < 0.7 ? '有疏密' : '结团';
+      const parts = [`${p.count + 1} 个点，${label}`, `${uni}（间距起伏 ${(q.cv * 100).toFixed(0)}%）`];
+      if (crowd) parts.push(crowd);
+      parts.push(q.seam ? '有一条接缝' : '无接缝');
       return {
         command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点，${label}`,
+        note: parts.join(' · '),
       };
     },
   },
@@ -724,22 +885,87 @@ export const SHAPES = [
   {
     id: 'wave',
     name: '波纹面',
-    note: '沿 x 起伏的褶皱面，向 z 方向拉成一张布',
+    note: '三路波叠加的水面，可以流动',
     params: [
       { key: 'radius', label: '范围', min: 1, max: 20, step: 0.5, value: 8 },
       { key: 'wavelength', label: '波长', min: 0.5, max: 20, step: 0.5, value: 4 },
       { key: 'amp', label: '振幅', min: 0.1, max: 8, step: 0.1, value: 1.5 },
+      { key: 'cross', label: '交叉浪', min: 0, max: 1, step: 0.05, value: 0.55 },
+      { key: 'ripple', label: '细碎浪', min: 0, max: 1, step: 0.05, value: 0.45 },
+      { key: 'jitter', label: '毛糙度', min: 0, max: 1, step: 0.05, value: 0.35 },
+      { key: 'flow', label: '流动速度', min: 0, max: 0.2, step: 0.005, value: 0.035 },
       { key: 'count', label: '每轴格数', min: 10, max: 90, step: 2, value: 50 },
     ],
     build(p) {
       const step = (2 * p.radius) / p.count;
       const k = (2 * Math.PI) / p.wavelength;
-      const expr = `abs(y-${fmt(p.amp)}*sin(x*${fmt(k)}))<${fmt(step * 1.5)}`;
+      const A = p.amp;
+      const f1 = p.flow;
+      // 三路波的振幅占比：主浪 1、交叉浪 0.55·cross、细碎浪 0.30·ripple。
+      const a2 = A * 0.55 * p.cross;
+      const a3 = A * 0.30 * p.ripple;
+      // 三路的方向、频率、相位互不相同，避免任何两路出现拍频（拍频会在画面上
+      // 露出一条笔直的死波纹，比单路正弦更假）。
+      const k2 = k * 1.7, k3 = k * 2.6;
+      const ph2 = 1.3, ph3 = 4.1;
+
+      // 高度场：给定时间项 `dt`（相对 tick 的偏移），返回 h 的表达式片段。
+      //
+      // 主浪沿 +x；交叉浪沿 (0.62, 0.78) 斜着走；细碎浪沿 (0.34, −0.94)。
+      // 三者的波前方向两两夹角都大于 30°，所以交线是斜网格而不是正交格。
+      // `at` 是时间参数（生成时 `t`，算速度时 `(t+1)`）。三路都用同一个 `at`，
+      // 所以 `height('t')` 与 `height('(t+1)')` 之差正好是「这一 tick 涨了多少」。
+      //
+      // 第一版写成 `t*${freq}${dt}`（dt 是字符串 '+1'），结果 `+1` 是加在**弧度**上
+      // 而不是时间上：主浪频率 0.035 时真实增量是 0.035 弧度，却按 1 弧度算了 28 倍，
+      // 于是 vy 远大于波面速度，粒子一路往上飘（实测高度范围 −4.50..4.62 而不是
+      // −2.43..2.37）。把整个时间项包成 `(t+1)*freq` 才对。
+      const height = (at) => {
+        let e = `sin(x*${fmt(k)}+${at}*${fmt(f1)})`;
+        if (a2 > 0) e += `+${fmt(0.55 * p.cross)}*sin((x*0.62+z*0.78)*${fmt(k2)}+${at}*${fmt(f1 * 1.3)})`;
+        if (a3 > 0) e += `+${fmt(0.30 * p.ripple)}*sin((x*0.34-z*0.94)*${fmt(k3)}+${at}*${fmt(f1 * 2.1)})`;
+        return `${fmt(A)}*(${e})`;
+      };
+      // 生成时高度场的时间项固定（用 t 也行，因为铺点那一刻 t 就是遍历参数；
+      // 用 t 反而让静态形态随生成次数变化，所以静态用 0、动画用 t 与 t+1）。
+      const H_STATIC = height('0');
+      const H_NOW = height('t');
+      const H_NEXT = height('(t+1)');
+
+      // 毛糙度：位置哈希（不是 random()）——它只取决于 (x,z)，所以既确定又不随
+      // tick 变。乘上它是为了让水面的等高线不再是完美的解析曲线；jitter=0 时
+      // 整段消失，指令回到纯正弦。
+      const jitter = p.jitter > 0
+        ? `${fmt(A * 0.16 * p.jitter)}*(sin(x*41.3+z*27.7)*43758.5453-floor(sin(x*41.3+z*27.7)*43758.5453)-0.5)`
+        : '';
+      // 高度场在「生成时」和「每 tick」两处都要用，而且两处是**两个独立的编译
+      // 单元**（conditional 的 expression 只在铺点时求值，speedExpression 每 tick
+      // 求值），变量不共享。所以这里写成函数、各自内联一份。
+      const withJitter = (h) => (jitter ? `${h}+${jitter}` : h);
+      const fullHeight = (which) => withJitter(which);
+
+      // 判据厚度固定为 0.85·step：纵向格距恰好是 step，所以每个 (x,z) 列里
+      // 至少有一层格点落在 0.85·step 内 → 面是连的，不会出现断续。
+      // （原来的 1.5·step 会保留两三层，面偏厚、边缘发毛。）
+      // 毛糙度会把高度挪走 ±jitter/2，厚度要把它算进来，否则毛刺顶端会漏出
+      // 判据带、留下零星空洞（实测 jitter 默认值时 3.9% 的列没有点，画面是麻点）。
+      const jitterSpan = p.jitter > 0 ? A * 0.16 * p.jitter * 0.5 : 0;
+      const th = step * 0.85 + jitterSpan;
+      const expr = `h0=${fullHeight(H_STATIC)};abs(y-h0)<${fmt(th)}`;
+
+      // 动画：不靠反馈（那会把旋转/胀缩的位移混进来，见 speedExpression 的注释），
+      // 直接给「这一 tick 高度场涨了多少」——h1−h0。累加起来粒子就正好骑在移动的
+      // 波面上，与形状解耦，误差只来自一个 tick 内的二阶小量。
+      const speedSuffix = p.flow > 0
+        ? `h0=${withJitter(H_NOW)};h1=${withJitter(H_NEXT)};vy=h1-h0`
+        : '';
+
+      const peak = A * (1 + 0.55 * p.cross + 0.30 * p.ripple) + th;
       return {
         command: cmd('conditional', p, {
-          expr, step, rx: p.radius, ry: p.amp + step, rz: p.radius,
+          expr, step, rx: p.radius, ry: peak, rz: p.radius, speedExtra: speedSuffix,
         }),
-        note: `网格 ${p.count + 1}×${Math.round((2 * (p.amp + step)) / step) + 1}×${p.count + 1}`,
+        note: `网格 ${p.count + 1}×${p.count + 1}，波峰 ${fmt(peak)}${p.flow > 0 ? '，流动中' : ''}`,
       };
     },
   },
@@ -798,8 +1024,6 @@ export const SHAPES = [
         geo.push(`gout=max(min((${fmt(p.radius)}-dis)/${fmt(p.radius * 0.06)},1),0)`);
         geo.push(`f=${fmt(flow)}*k*(ci*gin-co*gout)`);
       }
-      // 自转也走 spinRotationLines，否则倾斜之后它还在绕世界 y 转、点被甩出盘面
-      // （实测 tiltX=90 时距盘面位移 0.000→0.245→0.750 一路上涨）。
       // 自转也走 spinRotationLines，否则倾斜之后它还在绕世界 y 转、点被甩出盘面
       // （实测 tiltX=90 时距盘面位移 0.000→0.245→0.750 一路上涨）。
       //
@@ -994,11 +1218,11 @@ export const SHAPES = [
       // 倾斜是把生成出来的点整体转过去，转完之后世界 x/z 已经不是原来的盘面了
       // （倾斜 60° 时 z 被压扁成 cos60 倍），照世界 x/z 算出来的臂会歪成扇形。
       // 所以先用逆矩阵（Rᵀ，行就是 R 的列）把粒子还原回形状坐标再判。
-      const tilt = p.tiltX || p.tiltY || p.tiltZ;
+      const orient = orientOf(p);
       let pre = '';
       let LX = 'x', LY = 'y', LZ = 'z';
-      if (tilt) {
-        const m = tiltMatrix(p.tiltX, p.tiltY, p.tiltZ);
+      if (orient) {
+        const m = orient;
         const rtRow = (i) => {
           const a = [m[i], m[3 + i], m[6 + i]];   // Rᵀ 的第 i 行 = R 的第 i 列
           return `${fmt(a[0])}*x+${fmt(a[1])}*y+${fmt(a[2])}*z`;

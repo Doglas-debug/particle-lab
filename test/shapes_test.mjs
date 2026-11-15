@@ -530,4 +530,146 @@ console.log('\n== 光的旋臂 ==');
   }
 }
 
+// == 混沌 + 弹性 + 上下摆动：三者同时开时形状不许被拉歪 ==
+//
+// 这一节测 2026-11-16 修的那处。摆动原来写的是**反馈式**
+// `vy=(A·sin(t·w)-(y-dy))*0.12`，单独用是完美的（sd 0.00）；但混沌模式下
+// `(y-dy)` 里混进了旋转与胀缩造成的位移，它不再是「摆动造成的偏移」，拿混合量
+// 做反馈就变成每颗粒子朝不同方向纠偏，整团被拉歪（实测 sd 0.51/0.97/0.63）。
+// 修法是混沌时改用纯平移的差分式，不读 y。判据：摆动幅度够大 + 形状 sd 不爆。
+{
+  console.log('\n== 混沌+弹性+摆动 ==');
+  const ok = (cond, label) => {
+    if (!cond) bad++;
+    console.log(`${cond ? '✓' : '✗'} ${label}`);
+  };
+
+  // 用「相对出生点的 y 偏移」衡量摆动幅度，用它的标准差衡量形状是否被拉歪。
+  function bobStats(patch) {
+    const shape = findShape('sphere');
+    const v = { ...defaultValues(shape), radius: 5, count: 300, ...patch };
+    const cmd = buildShapeCommand('sphere', v).command;
+    const sim = createSimulation(parseCommand(upgradeLegacyCommand('/' + cmd)), { origin: [0, 0, 0], seed: 7 });
+    const ys = [];
+    const sds = [];
+    for (let t = 0; t < 400; t++) {
+      sim.step();
+      if (t % 25 === 0 && sim.particles.length) {
+        const offs = sim.particles.map((q) => q.y - q.cy - (q.initialY ?? 0));
+        const m = offs.reduce((a, b) => a + b, 0) / offs.length;
+        ys.push(m);
+        sds.push(Math.sqrt(offs.reduce((a, b) => a + (b - m) ** 2, 0) / offs.length));
+      }
+    }
+    // 中位 sd 忽略起步阶段（前两帧还在建立）
+    const tail = sds.slice(2).sort((a, b) => a - b);
+    return { amp: Math.max(...ys) - Math.min(...ys), sd: tail[tail.length >> 1] ?? 0, errors: sim.errors };
+  }
+
+  const solo = bobStats({ bobAmp: 2 });
+  ok(solo.sd < 0.05 && solo.amp > 3, `只开摆动：幅度 ${solo.amp.toFixed(2)}、偏移 sd ${solo.sd.toFixed(3)}（保形）`);
+
+  const both = bobStats({ bobAmp: 2, chaosWobble: 1.0, breath: 0.26 });
+  ok(both.errors.length === 0, '三者同时开不报错');
+  ok(both.amp > 3, `三者同时开时摆动仍然明显：幅度 ${both.amp.toFixed(2)}（不能用反馈式，会只剩 3.5 且被拉歪）`);
+  // 混沌本身就会改朝向（sd 基线 ~2.6），所以判据是「不比纯混沌差太多」
+  const chaosOnly = bobStats({ chaosWobble: 1.0, breath: 0.26 });
+  ok(both.sd < chaosOnly.sd * 1.35,
+    `形状没被摆动拉歪：sd ${both.sd.toFixed(2)} vs 纯混沌 ${chaosOnly.sd.toFixed(2)}`);
+}
+
+// == 球面四种分布 ==
+//
+// 2026-11-16 修的两处：①random 分支曾用 acos(1-2h)，值域 [0,π] → sin 恒非负，
+// 整球只剩上半球；②grid 分支 t=1 时 row 越界一格，asin 参数 >1 返回 NaN，
+// 最后一颗点飞掉。判据：四种分布都必须覆盖整球（上下半球点数接近），且无 NaN。
+{
+  console.log('\n== 球面四种分布 ==');
+  const ok = (cond, label) => {
+    if (!cond) bad++;
+    console.log(`${cond ? '✓' : '✗'} ${label}`);
+  };
+  for (const dist of ['spiral', 'fibonacci', 'grid', 'random']) {
+    const shape = findShape('sphere');
+    const v = { ...defaultValues(shape), dist };
+    const cmd = buildShapeCommand('sphere', v).command;
+    const sim = createSimulation(parseCommand(upgradeLegacyCommand('/' + cmd)), { seed: 3 });
+    for (let t = 0; t < 30 && !sim.pending; t++) sim.step();
+    const ps = sim.particles.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z));
+    const up = ps.filter((q) => q.y > 0).length;
+    const down = ps.filter((q) => q.y < 0).length;
+    const bad3d = sim.particles.length - ps.length;
+    const whole = ps.length > 1000 && up > down * 0.75 && down > up * 0.75 && bad3d === 0;
+    ok(whole, `${dist.padEnd(9)} 整球 ${ps.length} 点，上 ${up} / 下 ${down}，非法坐标 ${bad3d}`);
+  }
+}
+
+// == 立起来 / 朝向：两个角替代三个欧拉角 ==
+//
+// 用户 m16241 要的「朝向两角语义」。stand 把盘面绕 x 轴立起来（0=躺平、90=竖直），
+// facing 再绕世界 y 轴转到想面向的一边。判据三条：语义正确、与旧三轴兼容、
+// stand/facing 一旦非 0 就完全接管（不能两套同时生效）。
+{
+  console.log('\n== 立起来 / 朝向 ==');
+  const ok = (cond, label) => {
+    if (!cond) bad++;
+    console.log(`${cond ? '✓' : '✗'} ${label}`);
+  };
+
+  // 测「点落在哪个平面」：心形原本躺在 xz（y 全 0），stand=90 之后应变成 x≈0。
+  function spread(shapeId, patch) {
+    const shape = findShape(shapeId);
+    const v = { ...defaultValues(shape), ...patch };
+    const cmd = buildShapeCommand(shapeId, v).command;
+    const sim = createSimulation(parseCommand(upgradeLegacyCommand('/' + cmd)), { origin: [0, 0, 0], seed: 5 });
+    for (let t = 0; t < 30 && !sim.pending; t++) sim.step();
+    const ps = sim.particles;
+    const avg = (f) => ps.reduce((s, p) => s + Math.abs(f(p)), 0) / (ps.length || 1);
+    return { nx: avg((p) => p.x), ny: avg((p) => p.y), nz: avg((p) => p.z), n: ps.length, errors: sim.errors };
+  }
+
+  // 1) 心形 stand=90 应立起来。
+  //
+  // stand 绕的是 **x 轴**，所以立起来之后：x 不变（心形的横向）、y 被转没了、
+  // z 接住原来的 y。第一版断言写成「|x| 变 0」是错的——那是绕 y 轴转才有的效果，
+  // 而绕 x 轴转不改 x。判据必须对着旋转轴来写，不能凭「竖起来」这个词想当然。
+  const flat = spread('heart', {});
+  const up = spread('heart', { stand: 90 });
+  ok(Math.abs(up.nx - flat.nx) < 0.4, `立起来（绕 x）不动横向：|x| ${flat.nx.toFixed(2)} → ${up.nx.toFixed(2)}`);
+  ok(up.ny < 0.2 && flat.ny > 2, `立起来之后 |y| 归零：${flat.ny.toFixed(2)} → ${up.ny.toFixed(2)}`);
+  ok(Math.abs(up.nz - flat.ny) < 0.5, `原来的 |y| 转到了 |z| 上：${flat.ny.toFixed(2)} → ${up.nz.toFixed(2)}`);
+  ok(up.n > 0 && up.errors.length === 0, '立起来之后仍有粒子且无报错');
+
+  // 1b) facing 是绕世界 y 转：立起来之后再转，|x| 与 |z| 会互换量级
+  {
+    const a = spread('heart', { stand: 90 });
+    const b = spread('heart', { stand: 90, facing: 90 });
+    ok(Number.isFinite(b.nx) && b.nx > 2, `facing=90 把竖起的盘面转到侧对：|x| ${a.nx.toFixed(2)} → ${b.nx.toFixed(2)}`);
+  }
+
+  // 2) facing 单独用也会转（stand=0 的平躺盘绕 y 转，几何上等于绕自己法线转，
+  //    但指令必须真的变了，否则 UI 上会是个死滑杆）
+  {
+    const a = buildShapeCommand('lightarm', { ...defaultValues(findShape('lightarm')) }).command;
+    const b = buildShapeCommand('lightarm', { ...defaultValues(findShape('lightarm')), facing: 40 }).command;
+    ok(a !== b, 'facing 单独有非 0 值时确实改变了指令（不是死滑杆）');
+  }
+
+  // 3) 与旧三轴兼容：stand=90 与 tiltX=90 生成同一条指令
+  {
+    const dv = defaultValues(findShape('lightarm'));
+    const a = buildShapeCommand('lightarm', { ...dv, stand: 90 }).command;
+    const b = buildShapeCommand('lightarm', { ...dv, tiltX: 90 }).command;
+    ok(a === b, 'stand=90 与 tiltX=90 生成同一条指令（旧参数继续有效）');
+  }
+
+  // 4) 两套混用时 stand/facing 完全接管（tilt 被忽略）
+  {
+    const dv = defaultValues(findShape('lightarm'));
+    const a = buildShapeCommand('lightarm', { ...dv, stand: 30, tiltX: 90 }).command;
+    const b = buildShapeCommand('lightarm', { ...dv, stand: 30 }).command;
+    ok(a === b, 'stand 非 0 时 tilt 被忽略（不会两套同时生效）');
+  }
+}
+
 process.exitCode = bad === 0 ? 0 : 1;
