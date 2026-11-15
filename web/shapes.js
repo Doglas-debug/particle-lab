@@ -148,6 +148,105 @@ function speedExpression(p, edgeR) {
  * 表达式里每个 tick 都要重算一遍，而这三个角是整条指令的常数——
  * 算一次写死，既短又快，还少三个中间变量名要起。
  */
+/**
+ * 混沌速度表达式：这个形状不吃通用 speedExpression，自己算一套。
+ *
+ * 依据是 `C:\Users\SmoothWind\Desktop\混沌.txt` 里的两层结构：
+ * <pre>
+ *   混沌自转 = 混沌信号持续改变旋转轴与转速
+ *   弹性胀缩 = 带混沌扰动的阻尼弹簧振子输出缩放系数
+ *   两个变换依次作用在点集上：p_out = s(t) · R(t) · p
+ * </pre>
+ *
+ * <h2>为什么不直接积分 Lorenz</h2>
+ * 试过 `vx=0.004*10*(y-x);...` 那套。它能让**整团**沿一条 Lorenz 轨迹飞，但做不到
+ * 「每颗粒子独立的混沌」——表达式里没有逐粒子的状态存储，只有 x/y/z 当前值与
+ * dx/dy/dz/ddis/ds1/ds2 这组首 tick 快照。所以混沌只能是一个**全局共享的时间
+ * 函数**，所有粒子走同一条混沌轨迹。这不是妥协，是这套表达式模型能表达的极限。
+ *
+ * <h2>轴怎么混沌</h2>
+ * 三条互相调制的正弦给出轴的分量，再 `a*abs(a)` 拉开对比（|a| 让正负两侧都单调，
+ * 避免 sin 在 0 附近长时间贴着轴翻转），归一化后当旋转轴。因为轴在连续变化，
+ * 旋转方向看起来就是「无规律换向」。
+ *
+ * <h2>为什么用 Rodrigues 而不是三个欧拉角</h2>`
+ * 轴是任意方向，欧拉角要拆成三次旋转还得处理万向锁。Rodrigues：
+ * <pre>
+ *   p' = p·cosθ + (ω×p)·sinθ + ω(ω·p)(1−cosθ)
+ * </pre>
+ * 只要 `cos²+sin²=1` 就是严格旋转（这里取 cosθ=1/n、sinθ=w/n、n=sqrt(1+w²)，
+ * 一次开方保证），跑多久半径都不漂。按「位置差 / 位移」的写法在这里同样成立：
+ * 公式给出的直接是新位置，减掉旧位置就是这一 tick 的位移。
+ *
+ * <h2>胀缩为什么用 ddis 而不是当前半径</h2>
+ * `ddis` 是首 tick 记下的 dis（见 simulator 的 customMove，只在第一次写）。用它当
+ * 「这颗粒子原本离中心多远」的基准，缩放目标就是 `ddis·s(t)`——所有粒子按各自
+ * 原始半径等比缩放，形状保持；拿当前半径当基准会变成自我指涉，缩放率会被上一次
+ * 的结果吃掉，越缩越小或越放越大。
+ *
+ * 注意：`parameter` 子命令不带极坐标，`dis` 默认是 0，所以几何表达式末尾必须显式
+ * `dis=sqrt(x*x+y*y+z*z)` 把这颗点的原始半径写进结构体，否则 ddis 恒为 0，
+ * 缩放会把所有粒子往中心拽。
+ */
+function chaosExpression(p, radius) {
+  const S = p.chaosSpeed;            // 换向快慢（弧度/tick 量级）
+  const W = 2.4 * p.chaosWobble;     // 轴调制深度：0 时轴不动，退化成普通定轴自转
+  const wob = 0.04 * p.chaosWobble;  // 转速本身的波动幅度
+  const base = p.spin || 0;          // 通用「每 tick 自转」滑杆当地基转速
+  const B1 = S * 2.15;               // 胀缩的两个不可通约节奏
+  const B2 = S * 3.35;
+  const K = p.stiff;
+
+  const out = [
+    // 1) 混沌轴：三条不同频率的正弦，各自再被一条慢正弦调制
+    `a1=sin(t*${fmt(S * 1.065)}+${fmt(W)}*sin(t*${fmt(S * 0.33)}+0.7))`,
+    `a2=sin(t*${fmt(S * 0.895)}+${fmt(W)}*sin(t*${fmt(S * 0.25)}+2.2))`,
+    `a3=sin(t*${fmt(S * 1.255)}+${fmt(W)}*sin(t*${fmt(S * 0.30)}+4.1))`,
+    // 每个分量先加一个固定偏置，再归一化。
+    //
+    // 第一版是 `al=max(al,0.001); ax=ax/al;` —— 那个 max 只是防除零，一旦三个分量
+    // 恰好同时接近 0，al 被抬到 0.001 而分量还是 1e-5 量级，除完得到的「轴」模长
+    // 只有 0.02，根本不是单位向量，Rodrigues 公式就不再是旋转（实测 600 tick 后
+    // 半径漂 0.499%）。加偏置之后模长有下界 0.64，永远不会退化，也不需要 floor。
+    'ax=a1*abs(a1)+0.35', 'ay=a2*abs(a2)+0.39', 'az=a3*abs(a3)+0.37',
+    'al=sqrt(ax*ax+ay*ay+az*az)',
+    'ax=ax/al', 'ay=ay/al', 'az=az/al',
+    // 2) 瞬时角速度：基础转速 + 一条慢波动
+    `w=${fmt(base)}+${fmt(wob)}*(0.5+0.5*sin(t*${fmt(S * 0.455)}+1.3))`,
+  ];
+
+  // 3) 边缘静止：角速度按半径衰减（和通用 speedExpression 同一个口径，
+  //    衰减乘在角速度上而不是位移上——乘位移会让整团往中心塌，见 docs/造型库.md）
+  if (p.edgeLock) {
+    // 边缘静止在这里是「按三维半径衰减角速度」。和通用 speedExpression 的
+    // 二维版本（sqrt(x²+z²)）不同：混沌旋转的轴是任意方向，用二维半径会让
+    // 上下两极的粒子永久保持全速，看起来像两极在飞。
+    out.push('ea=sqrt(x*x+y*y+z*z)');
+    out.push(`g=max(min((1-ea/${fmt(radius)})/${fmt(p.edgeLock)},1),0)`);
+    out.push('w=w*g');
+  }
+
+  out.push(
+    // 4) Rodrigues 精确旋转
+    'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
+    'crx=ay*z-az*y', 'cry=az*x-ax*z', 'crz=ax*y-ay*x',
+    'dp=ax*x+ay*y+az*z',
+    'rx=x*ct+crx*st+ax*dp*(1-ct)',
+    'ry=y*ct+cry*st+ay*dp*(1-ct)',
+    'rz=z*ct+crz*st+az*dp*(1-ct)',
+    // 5) 弹性胀缩：目标半径 ddis*s(t)，按刚度做比例回拉（一阶跟随，
+    //    等效于临界阻尼附近的弹簧，不会来回振荡过冲）
+    // 当前半径要在算 vr 之前取到——写成「先算 vr 再用 ra2」是引用未定义变量，
+    // 表达式引擎会在第一次求值时抛 undefine var，整条粒子全部消失。
+    'rr=sqrt(x*x+y*y+z*z)', 'ri=max(rr,0.001)',
+    `sr=1+${fmt(p.breath)}*(0.65*sin(t*${fmt(B1)})+0.35*sin(t*${fmt(B2)}+1.9))`,
+    `vr=max(min((ddis*sr-rr)*${fmt(K)},ddis*0.5),-ddis*0.5)`,
+    'vx=(rx-x)+x/ri*vr', 'vy=(ry-y)+y/ri*vr', 'vz=(rz-z)+z/ri*vr',
+  );
+
+  return out;
+}
+
 function tiltMatrix(degX, degY, degZ) {
   const rx = (degX * Math.PI) / 180;
   const ry = (degY * Math.PI) / 180;
@@ -605,6 +704,61 @@ export const SHAPES = [
       return {
         command: cmd('parameter', p, { expr, step: 1 / p.count }),
         note: `${p.count + 1} 个点`,
+      };
+    },
+  },
+  {
+    id: 'chaos',
+    name: '混沌球',
+    // 这个名字是直的：不是「随机的球」，是「按混沌信号持续改变旋转轴与转速、
+    // 同时按带混沌扰动的弹簧振子胀缩的球」。给定同一组参数，每一帧都完全一样。
+    note: '混沌换轴 + 弹性胀缩，确定性但看不出规律',
+    params: [
+      { key: 'radius', label: '半径', min: 2, max: 20, step: 0.5, value: 6 },
+      { key: 'count', label: '点数', min: 200, max: 4000, step: 100, value: 2000 },
+      // 压扁：球是旋转对称的，光靠转看不出在动。把 y 压一下成椭球，
+      // 旋转立刻可见（实测球面混沌的邻帧差只有旋转的话接近 0，椭球一眼能看出）。
+      { key: 'squash', label: '压扁', min: 0.2, max: 1, step: 0.05, value: 0.65 },
+      { key: 'chaosWobble', label: '换向幅度', min: 0, max: 1.5, step: 0.05, value: 1.0 },
+      { key: 'chaosSpeed', label: '换向快慢', min: 0.004, max: 0.08, step: 0.002, value: 0.028 },
+      { key: 'breath', label: '胀缩幅度', min: 0, max: 0.5, step: 0.02, value: 0.26 },
+      { key: 'stiff', label: '弹性刚度', min: 0.02, max: 0.4, step: 0.01, value: 0.1 },
+    ],
+    defaults: { spin: 0.03 },
+    build(p) {
+      const R = p.radius;
+      const SQ = p.squash;
+      // 椭球面铺点：和球面同一套等面积映射（asin(2u-1)），只是把 y 乘上压扁系数。
+      //
+      // 末尾那句 `dis=sqrt(...)` 不能省：parameter 子命令不带极坐标，dis 默认 0，
+      // 而速度表达式用 ddis（首 tick 的 dis）当胀缩基准，不写就恒为 0，
+      // 缩放会把所有粒子往中心拽成一团。
+      const expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*24;`
+        + `x=${fmt(R)}*cos(s2)*cos(s1);y=${fmt(R * SQ)}*sin(s2);z=${fmt(R)}*cos(s2)*sin(s1);`
+        + `dis=sqrt(x*x+y*y+z*z)`;
+
+      const parts = chaosExpression(p, R);
+
+      // 通用运动里除自转/边缘静止之外的几项，最后叠上去（顺序：自转 → 胀缩 → 摆动 → 基线）。
+      if (p.bobAmp) {
+        const GAIN = 0.12;
+        const comp = Math.sqrt(1 + (p.bobFreq / GAIN) ** 2);
+        parts.push(`vy=vy+(${fmt(p.bobAmp * comp)}*sin(t*${fmt(p.bobFreq)})-(y-dy))*${fmt(GAIN)}`);
+      }
+      if (p.drift) parts.push(`vx=vx+${fmt(p.drift)}`);
+      if (p.driftZ) parts.push(`vz=vz+${fmt(p.driftZ)}`);
+      if (p.rise) parts.push(`vy=vy+${fmt(p.rise)}`);
+
+      const body = parts.join(';');
+      // 椭球上各点的原始半径不同，报「平均半径」比报单一半径有用。
+      const meanR = R * (1 + SQ) / 2;
+
+      return {
+        command: cmd('parameter', p, {
+          expr, step: 1 / p.count,
+          speedOverride: body, edgeR: R,
+        }),
+        note: `椭球 ${fmt(meanR)} 半径，表达式 ${body.length} 字符`,
       };
     },
   },

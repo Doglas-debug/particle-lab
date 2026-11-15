@@ -244,4 +244,87 @@ for (const lock of [0, 0.5, 1]) {
     + `（${(rel * 100).toFixed(3)}%）；内圈 ${avg(deg[0]).toFixed(1)}° 外圈 ${avg(deg[1]).toFixed(1)}°`);
 }
 
+// ---------------------------------------------------------------------------
+// 混沌球：形状必须守恒、画面必须真的在变、参数必须各管一段
+//
+// 三条都是被实测逼出来的：
+//   1. `ddis` 是首 tick 的 dis（customMove 只在第一次写），parameter 子命令不带
+//      极坐标，不显式写 `dis=sqrt(...)` 的话 ddis 恒为 0，弹性胀缩会把所有粒子
+//      往中心拽成一团 —— 这里用「半径标准差不能涨」钉住它。
+//   2. 球是旋转对称的，只看半径守恒的话「根本没动」也能通过。所以要另外量
+//      **相邻帧点云的 RMS 位移**：静止形状是 0，混沌形状必须有明显数值。
+//   3. 关掉换向幅度 + 胀缩幅度之后，它必须退化成「定轴匀速自转」——这是
+//      正交性检查：混沌项不该在参数归零时还偷偷产生运动。
+// ---------------------------------------------------------------------------
+console.log('\n== 混沌球 ==');
+{
+  const mk = (over) => {
+    const shape = SHAPES.find((x) => x.id === 'chaos');
+    const values = { ...defaultValues(shape), ...over };
+    const { command } = buildShapeCommand('chaos', values);
+    return createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 12345 });
+  };
+  const frame = (sim) => sim.particles.filter((p) => !p.dead).map((p) => [p.x, p.y, p.z]);
+  const radiusStats = (fs) => {
+    const r = fs.map((v) => Math.hypot(v[0], v[1], v[2]));
+    const m = r.reduce((a, b) => a + b, 0) / r.length;
+    const sd = Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / r.length);
+    return { mean: m, sd };
+  };
+  const frameRms = (a, b) => {
+    if (!a.length || a.length !== b.length) return 0;
+    let s = 0;
+    for (let i = 0; i < a.length; i++) {
+      s += (a[i][0] - b[i][0]) ** 2 + (a[i][1] - b[i][1]) ** 2 + (a[i][2] - b[i][2]) ** 2;
+    }
+    return Math.sqrt(s / a.length);
+  };
+
+  // 1) 混沌形状跑 900 tick：粒子数不减、半径分布不散开
+  const sim = mk({});
+  sim.step();
+  const fs0 = frame(sim);
+  for (let t = 0; t < 900; t++) sim.step();
+  const fs1 = frame(sim);
+  const st0 = radiusStats(fs0);
+  const st1 = radiusStats(fs1);
+  const keepN = fs1.length === fs0.length;
+  // 标准差允许涨一点（胀缩会短暂拉开分布），但不能翻倍 —— 翻倍就是塌了或炸了
+  const keepShape = st1.sd < st0.sd * 1.6 && st1.mean > st0.mean * 0.55 && st1.mean < st0.mean * 1.6;
+  if (!keepN || !keepShape) bad++;
+  console.log(`${keepN && keepShape ? '✓' : '✗'} 900 tick：${fs0.length} → ${fs1.length} 颗，`
+    + `半径 ${st0.mean.toFixed(3)}±${st0.sd.toFixed(3)} → ${st1.mean.toFixed(3)}±${st1.sd.toFixed(3)}`);
+
+  // 2) 画面得真的在动
+  const sim2 = mk({});
+  sim2.step();
+  let prev = frame(sim2);
+  let acc = 0;
+  let cnt = 0;
+  for (let t = 0; t < 240; t++) {
+    sim2.step();
+    const cur = frame(sim2);
+    if (cur.length === prev.length) {
+      acc += frameRms(prev, cur);
+      cnt++;
+    }
+    prev = cur;
+  }
+  const rms = acc / Math.max(cnt, 1);
+  const moving = rms > 0.05;
+  if (!moving) bad++;
+  console.log(`${moving ? '✓' : '✗'} 邻帧点云 RMS = ${rms.toFixed(4)}（静止形状为 0）`);
+
+  // 3) 混沌项归零 → 退回定轴匀速自转，半径严格守恒
+  const sim3 = mk({ chaosWobble: 0, breath: 0, spin: 0.1 });
+  sim3.step();
+  const a0 = frame(sim3).map((v) => Math.hypot(v[0], v[1], v[2]));
+  for (let t = 0; t < 600; t++) sim3.step();
+  const a1 = frame(sim3).map((v) => Math.hypot(v[0], v[1], v[2]));
+  const drift = a1.reduce((a, b, i) => a + Math.abs(b - a0[i]) / a0[i], 0) / a1.length;
+  const rigid = drift < 1e-3;
+  if (!rigid) bad++;
+  console.log(`${rigid ? '✓' : '✗'} 关掉混沌项（spin=0.1）：600 tick 半径平均相对变化 ${(drift * 100).toFixed(4)}%`);
+}
+
 process.exitCode = bad === 0 ? 0 : 1;
