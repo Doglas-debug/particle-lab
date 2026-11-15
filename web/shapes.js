@@ -821,6 +821,8 @@ export const SHAPES = [
       { key: 'thick', label: '盘厚', min: 0, max: 2, step: 0.05, value: 0.45 },
       { key: 'core', label: '银心占比', min: 0.02, max: 0.4, step: 0.01, value: 0.16 },
       { key: 'pattern', label: '臂转速', min: 0, max: 0.3, step: 0.01, value: 0.05 },
+      { key: 'haze', label: '星尘底噪', min: 0, max: 0.14, step: 0.005, value: 0.06 },
+      { key: 'volume', label: '体积感', min: 0, max: 1, step: 0.05, value: 0.45 },
       { key: 'count', label: '点数', min: 300, max: 6000, step: 100, value: 2600 },
     ],
     defaults: { spin: 0.05, edgeLock: 0.85 },
@@ -874,15 +876,37 @@ export const SHAPES = [
         pre = `lo0=${rtRow(0)};lo1=${rtRow(1)};lo2=${rtRow(2)};`;
         LX = 'lo0'; LY = 'lo1'; LZ = 'lo2';
       }
-      const light = pre + `wl=sqrt(${LX}*${LX}+${LZ}*${LZ});wt=atan2(${LZ},${LX});`
+      // 「体积感」把世界坐标混进判据，混的比例就是 volume。
+      //
+      // 倾斜的时候，形状自己的坐标（LX/LZ）已经跟着盘面转过了，而世界的 x/z 没有。
+      // 只用自己的坐标 → 臂牢牢贴在盘面上，是一张干净但很薄的图；
+      // 只用世界坐标 → 臂被世界坐标「切」开，亮带散成一团有厚度的光雾。
+      // 后者最初是我写错的版本，但看上去是有体积的，所以留下做成滑杆：
+      // 两套坐标按 volume 线性混合，0 = 纯结构、1 = 纯光雾，中间是"有厚度的旋臂"。
+      // tilt 为 0 时两套坐标完全相同，这个滑杆不起作用——它只在形状被转过去之后才有意义。
+      const vol = p.volume || 0;
+      const bx = vol === 0 ? LX : `(${fmt(1 - vol)}*${LX}+${fmt(vol)}*x)`;
+      const bz = vol === 0 ? LZ : `(${fmt(1 - vol)}*${LZ}+${fmt(vol)}*z)`;
+      const light = pre + `bx=${bx};bz=${bz};`
+        + `wl=sqrt(bx*bx+bz*bz);wt=atan2(bz,bx);`
         + `wu=log(max(wl,0.001)/${fmt(R)})/log(${fmt(inner)});`
         + `ph=${arms}*wt-${fmt(p.twist)}*2*PI*wu+t*${fmt(p.pattern)};`
-        + `vv=sin(ph);band=max(vv,0);band=band*band*band;`
+        + `vv=sin(ph);band=max(vv,0);band=band*band*band*band;`
         // 闪烁：每颗星有自己的相位，暗星与亮星不同步，否则整条臂会一起呼吸。
         + `tw=sin(${LX}*91.7+${LZ}*57.3+${LY}*33.1)*43758.5453;tw=tw-floor(tw);`
         // 臂宽滑杆调的是亮带的松紧：0.15 是细线、1 是一片光。
-        + `alpha=min((0.10+${fmt(1.7 * p.width)}*band)*(0.65+0.5*tw),1);`
-        + `size=1+${fmt(2.4 * p.width)}*band*band`;
+      //
+      // 「星尘底噪」haze 是臂之外那些点的基础亮度。它不是装饰，它决定这张图
+      // 在**体积感**与**结构感**之间站在哪儿：
+      //   haze 高（0.10 以上）→ 整个盘面都看得见，一团有厚度、有层次的星尘，
+      //                        旋臂藏在里面，像真星系；
+      //   haze 低（0.02 以下）→ 只有臂上亮，结构极清楚，但整盘变薄、变成一张纸。
+      // 这两样都要，所以做成滑杆而不是二选一——默认 0.06 是"能看出臂、也还是团"的位置。
+      // 另外四次方（band*band*band*band）把亮带边界收硬，否则臂的边缘会雾掉。
+        + `alpha=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`
+        // 底噪点也要有一点尺寸，否则它们只是屏幕上的像素点、撑不起厚度；
+        // 亮带里的点再大上一截，这样一层层的远近感才出得来。
+        + `size=${fmt(0.9 + p.haze * 5)}+${fmt(3.2 * p.width)}*band`;
 
       // speedExpression 返回的是**已经带引号的字符串**（它就是指令里那个参数），
       // 而 cmd() 的 speedOverride 会被原样放进 parts 再统一包一层引号。
