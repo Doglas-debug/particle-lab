@@ -153,8 +153,11 @@ for (const spin of [0.01, 0.05, 0.1, 0.2, 0.5]) {
 // 朝向（tiltX/Y/Z）必须真的把形状转过去，而且不能改变形状本身
 //
 // 判据三条：
-//   1. 转 90° 前后，三个轴的「平均绝对值」按预期交换（心形本来躺在 xy 面，
-//      z 恒为 0；tiltX=90 之后应当反过来：y 恒为 0、z 拿到原来的 y 分布）。
+//   1. 转 90° 前后，三个轴的「平均绝对值」按旋转轴互换。
+//      这条原来是按「心形躺在 xy 面、z 恒 0」写的（于是 tiltX=90 之后 y 恒 0）。
+//      2026-11-16 心形改成**立体爱心**之后这个前提没了：它出厂就在 xy 面、
+//      z 只是厚度（实测 |x|4.10 / |y|4.01 / |z|1.80），所以 tiltX=90 得到的是
+//      y↔z 互换（4.10/1.80/4.01）而不是 y 归零，tiltY=90 得到的是 x↔z 互换。
 //   2. 球面转任意角度，每个点到原点的距离必须一模一样（旋转是等距变换）。
 //   3. conditional 形状转过之后包围盒变大，裁掉的点数不能超过一半。
 // ---------------------------------------------------------------------------
@@ -170,21 +173,20 @@ const axis = (ps) => [0, 1, 2].map((k) => {
   const vals = ps.map((x) => Math.abs([x.x, x.y, x.z][k]));
   return vals.reduce((a, b) => a + b, 0) / vals.length;
 });
+const heartFlat = axis(collect('heart', {}));
+const near = (x, y) => Math.abs(x - y) < 0.02 * Math.abs(y);
 {
-  const flat = collect('heart', {});
-  const up = collect('heart', { tiltX: 90 });
-  const a0 = axis(flat), a1 = axis(up);
-  const ok = a0[2] < 0.01 && a1[1] < 0.01 && Math.abs(a1[2] - a0[1]) < 0.02 * a0[1];
+  const a1 = axis(collect('heart', { tiltX: 90 }));
+  const ok = near(a1[0], heartFlat[0]) && near(a1[1], heartFlat[2]) && near(a1[2], heartFlat[1]);
   if (!ok) bad++;
-  console.log(`${ok ? '✓' : '✗'} 心形 tiltX=90：|x,y,z| ${a0.map((v) => v.toFixed(3)).join('/')}`
-    + ` → ${a1.map((v) => v.toFixed(3)).join('/')}（应 y→0、z← 原 y）`);
+  console.log(`${ok ? '✓' : '✗'} 心形 tiltX=90（绕 x）：|x,y,z| ${heartFlat.map((v) => v.toFixed(3)).join('/')}`
+    + ` → ${a1.map((v) => v.toFixed(3)).join('/')}（应 x 不变、y↔z 互换）`);
 }
 {
-  const side = collect('heart', { tiltY: 90 });
-  const a = axis(side);
-  const ok = a[0] < 0.01;
+  const a = axis(collect('heart', { tiltY: 90 }));
+  const ok = near(a[0], heartFlat[2]) && near(a[1], heartFlat[1]) && near(a[2], heartFlat[0]);
   if (!ok) bad++;
-  console.log(`${ok ? '✓' : '✗'} 心形 tiltY=90：|x,y,z| ${a.map((v) => v.toFixed(3)).join('/')}（应 x→0）`);
+  console.log(`${ok ? '✓' : '✗'} 心形 tiltY=90（绕 y）：|x,y,z| ${a.map((v) => v.toFixed(3)).join('/')}（应 y 不变、x↔z 互换）`);
 }
 {
   const base = collect('sphere', {});
@@ -628,15 +630,20 @@ console.log('\n== 光的旋臂 ==');
     return { nx: avg((p) => p.x), ny: avg((p) => p.y), nz: avg((p) => p.z), n: ps.length, errors: sim.errors };
   }
 
-  // 1) 心形 stand=90 应立起来。
+  // 1) 心形 stand=90 的旋转判据。
   //
-  // stand 绕的是 **x 轴**，所以立起来之后：x 不变（心形的横向）、y 被转没了、
-  // z 接住原来的 y。第一版断言写成「|x| 变 0」是错的——那是绕 y 轴转才有的效果，
-  // 而绕 x 轴转不改 x。判据必须对着旋转轴来写，不能凭「竖起来」这个词想当然。
+  // stand 绕的是 **x 轴**：x 不变（心形的横向），y 与 z 互换（带符号），绝对值互换。
+  // 第一版断言写成「|x| 变 0」是错的——那是绕 y 轴转才有的效果，绕 x 轴转不改 x。
+  //
+  // 第二版断言写成「立起来之后 |y| 归零」，那是因为当时心形是**纯平面**的
+  // （z 恒 0，整颗心躺在 xz 面），绕 x 转 90° 后 y 自然归零。2026-11-16 心形改成
+  // 立体爱心之后这条前提没了：新心形的主体在 **xy 面**上、z 才是厚度方向
+  // （bbox x±7.9 y[-7.8,6.1] z±3.3），所以它出厂就是立着的，|y| 平均 4.0、|z| 平均 1.8。
+  // 于是正确的判据是「y 与 z 互换」而不是「y 归零」。
   const flat = spread('heart', {});
   const up = spread('heart', { stand: 90 });
   ok(Math.abs(up.nx - flat.nx) < 0.4, `立起来（绕 x）不动横向：|x| ${flat.nx.toFixed(2)} → ${up.nx.toFixed(2)}`);
-  ok(up.ny < 0.2 && flat.ny > 2, `立起来之后 |y| 归零：${flat.ny.toFixed(2)} → ${up.ny.toFixed(2)}`);
+  ok(Math.abs(up.ny - flat.nz) < 0.4, `立起来之后 |y| 让位给 |z|：${flat.ny.toFixed(2)} → ${up.ny.toFixed(2)}（厚度 ${flat.nz.toFixed(2)}）`);
   ok(Math.abs(up.nz - flat.ny) < 0.5, `原来的 |y| 转到了 |z| 上：${flat.ny.toFixed(2)} → ${up.nz.toFixed(2)}`);
   ok(up.n > 0 && up.errors.length === 0, '立起来之后仍有粒子且无报错');
 

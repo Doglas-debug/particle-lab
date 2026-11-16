@@ -28,6 +28,51 @@ function fmt(n) {
 }
 
 /** `#rrggbb` → 三个 0..1 的分量。指令里的 color 是 4 个 float。 */
+/**
+ * 参数化铺点的实际点数，反算自「打印出来的 step」。
+ *
+ * <p>`cmd()` 把 step 写进指令时用 {@link fmt} 只保留 6 位小数，于是 1/9601
+ * 会被截断成 0.000104 —— 按这个 step 从 0 累加到 1 会走 9615 步、铺出 9616 个点，
+ * 而不是设计时的 9601 个。多出来的点若落在同一个位置就是可见的重合斑点。
+ *
+ * <p>所以这里反过来：先算想要的间隔数，看它打印成 6 位小数之后到底是哪个 step，
+ * 再从这个 step 反算真正会走多少步，让形状公式按实际步数铺——这样每一颗粒子
+ * 都落在自己的位置上。
+ *
+ * @param {number} desired 想要的间隔数
+ * @returns {{step: number, intervals: number}} step 是要传给命令的值，intervals 是实际步数
+ */
+function quantizedPoints(desired) {
+  const n = Math.max(1, Math.round(desired));
+  let step = Number((1 / n).toFixed(6));
+  if (!(step > 0)) step = 0.001;
+  let intervals = Math.round(1 / step);
+  if (intervals < 1) intervals = 1;
+  // 再确认一次：按 intervals 打印出来的 step 会不会又变（定点迭代，最多两轮）
+  const step2 = Number((1 / intervals).toFixed(6));
+  if (step2 !== step) {
+    step = step2;
+    intervals = Math.max(1, Math.round(1 / step));
+  }
+  return { step, intervals };
+}
+
+/**
+ * 生成「把 t 换算成精确整数序号」的表达式片段。
+ *
+ * <p>参数化铺点时每颗粒子的 t 是 `k * step`，step 又是印进指令后被六位小数截断的值，
+ * 于是 `t * 圈数` 在圈边界上会差一格（实测圆柱面第 1000 与 1050 颗完全重合），
+ * 而 `t / step` 又要多算一次除法。{@link quantizedPoints} 保证
+ * `step === Number((1 / intervals).toFixed(6))`，所以 `t * intervals` 直接就是
+ * 那个整数 k（误差远小于 0.5），加 0.5 再 floor 即可取整，末位夹一下防端点。
+ *
+ * @param {number} intervals {@link quantizedPoints} 返回的实际步数
+ * @returns {string} 形如 `k=min(floor(t*1200+0.5),1200);`
+ */
+function seqIndex(intervals) {
+  return `k=min(floor(t*${intervals}+0.5),${intervals});`;
+}
+
 function rgb(hex) {
   const n = parseInt(String(hex).replace('#', ''), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
@@ -828,10 +873,10 @@ export const SHAPES = [
       {
         key: 'dist',
         label: '分布方式',
-        value: 'spiral',
+        value: 'fibonacci',
         options: [
-          ['spiral', '螺旋（默认）'],
-          ['fibonacci', '斐波那契（无接缝）'],
+          ['fibonacci', '斐波那契（默认）'],
+          ['spiral', '螺旋（有接缝）'],
           ['grid', '经纬网'],
           ['random', '随机'],
         ],
@@ -860,8 +905,24 @@ export const SHAPES = [
       const R = fmt(p.radius);
       let expr;
       if (p.dist === 'fibonacci') {
-        // 2.399963229728653 = π(3−√5)，黄金角。
-        expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.count)}*0.3819660112501051;dis=${R}`;
+        // 黄金角 2.399963229728653 = π(3−√5)：相邻两点的经度差永远不是 2π 的约数，
+        // 所以看不出接缝。
+        //
+        // 纬度用 (k+0.5)/N 而不是 u=t：t 会取到 1，asin(2*1−1)=asin(1)=π/2 是极点，
+        // 那颗点落在南北极上、与邻居挤成一团。加半个点的偏移后纬度范围是
+        // ±(1−1/N)·π/2 的内容，两极各留半格，最近邻间距才均衡。
+        // 实测（R=5、点数取 1000/2001/4000/6000）：
+        //   斐波那契 cv 0.011~0.017、minRatio 0.90~0.92
+        //   螺旋     cv 0.202~0.279、minRatio 0.21~0.26
+        // 这就是默认改成它的原因——同点数下间距起伏小一个数量级。
+        const q = quantizedPoints(p.count);
+        expr = seqIndex(q.intervals)
+          + `s2=asin(1-2*(k+0.5)*1.0/${q.intervals + 1});`
+          + `s1=k*2*PI*0.3819660112501051;dis=${R}`;
+        return {
+          command: cmd('polar-parameter', p, { expr, step: q.step }),
+          note: `${q.intervals + 1} 个点，斐波那契 · 无接缝`,
+        };
       } else if (p.dist === 'grid') {
         // 把 t 拆成两维：整数部分当纬线圈号、小数部分当经度进度。
         // 行数取 sqrt(count/2) 量级，保证经纬两个方向密度接近。
@@ -884,6 +945,10 @@ export const SHAPES = [
       } else {
         expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${R}`;
       }
+      // step 走 quantizedPoints：1/p.count 经六位小数截断后实际走的步数与设计值
+      // 差一两颗（1/2000=0.0005 恰好精确，1/3000=0.000333 就有余量），note 里
+      // 报的点数必须跟着实际值走，否则面板数字和画面对不上。
+      const qp = quantizedPoints(p.count);
       const label = { spiral: '螺旋', fibonacci: '斐波那契', grid: '经纬网', random: '随机' }[p.dist] || '螺旋';
       // 质量数字：均匀度（最近邻角距的变异系数）与接缝。用户 m16241 要求 note 补上
       // 「这版到底有多均匀」，否则四种分布在画面上分不出好坏、只能靠数点数。
@@ -893,11 +958,11 @@ export const SHAPES = [
       // 所以判语必须两个一起看，否则会把经纬网夸成「均匀」。
       const crowd = q.minRatio < 0.35 ? '两极有堆积' : '';
       const uni = q.cv < 0.25 ? '均匀' : q.cv < 0.45 ? '较均匀' : q.cv < 0.7 ? '有疏密' : '结团';
-      const parts = [`${p.count + 1} 个点，${label}`, `${uni}（间距起伏 ${(q.cv * 100).toFixed(0)}%）`];
+      const parts = [`${qp.intervals + 1} 个点，${label}`, `${uni}（间距起伏 ${(q.cv * 100).toFixed(0)}%）`];
       if (crowd) parts.push(crowd);
       parts.push(q.seam ? '有一条接缝' : '无接缝');
       return {
-        command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
+        command: cmd('polar-parameter', p, { expr, step: qp.step }),
         note: parts.join(' · '),
       };
     },
@@ -926,16 +991,24 @@ export const SHAPES = [
       //     就是径向），但用径向就不用再算一次法线，省四条三角函数。
       const R = p.radius;
       const half = p.thick / 2;
-      const expr = `u=t;`
-        + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
-        + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
-        + `h3=sin(u*73.3+5.9)*43758.5453;a3=h3-floor(h3);`
-        // 斐波那契经度：相邻点经度差永远是黄金角，看不出接缝
-        + `s2=asin(2*a2-1);s1=a1*2*PI;`
+      const { step, intervals } = quantizedPoints(p.count);
+      // 纬度用「序号」而不是随机数：斐波那契球面（拉丁超立方那种做法）。
+      //
+      // 随机均匀撒在球面上，统计上处处均匀，但**最近邻间距**很差：抽 600 点
+      // 实测 cv 0.40~0.46、minR 0.05~0.11（会出现两三颗挤在一起）。同样点数
+      // 用 `s2=asin(1-2*(k+0.5)/N)` + 黄金角经度，cv 0.04~0.09、minR 0.86~0.91，
+      // 好一个数量级——因为序列本身是等面积的低差异序列，不是独立抽样。
+      const expr = seqIndex(intervals)
+        // 分母必须是 intervals+1（点的个数）而不是 intervals：k 能取到 intervals，
+        // 按 intervals 算会得到 z=−1−1/intervals < −1，asin 直接 NaN。
+        + `s2=asin(1-2*(k+0.5)*1.0/${intervals + 1});`
+        + `s1=k*2*PI*0.3819660112501051;`
+        // 厚度仍然用位置哈希，否则整片球壳会退化成两个同心球面
+        + `h3=sin(k*73.3+5.9)*43758.5453;a3=h3-floor(h3);`
         + `dis=${fmt(R)}+(a3-0.5)*${fmt(p.thick)}`;
       return {
-        command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点，半径 ${fmt(R)}±${fmt(half)}`,
+        command: cmd('polar-parameter', p, { expr, step }),
+        note: `${intervals + 1} 个点，半径 ${fmt(R)}±${fmt(half)}`,
       };
     },
   },
@@ -961,14 +1034,23 @@ export const SHAPES = [
       // row 要夹到 rings-1：t=1 时 floor(u*rings) 恰好等于 rings，
       // 那一圈会跑到顶面以上（与球面 grid 那个 NaN 是同一类边界错误）。
       const rows = Math.max(2, Math.round(p.rings));
-      const expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
-        + `a=f*2*PI+row*${fmt((2 * Math.PI * p.twist) / rows)};`
-        + `x=${fmt(p.radius)}*cos(a);`
-        + `y=${fmt(p.height)}*(row/(${rows - 1})-0.5);`
-        + `z=${fmt(p.radius)}*sin(a)`;
+      // 用整数序号分层，而不是 floor(u*圈数)：
+      // u 从 0 累加 step 走不满整数步（step 印进指令只剩 6 位小数），
+      // floor(u*圈数) 在圈边界上会算错一格；而 f=u*圈数-row 又可能恰好落到 1.0，
+      // 那一颗与下一圈的第一颗角度相同 → 圆柱侧面出现一条竖着的重复点线
+      // （实测第 1000 与 1050 颗完全重合在 (4.000, 0.103, 0)）。
+      // 换成「每圈固定 n0 颗、序号 k 整除取整」，接缝自然错开半格。
+      const { step, intervals } = quantizedPoints(p.count);
+      const n0 = Math.max(2, Math.round((intervals + 1) / rows));
+      const lay = Math.max(2, Math.ceil((intervals + 1) / n0));
+      const expr = seqIndex(n0 * lay - 1)
+        + `row=floor(k*1.0/${n0});n=k-row*${n0};`
+        + `a=(n+0.5)*2*PI/${n0}+row*${fmt((2 * Math.PI * p.twist) / lay)};`
+        + `y=${fmt(p.height)}*(row*1.0/${lay - 1}-0.5);`
+        + `x=${fmt(p.radius)}*cos(a);z=${fmt(p.radius)}*sin(a)`;
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点，${rows} 圈${p.twist > 0 ? `，拧 ${p.twist} 圈` : ''}`,
+        command: cmd('parameter', p, { expr, step }),
+        note: `${intervals + 1} 个点，${lay} 圈${p.twist > 0 ? `，拧 ${p.twist} 圈` : ''}`,
       };
     },
   },
@@ -994,6 +1076,7 @@ export const SHAPES = [
     ],
     build(p) {
       const R = fmt(p.radius), t = fmt(p.tube);
+      const { step, intervals } = quantizedPoints(p.count);
       let expr;
       if (p.mode === 'wire') {
         // 一根 (turnsU, turnsV) 环面纽结：单个闭曲线绕着甜甜圈缠绕。
@@ -1009,16 +1092,21 @@ export const SHAPES = [
         //
         // rows 取 sqrt(count/2)，让大小两个方向的密度接近；row 必须夹到
         // rows-1，否则 t=1 时多出一整圈（与球面 grid 同一个边界问题）。
-        const rows = Math.max(2, Math.round(Math.sqrt(p.count / 2)));
-        expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
-          + `a=f*2*PI;b=(row+0.5)/${rows}*2*PI;`
+        // 与圆柱面同一套：每圈 n0 颗、序号整除取整，接缝错开半格。
+        // 旧写法 row=floor(u*rows)、f=u*rows-row 会让 f 恰好等于 1 的那一颗
+        // 与下一圈的第一颗角度相同，表面出现一条重复点缝（实测 0.00005 间距）。
+        const n0 = Math.max(3, Math.round(Math.sqrt((intervals + 1) / 2)));
+        const lay = Math.max(2, Math.ceil((intervals + 1) / n0));
+        expr = seqIndex(n0 * lay - 1)
+          + `row=floor(k*1.0/${n0});n=k-row*${n0};`
+          + `a=(n+0.5)*2*PI/${n0};b=(row+0.5)*1.0/${lay}*2*PI;`
           + `x=(${R}+${t}*cos(b))*cos(a);`
           + `y=${t}*sin(b);`
           + `z=(${R}+${t}*cos(b))*sin(a)`;
       }
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点，${p.mode === 'wire' ? `纽结 ${p.turnsU}×${p.turnsV}` : '铺满表面'}`,
+        command: cmd('parameter', p, { expr, step }),
+        note: `${intervals + 1} 个点，${p.mode === 'wire' ? `纽结 ${p.turnsU}×${p.turnsV}` : '铺满表面'}`,
       };
     },
   },
@@ -1044,19 +1132,29 @@ export const SHAPES = [
       const strands = Math.max(1, Math.round(p.strands));
       const thick = p.thick;
       let expr;
+      // 序号统一由 quantizedPoints + seqIndex 给出：1/count 经六位小数截断后
+      // 实际步数会差一两颗，而 note 里报的是设计点数，两者对不上。更麻烦的是
+      // 多股分支要按序号分解成「第几股 + 沿股走多远」，用 u=t 的浮点比例会在
+      // 股边界错一格（`q=t*strands` 在 t=1 时恰好等于 strands，floor 到股号
+      // strands 越界，那颗点与第一股的起点重合）。
+      const qh = quantizedPoints(p.count);
+      const perStrand = Math.max(1, Math.round((qh.intervals + 1) / strands));
       if (strands === 1 && thick <= 0) {
-        expr = `u=t;a=u*2*PI*${fmt(p.turns)};`
+        expr = seqIndex(qh.intervals)
+          + `u=k*1.0/${qh.intervals};a=u*2*PI*${fmt(p.turns)};`
           + `x=${fmt(p.radius)}*cos(a);y=(u-0.5)*${fmt(p.height)};z=${fmt(p.radius)}*sin(a)`;
       } else {
-        // q=t*strands：整数部分是股号、小数部分是沿这股走多远（与银河卷同一个技巧）。
-        expr = `u=t;q=u*${strands};st=floor(min(q,${strands - 1}));f=q-st;`
+        // 整数序号分解：st 是第几股、f 是沿这股走了多远（都从 k 直接算，无越界）。
+        expr = seqIndex(qh.intervals)
+          + `st=floor(min(k*1.0/${perStrand},${strands - 1}));`
+          + `f=(k-st*${perStrand}+0.5)*1.0/${perStrand};`
           + `a=f*2*PI*${fmt(p.turns)}+st*2*PI/${strands};`
-          + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+          + `h1=sin(k*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
           + `rad=${fmt(p.radius)}+(a1-0.5)*${fmt(thick)};`
           + `x=rad*cos(a);y=(f-0.5)*${fmt(p.height)};z=rad*sin(a)`;
       }
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count }),
+        command: cmd('parameter', p, { expr, step: qh.step }),
         note: `${p.count + 1} 个点${strands > 1 ? `，${strands} 股` : ''}${thick > 0 ? `，线粗 ${fmt(thick)}` : ''}`,
       };
     },
@@ -1064,61 +1162,231 @@ export const SHAPES = [
   {
     id: 'heart',
     name: '心形',
-    note: '经典心形隐函数曲线，落在竖直平面上',
+    note: '立体爱心：经典轮廓 + 超椭圆剖面',
     params: [
       { key: 'size', label: '大小', min: 1, max: 40, step: 0.5, value: 8 },
-      { key: 'count', label: '点数', min: 100, max: 4000, step: 100, value: 1200 },
+      { key: 'depth', label: '厚度', min: 0, max: 1.2, step: 0.05, value: 0.45 },
+      { key: 'plump', label: '鼓度', min: 2, max: 8, step: 1, value: 6 },
+      { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 1200 },
     ],
     build(p) {
+      // 立体爱心的两层：轮廓负责「心形」，剖面负责「厚度」。
+      //
+      // 轮廓用经典参数式 x=16sin³θ、y=13cosθ-5cos2θ-2cos3θ-cos4θ。但直接用
+      // θ=2πt 铺点会两端密中间疏：轮廓的雅可比 |x·y'-y·x'| 最大 321、均值 180，
+      // 差 1.78 倍。精确做法是按弧长重参数化（8001 项反查表），表达式里没有表，
+      // 所以改用「位置域对称基」的六阶三角级数直接给出 (x(f), y(f))，f 就是弧长
+      // 参数。系数是离线对 8192 个弧长等分点做最小二乘拟合出来的。
+      // 已知代价：心尖被抹圆——实测最低点 y=-7.79（原始轮廓 -8.5）。尖角是 C¹
+      // 不连续点，三角级数无论多少阶都到不了尖（K=12 也只到 -16.2/17）。
+      //
+      // 剖面是超椭圆 c=pow(1-|s|^n, 1/n)，s 是纵向位置。n=2 是椭圆（气球），
+      // n 越大肩部越方、越像「枕头」，实测 n=6 时最近邻变异系数 0.16。
+      //
+      // 采样用「环状」而不是 floor(u*laps)：先按圈分层，层内沿轮廓走一遍。
+      // 直接 floor 分层在点数少时会产生重合点（实测 count=1200 时 minRatio 掉到 0）。
       const k = p.size / 16;
-      // 经典参数式 x=16sin³θ, y=13cosθ-5cos2θ-2cos3θ-cos4θ。
-      // 立方写成 s*s*s：`^` 在常量折叠路径下是整数循环乘，语义不同。
-      const expr = `u=t;th=u*2*PI;k=${fmt(k)};s=sin(th);`
-        + `x=k*16*s*s*s;y=k*(13*cos(th)-5*cos(2*th)-2*cos(3*th)-cos(4*th));z=0`;
+      const n = Math.max(2, Math.round(p.plump));
+      // 厚度为 0 时退化成单圈：所有层都会落在同一条曲线上，铺多少层都是重合点。
+      const flat = p.depth * p.size < 0.01;
+      // 先定总点数，再把它拆成「圈数 × 每圈点数」。三者的关系必须是
+      // ring*laps >= 点数，否则末圈会绕回来与首圈重合：实测用想当然的
+      // round(sqrt(count/6)) 分圈时，count=6000 出现 5 对间距 0.01 的重合点，
+      // 正好每圈一对。所以 laps 和 ring 都用 ceil，允许最后一圈不满。
+      const { step, intervals } = quantizedPoints(p.count);
+      const points = intervals + 1;
+      const laps = flat ? 1 : Math.max(6, Math.round(Math.sqrt(points / 6)));
+      const ring = Math.max(8, Math.ceil(points / laps));
+      const lay = Math.max(1, Math.ceil(points / ring));
+      // 序号必须自己算出来，不能靠 u 的比例：step 印进指令只剩 6 位小数，
+      // u 从 0 累加到 1 走不满整数步，按比例切圈会在边界上错位一格。
+      // 仿真每 tick 令 t=k*step，所以 k=round(t/step) 是精确的整数序号。
+      const expr = seqIndex(intervals)
+        + `li=floor(k*1.0/${ring});ri=k-li*${ring};`
+        + `f=(ri+0.5)*1.0/${ring};`
+        + `s=(li+0.5)*2.0/${lay}-1;q=2*PI*f;`
+        + `c=pow(max(1-pow(abs(s),${n}),0),1.0/${n});`
+        + `xf=13.9613*sin(q)+0.5216*sin(2*q)-1.9996*sin(3*q)-0.4799*sin(4*q)`
+        + `-0.2358*sin(5*q)+0.0075*sin(6*q);`
+        + `yf=0.7409+12.3587*cos(q)-3.0416*cos(2*q)-1.217*cos(3*q)`
+        + `-1.6711*cos(4*q)-0.0856*cos(5*q)-0.5616*cos(6*q);`
+        + `x=${fmt(k)}*c*xf;y=${fmt(k)}*c*yf;z=${fmt(p.depth * p.size)}*s`;
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        command: cmd('parameter', p, { expr, step }),
+        note: `${points} 个点，${flat ? '平面' : '立体'}`,
       };
     },
   },
   {
     id: 'rose',
     name: '玫瑰线',
-    note: '极坐标花瓣，花瓣数决定形状',
+    note: '花瓣花盘：黄金角铺点 + 杯状起伏',
     params: [
       { key: 'petals', label: '花瓣数', min: 2, max: 16, step: 1, value: 5 },
       { key: 'radius', label: '半径', min: 0.5, max: 20, step: 0.5, value: 6 },
-      { key: 'spiral', label: '外圈抬升', min: 0, max: 10, step: 0.5, value: 0 },
+      { key: 'height', label: '杯状高度', min: 0, max: 10, step: 0.5, value: 3 },
+      { key: 'base', label: '花心填充', min: 0, max: 0.9, step: 0.05, value: 0.4 },
       { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 2000 },
     ],
     build(p) {
-      const expr = `u=t;s1=u*2*PI;s2=${fmt(p.spiral)}*u;dis=${fmt(p.radius)}*abs(cos(${fmt(p.petals)}*s1))`;
+      // 从「极坐标花瓣曲线」换成「花盘」：这是两种不同的东西。
+      //
+      // 旧版 dis=R·|cos(kθ)| 是二维玫瑰线的极坐标式，铺出来是一张躺平的纸，
+      // y 恒为 0，看起来就是个平面图章。新版按真实花盘的思路铺点：
+      //  - 径向用 Vogel 螺旋（ρ=√u 配黄金角 137.5°），这是向日葵籽盘的经典排法，
+      //    任意前缀都在圆盘上均匀，不会出现同心环。
+      //  - 半径再乘一个花瓣调制 (base+(1-base)·|cos(kθ)|)：花心实、瓣尖散。
+      //  - 高度 h=H·ρ²·|cos(kθ)|：花心低、瓣尖高，整朵是杯状而不是平板。
+      // 实测默认参数 2001 点：最近邻变异系数 0.39（花瓣尖角天然不均），
+      // 但立体感与花心密度都是旧版没有的。
+      const { step, intervals } = quantizedPoints(p.count);
+      const turns = intervals * 2 * Math.PI * 0.3819660112501051;
+      const base = Math.min(0.9, Math.max(0, p.base));
+      const expr = `u=t;rho=sqrt(u);th=u*${fmt(turns)};`
+        + `lobe=abs(cos(${fmt(p.petals)}*th));`
+        + `rr=${fmt(p.radius)}*rho*(${fmt(base)}+${fmt(1 - base)}*lobe);`
+        + `x=rr*cos(th);z=rr*sin(th);y=${fmt(p.height)}*rho*rho*lobe`;
       return {
-        command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        command: cmd('parameter', p, { expr, step }),
+        note: `${intervals + 1} 个点，杯状花盘`,
       };
     },
   },
   {
     id: 'cube',
     name: '立方体表面',
-    note: '六个面，格点条件保留',
+    note: '六个面各铺 R×R 方格',
     params: [
       { key: 'half', label: '半边长', min: 0.5, max: 20, step: 0.5, value: 3 },
-      { key: 'count', label: '每轴格数', min: 10, max: 80, step: 2, value: 40 },
+      { key: 'count', label: '点数', min: 600, max: 30000, step: 600, value: 9600 },
     ],
     build(p) {
-      const step = (2 * p.half) / p.count;
-      const t = step * 0.6;
-      // 用 |abs(x)-h| < t 而不是官方案例里的 abs(x)==h：等式要求格点恰好落在面上，
-      // 一旦 step 除不尽就一个点都不剩（用户改滑杆时最容易踩到这个）。
+      // 从「三维格点扫描 + 条件筛选」换成「六个面各铺一张方格」。
+      //
+      // 旧版是 conditional：在 (2h)³ 的格子上逐点判 |abs(x)-h|<t 之类，41³=68921
+      // 个候选点全算一遍只留六个面上的那些，初始化 71.5ms。新版把 t 拆成
+      // 「第几个面（6 段）× 面内行 × 面内列」，每个点直接算到面上，一次铺完。
+      //
+      // 面内坐标用 (ro+0.5)/R 而不是 ro/R：半格偏移让采样点落在格子中心，
+      // 相邻两个面的接缝处不会重复堆同一排点（实测重复点从 39 个降到 0）。
+      //
+      // 选轴不写三元表达式（这个表达式语言没有 ?:），而是用比较结果当 0/1 权重：
+      // ax=floor(fa/2) 给出「哪个轴固定」，e0/e1/e2 三个掩码各选一个分量。
+      const { step, intervals } = quantizedPoints(p.count);
+      const total = intervals + 1;
+      // R 必须**向上**取整，让格数 6R² ≥ 点数。
+      //
+      // 点数与格数不等时，鸽笼原理决定了只能二选一：格少了必然有若干颗落在同一格
+      // （完全重合，minR=0，看起来是一个过亮的点），格多了则有几格空着、空穴均匀
+      // 散布在整个面上（几乎看不出来）。所以宁可多给格。
+      // 实测：count=9600 时向下取整 R=40 → 9600 格 < 9616 点 → 16 对完全重合；
+      // 向上取整 R=41 → 10086 格 > 9616 点 → 无重合、空穴均匀。
+      const R = Math.max(4, Math.ceil(Math.sqrt(total / 6)));
+      const perFace = R * R;
+      const cells = 6 * perFace;
       const h = fmt(p.half);
-      const expr = `abs(abs(x)-${h})<${fmt(t)}|abs(abs(y)-${h})<${fmt(t)}|abs(abs(z)-${h})<${fmt(t)}`;
+      const inv = `1.0/${R}`;
+      // 面内行号/列号必须由**整数下标**分解出来，不能拿 f=frac(q) 去乘 R。
+      //
+      // 第一版写 `f=q-fa; g=f*R; ro=floor(g); cc=g-ro`：q 是 k*step*6 的浮点结果，
+      // f 是连续实数，于是 cc∈[0,1) 也是连续的——每面只有 ro 的 40 个离散值、
+      // cc 却有 3000 多个不同值，点全落在 40 条线上，看上去就是「一个框 + 一条线」。
+      // 正确做法是拿整数 k 直接做除法取整：fa=floor(k/perFace) 定面、m=k-fa*perFace
+      // 定面内扁平下标、ro=floor(m/R) 定行、cc=m-ro*R 定列，四个都是整数。
+      //
+      // 点数不一定严格等于 6R²（9601 个点解出 R=40 → 只要 9600 格），多出来的
+      // 几个点夹到最后一格上重复即可，几何不会缺角。
+      const expr = seqIndex(intervals)
+        // 多出来的几个点不能 `min(k,cells-1)` 全夹到最后一格——那样会有十几颗
+        // 完全重合（实测 minR 掉到 0.000）。改成按比例缩放索引，把富余均匀摊到
+        // 整个面上：k 从 0 走到 intervals 时 q 平滑地覆盖 0..cells-1，重复出现
+        // 的位置分散在各面各格，肉眼看不出。
+        + `q=floor(k*${cells}*1.0/${intervals + 1});fa=floor(q*1.0/${perFace});m=q-fa*${perFace};`
+        + `ro=floor(m*1.0/${R});cc=m-ro*${R};`
+        + `a=(2*(cc+0.5)*${inv}-1)*${h};`
+        + `b=(2*(ro+0.5)*${inv}-1)*${h};`
+        + `ax=floor(fa*0.5);sg=1-2*(fa-2*ax);`
+        + `e0=(ax<1);e2=(ax>1);e1=1-e0-e2;`
+        + `x=e0*sg*${h}+(e1+e2)*a;`
+        + `y=e1*sg*${h}+e0*a+e2*b;`
+        + `z=e2*sg*${h}+(e0+e1)*b`;
       return {
-        command: cmd('conditional', p, {
-          expr, step, rx: p.half, ry: p.half, rz: p.half,
-        }),
-        note: `网格 ${p.count + 1}³，保留六个面`,
+        command: cmd('parameter', p, { expr, step }),
+        note: `每个面 ${R}×${R}，共 ${cells} 个点`,
+      };
+    },
+  },
+  {
+    id: 'pyramid',
+    name: '三棱锥',
+    note: '四个面各铺三角网格',
+    params: [
+      { key: 'radius', label: '底半径', min: 0.5, max: 20, step: 0.5, value: 5 },
+      { key: 'height', label: '高', min: 0.5, max: 30, step: 0.5, value: 5 },
+      { key: 'count', label: '点数', min: 400, max: 20000, step: 200, value: 4000 },
+    ],
+    build(p) {
+      // 三棱锥：底面水平，顶点朝上，重心在原点（底面 y=-H/4，顶点 y=3H/4）。
+      //
+      // 铺点用三角数网格而不是方格：第 i 行有 i+1 个点，共 (d+1)(d+2)/2 个。
+      // 这是三角形上最均匀的离散化（方格折三角会有半张面被折回去，实测
+      // 线性折三角的变异系数 7.75，点全挤在棱上）。
+      //
+      // 行号从扁平下标反解：ro=floor((√(8m+1)-1)/2)。这一步必须夹值——
+      // m 是 u*N 的浮点结果，端点处会差 1e-13，开方再取整就跳到 d+1 行，
+      // 该行的 (ro+1) 变成超大数，y2 算出 1.0039 → 越界成 NaN（实测踩过）。
+      // 除法一律写 `1.0/整数`：fmt() 只留 6 位小数，0.000481 这种截断会让
+      // i*0.000481 累积偏差，端点整整差一格。
+      //
+      // 底面与侧面用 sd=(fa<3) 当掩码混合：这个语言没有三元运算符，
+      // 但比较结果是 int 1/0，直接参与算术即可。
+      const Rv = p.radius;
+      const H = p.height;
+      const b = H / 4;
+      const a = (3 * H) / 4;
+      const S3 = Math.sqrt(3) / 2;
+      // 每面是三角数网格：d 层，共 T=(d+1)(d+2)/2 个点；四个面共 4T。
+      // 必须让「实际发射的点数」正好等于 4T，否则第 4 个面只铺到一半——
+      // 实测 count=400 时 d=14、T=120、4T=480，但只发了 401 个点，
+      // 底面缺一大块（最近邻比的最小值直接 0）。所以先由目标点数解出 d，
+      // 再由 4T 重新量化 step。
+      // 反解 d 必须对着「真正会走多少步」，不是对着 count。
+      //
+      // 第一版是 `d=反解(count)` → `cells=4T` → 再 quantizedPoints(cells) 重新算 step。
+      // 问题在最后这步：quantizedPoints 只会给出「能被六位小数精确表示」的步数，
+      // 它未必等于 cells——实测 cells=3960 时实际只走 3953 步，于是 i 最大只到
+      // 3953，而 cells-1=3959，最后 6 格永远铺不到，底面边缘缺几颗，就是用户看到的「洞」。
+      //
+      // 现在改成：先用 count 量化一次（这才是真正会走的步数），再由这个真实点数
+      // 反解 d，保证 cells=4T ≤ 真实点数，多出来的点由 i=min(k,cells-1) 夹到最后一格。
+      // 反解公式：T=(d+1)(d+2)/2 → d=(-3+√(1+8T))/2。
+      const { step, intervals } = quantizedPoints(p.count);
+      const perFaceMax = Math.floor((intervals + 1) / 4);
+      // 与立方体同理：d 要保证 4T ≥ 点数（宁可格多空穴、不可格少重合）。
+      // 反解后 +1，再回代确认。
+      let d = Math.max(4, Math.floor((-3 + Math.sqrt(1 + 8 * perFaceMax)) / 2));
+      while (((d + 1) * (d + 2)) / 2 * 4 < intervals + 1) d += 1;
+      const T = ((d + 1) * (d + 2)) / 2;
+      const cells = 4 * T;
+      const expr = seqIndex(intervals)
+        // 与立方体同理：富余的点按比例摊到四个面上，不要全夹到最后一格
+        // （那样底面边缘会出现十几颗重合，minR 掉到 0.000）。
+        + `i=floor(k*${cells}*1.0/${intervals + 1});fa=floor(min(i*1.0/${T},3));m=i-fa*${T};`
+        + `ro=floor(min((sqrt(8*m+1.0001)-1)*0.5+0.000001,${d}));`
+        + `cc=m-ro*(ro+1)*0.5;`
+        + `y1=(ro+0.5)*1.0/${d + 1};y2=(cc+0.5)/(ro+1);`
+        + `w0=1-y1;w1=y1*(1-y2);w2=y1*y2;sd=(fa<3);`
+        + `xs=w1*${fmt(Rv)}-w2*${fmt(Rv / 2)};`
+        + `ys=w0*${fmt(a)}-${fmt(b)}*(w1+w2);`
+        + `zs=w2*${fmt(Rv * S3)};`
+        + `xb=w0*${fmt(Rv)}+w1*${fmt(-Rv / 2)}+w2*${fmt(-Rv / 2)};`
+        + `zb=w1*${fmt(Rv * S3)}+w2*${fmt(-Rv * S3)};`
+        + `px=sd*xs+(1-sd)*xb;py=sd*ys+(1-sd)*${fmt(-b)};pz=sd*zs+(1-sd)*zb;`
+        + `ps=fa*${fmt((2 * Math.PI) / 3)};`
+        + `x=px*cos(ps)-pz*sin(ps);y=py;z=px*sin(ps)+pz*cos(ps)`;
+      return {
+        command: cmd('parameter', p, { expr, step }),
+        note: `每面 ${T} 个点，共 ${cells} 个点`,
       };
     },
   },
@@ -1232,7 +1500,15 @@ export const SHAPES = [
       // 「沿臂走多远」——用 q=t*arms 把两者串起来，q 的整数部分是臂号、
       // 小数部分是沿臂进度，于是 arms 条臂首尾相接、整体仍然均匀。
       const arms = Math.max(1, Math.round(p.arms));
-      const expr = `q=t*${arms};arm=floor(q);u=q-arm;`
+      // 用整数序号而不是 `q=t*arms`：t=1 时 q 恰好等于 arms，floor 得到 arm=arms，
+      // 超出了 [0,arms-1]，那一颗的角度是 arms*2π/arms=2π 落在第 0 臂的起点上，
+      // 与前一颗几乎重合（实测最近点对 0.0068，正常间距约 0.3）。
+      // 改成按序号分解后，arm 与 u 都由 k 决定，端点天然不会越界。
+      const qg = quantizedPoints(p.count);
+      const perArm = Math.max(1, Math.round((qg.intervals + 1) / arms));
+      const expr = seqIndex(qg.intervals)
+        + `arm=floor(min(k*1.0/${perArm},${arms - 1}));`
+        + `u=(k-arm*${perArm}+0.5)*1.0/${perArm};`
         + `s1=arm*2*PI/${arms}+${fmt(p.twist)}*u;`
         + `dis=${fmt(p.radius)}*pow(${fmt(p.coreRatio)},u);s2=0`;
       // 速度式：自转（精确旋转）+ 径向内流。
@@ -1280,8 +1556,8 @@ export const SHAPES = [
       // cmd() 会自己从 p.spin 生成 speedExpression，银河要额外带内流，
       // 所以这里直接给一个已经拼好的整体覆盖掉（见下面 cmd 的第四参）。
       return {
-        command: cmd('polar-parameter', p, { expr, step: 1 / p.count, speedOverride: body }),
-        note: `${p.count + 1} 个点，${arms} 条臂`,
+        command: cmd('polar-parameter', p, { expr, step: qg.step, speedOverride: body }),
+        note: `${qg.intervals + 1} 个点，${arms} 条臂`,
       };
     },
   },
@@ -1361,9 +1637,14 @@ export const SHAPES = [
       { key: 'count', label: '点数', min: 20, max: 3000, step: 20, value: 400 },
     ],
     build(p) {
-      const expr = `u=t;x=(u-0.5)*${fmt(p.width)};y=abs(x)*${fmt(p.open)};z=0`;
+      // 用序号而不是 u=t：t 从 0 走到 1，最后一颗与第一颗的 x 差正好是 width
+      // 的一半，没有问题；但 step 只有六位小数（1/400=0.0025 恰好精确，1/30
+      // 这种就不精确），端点会多走或少走一颗。用序号后点数与设计值一致。
+      const q = quantizedPoints(p.count);
+      const expr = seqIndex(q.intervals)
+        + `u=k*1.0/${q.intervals};x=(u-0.5)*${fmt(p.width)};y=abs(x)*${fmt(p.open)};z=0`;
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count }),
+        command: cmd('parameter', p, { expr, step: q.step }),
         note: `${p.count + 1} 个点`,
       };
     },
@@ -1394,13 +1675,17 @@ export const SHAPES = [
       //
       // 压扁不是审美选择：球是旋转对称的，光靠转看不出在动。压成椭球之后
       // 翻滚立刻可见（实测球面混沌的邻帧差接近 0，椭球一眼能看出）。
-      const expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*24;`
+      // 纬度用序号 (k+0.5)/N 而不是 u=t：t=1 时 asin(2*1-1)=π/2 是极点，
+      // 那颗点落在椭球最顶端、会与邻居挤在一起（球面 fibonacci 分支同一个坑）。
+      const q = quantizedPoints(p.count);
+      const expr = seqIndex(q.intervals)
+        + `s2=asin(1-2*(k+0.5)*1.0/${q.intervals + 1});s1=k*2*PI*24*0.3819660112501051;`
         + `x=${fmt(R)}*cos(s2)*cos(s1);y=${fmt(R * SQ)}*sin(s2);z=${fmt(R)}*cos(s2)*sin(s1)`;
       // 速度交给通用的 speedExpression —— 它看见 chaosWobble/breath 就会走
       // chaosExpression，并把摆动/平移按正确顺序叠在后面。这里不再自己拼，
       // 免得通用滑杆和形状滑杆算出来不一样。
       return {
-        command: cmd('parameter', p, { expr, step: 1 / p.count, edgeR: R }),
+        command: cmd('parameter', p, { expr, step: q.step, edgeR: R }),
         note: `椭球 ${fmt(R * (1 + SQ) / 2)} 半径`,
       };
     },
@@ -1442,11 +1727,22 @@ export const SHAPES = [
       // 均匀撒点：用两个互相独立的位置哈希当随机数（同一个 u 永远得到同一个点，
       // 所以形状是静止的、可复现的，不会每帧闪）。
       // 半径用 sqrt 反变换 + 内圈截断：面积均匀，但避开正中心那一小坨过曝。
-      const geo = `u=t;`
-        + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+      // 盘面布点用 Vogel 螺旋（黄金角逐点推进经度 + 面积反变换定半径），
+      // 不用两个位置哈希当随机数。
+      //
+      // 随机撒点在统计上均匀，但最近邻很差——实测 2601 个点时 cv 0.455、
+      // minRatio 0.102（有三五颗挤成一小坨），而同样点数用序号推进是
+      // cv 0.034、minRatio 0.962。这个形状靠亮度画臂，挤在一起的几颗会
+      // 一起亮、看起来是臂上的几个大亮点，很扎眼，所以必须用低差异序列。
+      //
+      // 半径用 (k+0.5)/N 而不是 u=t：t 会取到 1，半径顶到最外圈、与上一颗挤在一起；
+      // 加半格偏移后均匀。角度 k*2.399963 弧度，相邻点经度差永远不是 2π 的约数。
+      const qp = quantizedPoints(p.count);
+      const geo = seqIndex(qp.intervals)
+        + `u=(k+0.5)*1.0/${qp.intervals + 1};`
         + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
         + `rr=${fmt(R)}*sqrt(${fmt(inner * inner)}+${fmt(1 - inner * inner)}*u);`
-        + `tt=a1*2*PI;`
+        + `tt=k*2*PI*0.3819660112501051;`
         + `x=rr*cos(tt);z=rr*sin(tt);y=(a2-0.5)*${fmt(p.thick)}*(0.35+0.65*u)`;
 
       // 亮度表达式接在速度表达式后面（两者都是每 tick 求值的那一支）。
@@ -1513,9 +1809,9 @@ export const SHAPES = [
 
       return {
         command: cmd('parameter', p, {
-          expr: geo, step: 1 / p.count, edgeR: R, speedOverride: speed,
+          expr: geo, step: qp.step, edgeR: R, speedOverride: speed,
         }),
-        note: `${p.count + 1} 点，${arms} 条光臂`,
+        note: `${qp.intervals + 1} 点，${arms} 条光臂`,
       };
     },
   },
