@@ -139,7 +139,20 @@ function speedExpression(p, edgeR, override) {
     //
     // 绕哪根轴由 spinAxis 决定（见 spinRotationLines）：默认跟随形状法线，
     // 所以 tiltX=90 竖起来之后是绕自己的法线转（传送门），而不是绕世界 y 轴把点甩出去。
-    const rot = spinRotationLines(p, edgeR);
+    // 自转同样要读局部坐标：整团平移出去之后，绕世界原点转等于把图案甩到
+    // 半径≈平移量 的大圆上（实测质心会被卷成螺旋、不跟着 drift 走）。
+    const tr = translationOf(p);
+    let co = null;
+    if (tr.tx || tr.ty || tr.tz) {
+      if (tr.tx) parts.push(`tx=${tr.tx}`);
+      if (tr.ty) parts.push(`ty=${tr.ty}`);
+      if (tr.tz) parts.push(`tz=${tr.tz}`);
+      parts.push(tr.tx ? 'lx=x-tx' : 'lx=x');
+      parts.push(tr.ty ? 'ly=y-ty' : 'ly=y');
+      parts.push(tr.tz ? 'lz=z-tz' : 'lz=z');
+      co = { x: 'lx', y: 'ly', z: 'lz' };
+    }
+    const rot = spinRotationLines(p, edgeR, co);
     for (const line of rot.setup) parts.push(line);
     for (const line of rot.spin) parts.push(line);
     writesVy = rot.writesVy;
@@ -169,16 +182,36 @@ function speedExpression(p, edgeR, override) {
     //   差分式不读 y，只把「这一 tick 该平移多少」加到 vy 上，累加起来正好是
     //   A·sin(t·w)，与形状完全解耦。实测与理想正弦的最大偏差 0.10（旧写法 0.68）。
     //
+    // 【C rise 同时开】也走差分式：见下面 stacked 的注释。默认（rise=0）不变，
+    //   所以老指令的行为逐字不变。
+    //
     // 用 t-1 而不是 t−dt：t 每 tick 加 1（见 simulator 的 customMove）。
     const GAIN = 0.12;
     const w = fmt(p.bobFreq);
-    const stacked = chaos || override;
+    // 「必须用差分式」的三种情况：
+    //   1) 混沌/override —— vy 已经被写过，反馈式里 (y-dy) 混进了旋转与胀缩的位移
+    //   2) 同时开了 rise —— 一阶跟随把 y 强行拉回目标高度，稳态时上升速度被回拉项
+    //      完全抵消，实测 rise=0.02 时质心 y 在 1200 tick 后只有 0.3（应该 24.0）。
+    //      这是数学必然，不是参数没调好：一阶跟随收敛到 target 时 vy 必然趋 0。
+    //      差分式不读 y，只把「这一 tick 该平移多少」累加，与 rise 正交。
+    const stacked = chaos || override || p.rise !== 0;
     const line = stacked
       ? `${fmt(p.bobAmp)}*(sin(t*${w})-sin((t-1)*${w}))`
       : `(${fmt(p.bobAmp * Math.sqrt(1 + (p.bobFreq / GAIN) ** 2))}*sin(t*${w})-(y-dy))*${fmt(GAIN)}`;
     // 混沌/自定义速度式下 vy 已经被写过，这里必须叠加而不是覆盖，
     // 否则上下摆会把竖直方向的所有运动抹掉，看起来就是「一摆就只剩摆动」。
-    parts.push(stacked ? `vy=vy+${line}` : `vy=${line}`);
+    //
+    // 但 **rise 触发的那一种 stacked 不能叠加**：差分式产出的是「本 tick 该位移
+    // 多少」，语义已经和 vy 一致（customMove 是 pos += v），而 rise 也是每 tick
+    // 位移 rise。两者直接相加即可。如果这里写成 vy=vy+...，rise 每 tick 又会在
+    // 末尾被加一次（下面那句 `vy=vy+rise`），于是变成二次累积——实测
+    // rise=0.02 + bobAmp=2 跑 1000 tick，质心 y 冲到 10111（应该 20 左右）。
+    //
+    // 所以判据不是「stacked」，而是「vy 在这一 tick 已经是位移量了吗」：
+    //   - chaos/override：vy 是别人算好的位移，要叠加
+    //   - 只有 rise：vy 此刻还是上一 tick 的速度（一阶跟随会把它变成位移），
+    //     差分式可以直接赋值
+    parts.push(chaos || override ? `vy=vy+${line}` : `vy=${line}`);
   } else if (!chaos && !override && !writesVy) {
     // writesVy 时 vy 由旋转本身给出（斜轴转、立着的形状），不能再补一句 0。
     parts.push('vy=0');
@@ -212,6 +245,47 @@ function hasMotion(p) {
  * 表达式里每个 tick 都要重算一遍，而这三个角是整条指令的常数——
  * 算一次写死，既短又快，还少三个中间变量名要起。
  */
+/**
+ * 整团平移量（世界坐标里，形状中心在 t 时刻的位置）。
+ *
+ * <h2>为什么必须有这个</h2>
+ * 表达式里的 x/y/z 是**世界坐标**（customMove 写的是 this.x - this.cx，cx 是命令行
+ * 指定的中心，固定不变）。而 drift/rise/bob 是让**整团**平移，平移量会直接累加进
+ * x/y/z。于是所有「读 x/y/z 当作相对形状中心的偏移」的几何运算就都错了：
+ *
+ *   - 胀缩把 rr=sqrt(x²+y²+z²) 当当前半径，平移出去之后 rr 变成「离世界原点多远」，
+ *     于是 vr 按 (出生半径-离原点距离) 算，把粒子往世界原点拉 → 整团被压成一点；
+ *   - 旋转是绕世界原点的 Rodrigues（隐含原点），平移之后形状中心不在原点，
+ *     旋转会把整团甩到绕着世界原点的大轨道上，不再原地转；
+ *   - 摆动的反馈量 (y-dy) 里 y 含平移、dy 不含，反馈被污染。
+ *
+ * 症状实测（球面 2001 颗、1000 tick）：`breath+drift` 三轴伸展
+ * 0.00/0.00/0.00（塌成一点）、`breath+bob` 被压扁成盘、`chaos+drift` 同样塌成一点；
+ * 单独开任何一个都完好（2.89/2.89/2.89、r=5.00）。这就是用户报的「粒子逐渐堆积
+ * 在某一面」。
+ *
+ * <h2>怎么修</h2>
+ * 平移量都是解析式（drift*t、rise*t、A·sin(t·w) 都能闭式写出），所以在表达式开头
+ * 先算 tx/ty/tz，再令 lx=x-tx 等，后面所有几何运算改读 lx/ly/lz。代价是每个平移
+ * 量多一条语句 + 三条减法，实测「转+膨胀+摆幅」每 tick 15.72 → 17.24ms（+10%）。
+ * 不开平移时一条都不加。
+ *
+ * <h2>摆动为什么不在这个列表里</h2>
+ * 见 speedExpression 里 bob 那一段：普通模式的一阶跟随用的是 (y-dy)，
+ * 那是「相对出生位置的偏移」，本身就是局部量、不受平移影响。只有混沌/override
+ * 那条差分式要叠在平移上，而它是纯累加，也不需要扣。
+ * 但**如果** chaosExpression 自己要算几何（胀缩/旋转），它必须把 bob 造成的
+ * 平移也扣掉——所以这里把 bob 也算进 ty。
+ */
+function translationOf(p) {
+  const tx = [], ty = [], tz = [];
+  if (p.drift) tx.push(`${fmt(p.drift)}*t`);
+  if (p.driftZ) tz.push(`${fmt(p.driftZ)}*t`);
+  if (p.rise) ty.push(`${fmt(p.rise)}*t`);
+  if (p.bobAmp) ty.push(`${fmt(p.bobAmp)}*sin(t*${fmt(p.bobFreq)})`);
+  return { tx: tx.length ? tx.join('+') : null, ty: ty.length ? ty.join('+') : null, tz: tz.length ? tz.join('+') : null };
+}
+
 /**
  * 混沌速度表达式：这个形状不吃通用 speedExpression，自己算一套。
  *
@@ -256,6 +330,7 @@ function hasMotion(p) {
  * 这套表达式不依赖任何特定形状：它只读 x/y/z/dx/dy/dz 与 t，所以球、环、心形、
  * 立方体、旋臂都能直接开。开关是通用参数 chaosWobble / breath，默认全关。
  */
+
 function chaosExpression(p, radius, additive = false) {
   // 换向快慢兜底：拖到 0 会让三条正弦退化成常数，轴彻底不动。留一个极小值，
   // 让「看起来停住」与「完全不更新」是同一件事之外的两种状态，好排查。
@@ -279,6 +354,27 @@ function chaosExpression(p, radius, additive = false) {
   // 世界 y（最简单、也是 docs 里写的「混沌模式仍按世界 y」那条约定）。
   const wobble = p.chaosWobble > 0;
   const out = [];
+
+  // 先把整团平移量扣掉，后面的胀缩与旋转全部读局部坐标。
+  //
+  // 不扣的后果见 translationOf 的注释：整团被 drift/rise/bob 平移出去之后，
+  // rr 变成「离世界原点多远」、Rodrigues 绕世界原点转，粒子会被叠成一团。
+  // 变量名 lx/ly/lz（local）而不是 tx/ty/tz，后者留给平移量自己。
+  const tr = translationOf(p);
+  const local = !!(tr.tx || tr.ty || tr.tz);
+  if (local) {
+    if (tr.tx) out.push(`tx=${tr.tx}`);
+    if (tr.ty) out.push(`ty=${tr.ty}`);
+    if (tr.tz) out.push(`tz=${tr.tz}`);
+    out.push(tr.tx ? 'lx=x-tx' : 'lx=x');
+    out.push(tr.ty ? 'ly=y-ty' : 'ly=y');
+    out.push(tr.tz ? 'lz=z-tz' : 'lz=z');
+  }
+  // 后面所有几何量都通过这两个名字取坐标：局部化时是 lx/ly/lz，否则直接 x/y/z。
+  // 用变量名而不是在每个字符串里展开三元，是为了让下面那些长公式保持可读。
+  const PX = local ? 'lx' : 'x';
+  const PY = local ? 'ly' : 'y';
+  const PZ = local ? 'lz' : 'z';
 
   if (wobble) {
     out.push(
@@ -326,7 +422,7 @@ function chaosExpression(p, radius, additive = false) {
     //
     // 二维半径下球面从极点的 0 到赤道的 radius，差速旋转保持成立，而混沌只负责
     // 换轴——两件事不再互相顶掉。极区转得快是正确的（离轴近），不是缺陷。
-    out.push('ea=sqrt(x*x+z*z)');
+    out.push(`ea=sqrt(${PX}*${PX}+${PZ}*${PZ})`);
     out.push(`g=max(min((1-ea/${fmt(radius)})/${fmt(p.edgeLock)},1),0)`);
     out.push('w=w*g');
   }
@@ -340,16 +436,16 @@ function chaosExpression(p, radius, additive = false) {
   if (wobble) {
     out.push(
       'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
-      'crx=ay*z-az*y', 'cry=az*x-ax*z', 'crz=ax*y-ay*x',
-      'dp=ax*x+ay*y+az*z',
-      'rx=x*ct+crx*st+ax*dp*(1-ct)',
-      'ry=y*ct+cry*st+ay*dp*(1-ct)',
-      'rz=z*ct+crz*st+az*dp*(1-ct)',
+      `crx=ay*${PZ}-az*${PY}`, `cry=az*${PX}-ax*${PZ}`, `crz=ax*${PY}-ay*${PX}`,
+      `dp=ax*${PX}+ay*${PY}+az*${PZ}`,
+      `rx=${PX}*ct+crx*st+ax*dp*(1-ct)`,
+      `ry=${PY}*ct+cry*st+ay*dp*(1-ct)`,
+      `rz=${PZ}*ct+crz*st+az*dp*(1-ct)`,
     );
   } else if (base) {
     out.push(
       'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
-      'rx=x*ct-z*st', 'ry=y', 'rz=z*ct+x*st',
+      `rx=${PX}*ct-${PZ}*st`, `ry=${PY}`, `rz=${PZ}*ct+${PX}*st`,
     );
   }
   // 连自转都没有（spin=0、不开换向）时旋转是恒等变换，rx/ry/rz 就等于 x/y/z。
@@ -364,7 +460,10 @@ function chaosExpression(p, radius, additive = false) {
     // 表达式引擎会在第一次求值时抛 undefine var，整条粒子全部消失。
     // rr 顺手做了 max：下面拿它做除法，半径不可能小于 0.001，
     // 所以 rr 与 ri 可以是同一个变量（原来写两条语句、两个变量）。
-    'rr=max(sqrt(x*x+y*y+z*z),0.001)',
+    //
+    // 读的是局部坐标：整团被平移出去之后，世界坐标的模长是「离世界原点多远」，
+    // 拿它去和出生半径比会把粒子整体拉向世界原点（塌成一点）。
+    `rr=max(sqrt(${PX}*${PX}+${PY}*${PY}+${PZ}*${PZ}),0.001)`,
     // 胀缩基准用**出生半径** sqrt(dx²+dy²+dz²)，不是 ddis。
     //
     // ddis 只在 parameter 子命令里由形状自己写 dis 才有值（conditional 与
@@ -379,15 +478,18 @@ function chaosExpression(p, radius, additive = false) {
     //                 （比如银河卷入有自己的旋臂内流，混沌只该再叠一层旋转）。
     // 位移 = 旋转位移 + 径向位移。identity 时旋转位移恒为 0，整段只剩径向那项，
     // 于是不用再为 x/y/z 各算一次减法。
+    // 位移 = 旋转位移 + 径向位移。identity 时旋转位移恒为 0，整段只剩径向那项。
+    // 注意这里写回的是**速度**，而速度是相对世界的；局部化只影响几何读数的来源，
+    // 平移本身仍由 speedExpression 末尾的 drift/rise/bob 段负责。
     additive
-      ? (identity ? 'vx=vx+x/rr*vr' : 'vx=vx+(rx-x)+x/rr*vr')
-      : (identity ? 'vx=x/rr*vr' : 'vx=(rx-x)+x/rr*vr'),
+      ? (identity ? `vx=vx+${PX}/rr*vr` : `vx=vx+(rx-${PX})+${PX}/rr*vr`)
+      : (identity ? `vx=${PX}/rr*vr` : `vx=(rx-${PX})+${PX}/rr*vr`),
     additive
-      ? (identity ? 'vy=vy+y/rr*vr' : 'vy=vy+(ry-y)+y/rr*vr')
-      : (identity ? 'vy=y/rr*vr' : 'vy=(ry-y)+y/rr*vr'),
+      ? (identity ? `vy=vy+${PY}/rr*vr` : `vy=vy+(ry-${PY})+${PY}/rr*vr`)
+      : (identity ? `vy=${PY}/rr*vr` : `vy=(ry-${PY})+${PY}/rr*vr`),
     additive
-      ? (identity ? 'vz=vz+z/rr*vr' : 'vz=vz+(rz-z)+z/rr*vr')
-      : (identity ? 'vz=z/rr*vr' : 'vz=(rz-z)+z/rr*vr'),
+      ? (identity ? `vz=vz+${PZ}/rr*vr` : `vz=vz+(rz-${PZ})+${PZ}/rr*vr`)
+      : (identity ? `vz=${PZ}/rr*vr` : `vz=(rz-${PZ})+${PZ}/rr*vr`),
   );
 
   return out;
@@ -456,7 +558,13 @@ function orientOf(p) {
  * 一个字节都不变。新加的两个轴（x/z）也照这个惯例取负，于是「正的转速」在所有
  * 轴上都是同一个手性。
  */
-function spinRotationLines(p, edgeR) {
+function spinRotationLines(p, edgeR, co) {
+  // co 是「几何读数用哪一套坐标」：默认世界坐标（不传）。整团被 drift/rise/bob
+  // 平移出去时传 {x:'lx',y:'ly',z:'lz'}，让旋转绕**形状中心**而不是世界原点——
+  // 否则形状中心离原点越远，粒子被甩出的轨道半径越大，看着像整团被卷成螺旋。
+  // 实测 spin=0.05 + drift=0.05 跑 1000 tick，质心 x 从 50.0 掉到 -0.2。
+  // 位移是相对量：用局部坐标算完再累加到世界位置即可。
+  const X = co ? co.x : 'x', Y = co ? co.y : 'y', Z = co ? co.z : 'z';
   const mode = p.spinAxis || 'shape';
   const orient = orientOf(p);
   // 'shape' 且没倾斜时，法线就是世界 y，走老写法（输出与以前完全一致）。
@@ -479,13 +587,13 @@ function spinRotationLines(p, edgeR) {
     // 边缘静止的半径必须跟着轴走：绕 y 转时是「到 y 轴的垂直距离 xz」，
     // 换成任意轴后要算「到该轴的垂直距离」。超长公式见下面。
     if (plainY) {
-      lines.push('r=sqrt(x*x+z*z)');
+      lines.push(`r=sqrt(${X}*${X}+${Z}*${Z})`);
     } else {
       for (const l of axisLines) lines.push(l);
-      lines.push('dp=ax*x+ay*y+az*z');
+      lines.push(`dp=ax*${X}+ay*${Y}+az*${Z}`);
       // 到过原点轴的垂直距离：|p|² − (p·n)² 再开方。n 是单位向量，所以
       // 这一步精确；写 max(...,0) 只是防浮点负零。
-      lines.push('r=sqrt(max(x*x+y*y+z*z-dp*dp,0))');
+      lines.push(`r=sqrt(max(${X}*${X}+${Y}*${Y}+${Z}*${Z}-dp*dp,0))`);
     }
     lines.push(`g=max(min((1-r/${fmt(edgeR)})/${fmt(p.edgeLock)},1),0)`);
     lines.push(`a=${fmt(p.spin)}*g`);
@@ -494,7 +602,7 @@ function spinRotationLines(p, edgeR) {
       for (const l of axisLines) lines.push(l);
       // dp = p·n 一般轴那条路要用（算垂直分量）。放在这里而不是 spin 段，
       // 是因为它属于「这一 tick 的几何量」，与自转结果无关。
-      lines.push('dp=ax*x+ay*y+az*z');
+      lines.push(`dp=ax*${X}+ay*${Y}+az*${Z}`);
     }
     lines.push(`a=${fmt(p.spin)}`);
   }
@@ -502,11 +610,11 @@ function spinRotationLines(p, edgeR) {
   // cosθ=1/n、sinθ=a/n，一次开方保证 cos²+sin²=1（推导见 docs/造型库.md §2）。
   lines.push('n=sqrt(1+a*a)', 'c=1/n-1', 's=a/n');
 
-  const spin = plainY ? ['vx=x*c-z*s', 'vz=x*s+z*c'] : [
+  const spin = plainY ? [`vx=${X}*c-${Z}*s`, `vz=${X}*s+${Z}*c`] : [
     // 一般轴：v = c·(p − n(n·p)) + s·(n×p)
     //   p − n(n·p) 是 p 垂直于轴的分量（转轴分量不动），n×p 是切向。
-    'px=x-ax*dp', 'py=y-ay*dp', 'pz=z-az*dp',
-    'qx=ay*z-az*y', 'qy=az*x-ax*z', 'qz=ax*y-ay*x',
+    `px=${X}-ax*dp`, `py=${Y}-ay*dp`, `pz=${Z}-az*dp`,
+    `qx=ay*${Z}-az*${Y}`, `qy=az*${X}-ax*${Z}`, `qz=ax*${Y}-ay*${X}`,
     'vx=px*c+qx*s', 'vy=py*c+qy*s', 'vz=pz*c+qz*s',
   ];
   // 为什么分成 setup / spin 两段：有些形状（银河卷入）要**先播自己的内流位移**，
@@ -1437,23 +1545,26 @@ export function buildShapeCommand(shapeId, values) {
 }
 
 /**
- * 运动组合里有一条不能靠调参绕开的限制，直接说在面板上。
+ * 运动组合里的注意事项，直接说在面板上。
  *
- * <p>自转是绕**生成中心**做的：表达式拿到的 x/z 是「相对中心」的偏移，
- * 变换完再挪回去。平移改的是同一个位置，于是平移出去的点偏移量变大，
- * 下一 tick 就被转得更多——结果是整团绕中心公转，而不是直线挪走。
- * 实测：只有平移时 x 均值 0.1 → 20.1；叠加自转 0.1 后变成 0.097 → -0.071。
+ * <h2>2026-11-16：原来的两条提示已经删掉</h2>
+ * 原来这里写着「自转与平移会互相干扰」「自转与上浮会偏斜」，理由是表达式拿到的
+ * x/z 是相对生成中心的偏移，而平移改的是同一个位置，于是平移出去的点下一 tick
+ * 会被转得更多，整团变成绕中心公转。实测当时确实如此（x 均值 0.1 → 20.1 只有
+ * 平移；叠加自转 0.1 后变成 0.097 → -0.071）。
  *
- * <p>这不是 bug，是「绕中心转」和「整体平移」在同一套坐标里无法同时成立。
- * 想要一边转一边走，得让中心跟着走（模组没有这个接口），或者干脆分两个形状：
- * 一个转、一个平移。
+ * 那个干扰的根因是**几何读数用了世界坐标**：平移量混进了 x/y/z，旋转与胀缩
+ * 就把「整团位移」当成「离中心多远」。修法是 speedExpression / chaosExpression
+ * 里先算 tx/ty/tz 再转成局部坐标 lx/ly/lz，让几何运算只读局部量（见 translationOf）。
+ * 修完之后三条轨迹都是严格直线、伸展恒定：
+ *   spin+drift   (12.5,0,0) → (25,0,0) → (37.5,0,0) → (50,0,0)
+ *   spin+rise    (0,5,0)    → (0,10,0)  → (0,15,0)   → (0,20,0)
+ *   spin+driftZ  (0,0,12.5) → (0,0,25)  → (0,0,37.5) → (0,0,50)
+ * 所以这两条提示一并删掉——留着就是误导。
+ *
+ * 目前没有需要提示的组合，函数保留为空壳：以后再加限制时按同样方式写在这里，
+ * 而不是散落到各个形状的 build 里。
  */
-function motionHint(p) {
-  if (p.spin && (p.drift || p.driftZ)) {
-    return '自转与平移会互相干扰：自转绕的是生成中心，平移出去的点会被带着公转';
-  }
-  if (p.spin && p.rise) {
-    return '自转与上浮同时使用时，上浮会被自转带着偏斜';
-  }
+function motionHint() {
   return '';
 }
