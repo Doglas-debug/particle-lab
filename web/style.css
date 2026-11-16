@@ -140,6 +140,19 @@ main {
 #canvas { width: 100%; height: 100%; display: block; cursor: grab; }
 #canvas:active { cursor: grabbing; }
 
+/* 点云层与坐标轴层：都是铺满 #stage 的透明覆盖层。
+   pointer-events:none 是关键——鼠标必须始终落在 #canvas 上，否则拖拽旋转、
+   滚轮缩放会被上面这两块吃走。 */
+#stage > .gl-points,
+#stage > .axis-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
 #overlay {
   position: absolute;
   top: 10px;

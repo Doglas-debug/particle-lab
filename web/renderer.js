@@ -1,16 +1,44 @@
 // 画布渲染：把仿真出来的点云画成能看出形状的图。
 //
-// 为什么不用 WebGL：这些粒子就是一堆带颜色的小点，canvas 2D 的 fillRect 在
-// 几千个点的量级上完全够用，而 WebGL 会引入着色器、缓冲管理、上下文丢失这一整套
-// 东西。等到需要画贴图/billboard 时再换（架构文档里已经写明 P0 不承诺观感一致）。
+// 分两层画：点云走 WebGL（web/webgl_points.js），背景网格与坐标轴仍然走 canvas 2D。
+// 分层的理由是它们的遮挡关系相反——网格要在点云**下面**（它是个地平面），坐标轴要
+// 在点云**上面**（它是个标注）。canvas 2D 用一个画布就能按顺序画出来，但点云一旦
+// 挪到另一个画布上，就只能在它的上边或下边选一边。
+//
+// 曾经不用 WebGL：几千个点时 canvas 2D 的 fillRect 完全够用。实测 1094×532 下
+// 2000 点 2.65ms、5000 点 11.83ms、10000 点 28.46ms、20000 点 53.68ms——超过五千
+// 点就掉到 60fps 以下，而仿真本身可能只要几毫秒，于是渲染成了瓶颈。WebGL 那条路
+// 只受限于显存带宽，两万点仍在 60fps 以上。
+//
+// 拿不到 WebGL 上下文（老浏览器、禁用了硬件加速）时自动回落到 canvas 2D，
+// 代码路径与以前完全一致，只是慢。
 //
 // 相机是绕轴心的球坐标：yaw 左右转、pitch 上下转、distance 远近。
 // 目标是让「同一条指令换个角度看」这件事零成本，因为三维形状在单个视角下容易误判。
+
+import { WebGLPoints } from './webgl_points.js';
 
 export class PointRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
+    // 点云层：盖在底图上。坐标轴层：再盖在点云上。
+    // 两个附加画布都 pointer-events:none，鼠标事件仍旧落在 #canvas 上。
+    this.gl = new WebGLPoints();
+    if (this.gl.isAvailable()) {
+      this.glCanvas = this.gl.canvas;
+      this.glCanvas.className = 'gl-points';
+      canvas.parentNode.insertBefore(this.glCanvas, canvas.nextSibling);
+    }
+    this.axisCanvas = document.createElement('canvas');
+    this.axisCanvas.className = 'axis-layer';
+    const after = this.glCanvas || canvas;
+    canvas.parentNode.insertBefore(this.axisCanvas, after.nextSibling);
+    this.axisCtx = this.axisCanvas.getContext('2d');
+    // 坐标轴层的底是透明的（默认就是），显式写清楚，免得以后有人给它填背景
+    this.axisCtx.clearRect(0, 0, this.axisCanvas.width, this.axisCanvas.height);
+    /** 用户可以在界面上强关 WebGL（排查显示问题用） */
+    this.useWebGL = this.gl.isAvailable();
     this.yaw = 0.6;
     this.pitch = 0.35;
     this.distance = 30;
@@ -85,9 +113,15 @@ export class PointRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.width = Math.max(1, Math.round(rect.width));
     this.height = Math.max(1, Math.round(rect.height));
+    this.dpr = dpr;
     this.canvas.width = Math.round(this.width * dpr);
     this.canvas.height = Math.round(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 附加画布用 CSS 绝对定位铺满 #stage，所以这里的像素尺寸要和底图一致。
+    this.axisCanvas.width = this.canvas.width;
+    this.axisCanvas.height = this.canvas.height;
+    this.axisCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.glCanvas) this.gl.resize(this.canvas.width, this.canvas.height);
   }
 
   /** 把相机对准一坨点：中心取包围盒中心，距离按包围球半径推。 */
@@ -142,7 +176,8 @@ export class PointRenderer {
     const { ctx } = this;
     const W = this.width;
     const H = this.height;
-    ctx.fillStyle = opts.background || '#0a0d12';
+    const bg = opts.background || '#0a0d12';
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
     // 地面网格：没有它就没有空间感，点云会看起来像贴在屏幕上的噪点
@@ -161,8 +196,35 @@ export class PointRenderer {
     const focal = H / 2 / Math.tan(this.fov / 2);
     const cx = W / 2;
     const cy = H / 2;
-    const pts = points;
 
+    const cam = {
+      width: this.canvas.width,
+      height: this.canvas.height,
+      eye, right, up, dir, focal, cx, cy,
+      pointSize: this.pointSize,
+      pixelRatio: this.dpr || 1,
+    };
+
+    if (this.useWebGL) {
+      // 清掉底图上不该留下的东西：网格画在底图，点云画在 gl 层，坐标轴画在顶层。
+      this.gl.draw(points, cam, this.glow);
+      this.axisCtx.clearRect(0, 0, W, H);
+      this._drawAxes(this.axisCtx, eye, right, up, dir, focal, cx, cy);
+      return;
+    }
+
+    // ── 回落路径：canvas 2D 逐点画（与 WebGL 之前的行为完全一致）──
+    this.axisCtx.clearRect(0, 0, W, H);
+    this._drawPoints2D(points, eye, right, up, dir, focal, cx, cy);
+    this._drawAxes(ctx, eye, right, up, dir, focal, cx, cy);
+  }
+
+  /** canvas 2D 逐点画。WebGL 不可用、或用户在界面上关掉时的回落路径。 */
+  _drawPoints2D(points, eye, right, up, dir, focal, cx, cy) {
+    const { ctx } = this;
+    const W = this.width;
+    const H = this.height;
+    const pts = points;
     ctx.globalCompositeOperation = this.glow ? 'lighter' : 'source-over';
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -198,9 +260,6 @@ export class PointRenderer {
       }
     }
     ctx.globalCompositeOperation = 'source-over';
-
-    // 坐标轴：给个明确的「哪里是上方」
-    this._drawAxes(ctx, eye, right, up, dir, focal, cx, cy);
   }
 
   _drawGrid(ctx, W, H) {

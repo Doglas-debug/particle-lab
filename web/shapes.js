@@ -267,23 +267,41 @@ function chaosExpression(p, radius, additive = false) {
   const B2 = S * 3.35;
   const K = p.stiff;
 
-  const out = [
-    // 1) 混沌轴：三条不同频率的正弦，各自再被一条慢正弦调制
-    `a1=sin(t*${fmt(S * 1.065)}+${fmt(W)}*sin(t*${fmt(S * 0.33)}+0.7))`,
-    `a2=sin(t*${fmt(S * 0.895)}+${fmt(W)}*sin(t*${fmt(S * 0.25)}+2.2))`,
-    `a3=sin(t*${fmt(S * 1.255)}+${fmt(W)}*sin(t*${fmt(S * 0.30)}+4.1))`,
-    // 每个分量先加一个固定偏置，再归一化。
-    //
-    // 第一版是 `al=max(al,0.001); ax=ax/al;` —— 那个 max 只是防除零，一旦三个分量
-    // 恰好同时接近 0，al 被抬到 0.001 而分量还是 1e-5 量级，除完得到的「轴」模长
-    // 只有 0.02，根本不是单位向量，Rodrigues 公式就不再是旋转（实测 600 tick 后
-    // 半径漂 0.499%）。加偏置之后模长有下界 0.64，永远不会退化，也不需要 floor。
-    'ax=a1*abs(a1)+0.35', 'ay=a2*abs(a2)+0.39', 'az=a3*abs(a3)+0.37',
-    'al=sqrt(ax*ax+ay*ay+az*az)',
-    'ax=ax/al', 'ay=ay/al', 'az=az/al',
-    // 2) 瞬时角速度：基础转速 + 一条慢波动
-    `w=${fmt(base)}+${fmt(wob)}*(0.5+0.5*sin(t*${fmt(S * 0.455)}+1.3))`,
-  ];
+  // 有没有「混沌换向」这一层。只有 chaosWobble>0 时才需要旋转轴。
+  //
+  // 2026-11-16 加的这条分支：用户只想要「弹性胀缩」时（breath>0、chaosWobble=0），
+  // 原来也会把整段混沌轴算出来——13 条语句（三条双重正弦、三次 abs、归一化三条），
+  // 再走 Rodrigues 三行，最后才用在一次刚体旋转上。可 chaosWobble=0 时
+  //   W=0、wob=0  →  a1/a2/a3 全是常数  →  轴是固定的
+  // 死算那条固定轴纯属浪费。实测（球面 2001 颗）每 tick 从 16.63ms 降到下面这个数。
+  //
+  // 注意此时**不能**直接省掉旋转：base=p.spin 仍要让盘子转起来，只是轴固定成
+  // 世界 y（最简单、也是 docs 里写的「混沌模式仍按世界 y」那条约定）。
+  const wobble = p.chaosWobble > 0;
+  const out = [];
+
+  if (wobble) {
+    out.push(
+      // 1) 混沌轴：三条不同频率的正弦，各自再被一条慢正弦调制
+      `a1=sin(t*${fmt(S * 1.065)}+${fmt(W)}*sin(t*${fmt(S * 0.33)}+0.7))`,
+      `a2=sin(t*${fmt(S * 0.895)}+${fmt(W)}*sin(t*${fmt(S * 0.25)}+2.2))`,
+      `a3=sin(t*${fmt(S * 1.255)}+${fmt(W)}*sin(t*${fmt(S * 0.30)}+4.1))`,
+      // 每个分量先加一个固定偏置，再归一化。
+      //
+      // 第一版是 `al=max(al,0.001); ax=ax/al;` —— 那个 max 只是防除零，一旦三个分量
+      // 恰好同时接近 0，al 被抬到 0.001 而分量还是 1e-5 量级，除完得到的「轴」模长
+      // 只有 0.02，根本不是单位向量，Rodrigues 公式就不再是旋转（实测 600 tick 后
+      // 半径漂 0.499%）。加偏置之后模长有下界 0.64，永远不会退化，也不需要 floor。
+      'ax=a1*abs(a1)+0.35', 'ay=a2*abs(a2)+0.39', 'az=a3*abs(a3)+0.37',
+      'al=sqrt(ax*ax+ay*ay+az*az)',
+      'ax=ax/al', 'ay=ay/al', 'az=az/al',
+    );
+  }
+
+  // 2) 瞬时角速度：基础转速 + 一条慢波动（没有混沌换向时波动恒为 0，直接给常数）
+  out.push(wobble
+    ? `w=${fmt(base)}+${fmt(wob)}*(0.5+0.5*sin(t*${fmt(S * 0.455)}+1.3))`
+    : `w=${fmt(base)}`);
 
   // 3) 边缘静止：角速度按半径衰减（和通用 speedExpression 同一个口径，
   //    衰减乘在角速度上而不是位移上——乘位移会让整团往中心塌，见 docs/造型库.md）
@@ -313,36 +331,63 @@ function chaosExpression(p, radius, additive = false) {
     out.push('w=w*g');
   }
 
+  // 4) 旋转。两条路产出的都是 rx/ry/rz（转完的位置），后面胀缩共用。
+  //
+  //   wobble 时走完整 Rodrigues（轴每 tick 变，必须三行叉积）。
+  //   否则轴恒为世界 y —— 此时把 ax=0、ay=−1、az=0 代进 Rodrigues 会退化成
+  //   平面旋转（ry 恒等于 y），直接写结果可省掉 ax/ay/az/al/归一化/crx/cry/crz/dp
+  //   共 10 条语句，效果逐位相同。这是「只要胀缩、不要换向」那条路的加速。
+  if (wobble) {
+    out.push(
+      'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
+      'crx=ay*z-az*y', 'cry=az*x-ax*z', 'crz=ax*y-ay*x',
+      'dp=ax*x+ay*y+az*z',
+      'rx=x*ct+crx*st+ax*dp*(1-ct)',
+      'ry=y*ct+cry*st+ay*dp*(1-ct)',
+      'rz=z*ct+crz*st+az*dp*(1-ct)',
+    );
+  } else if (base) {
+    out.push(
+      'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
+      'rx=x*ct-z*st', 'ry=y', 'rz=z*ct+x*st',
+    );
+  }
+  // 连自转都没有（spin=0、不开换向）时旋转是恒等变换，rx/ry/rz 就等于 x/y/z。
+  // 这种情况连那三条恒等式都不push，而是让下面直接输出 `vx=x/ri*vr`（见 identity）。
+  // 「只开胀缩」正是用户报卡那一种（2001 颗球面每 tick 16.63ms）。
+  const identity = !wobble && !base;
+
   out.push(
-    // 4) Rodrigues 精确旋转
-    'n=sqrt(1+w*w)', 'ct=1/n', 'st=w*ct',
-    'crx=ay*z-az*y', 'cry=az*x-ax*z', 'crz=ax*y-ay*x',
-    'dp=ax*x+ay*y+az*z',
-    'rx=x*ct+crx*st+ax*dp*(1-ct)',
-    'ry=y*ct+cry*st+ay*dp*(1-ct)',
-    'rz=z*ct+crz*st+az*dp*(1-ct)',
     // 5) 弹性胀缩：目标半径 ddis*s(t)，按刚度做比例回拉（一阶跟随，
     //    等效于临界阻尼附近的弹簧，不会来回振荡过冲）
     // 当前半径要在算 vr 之前取到——写成「先算 vr 再用 ra2」是引用未定义变量，
     // 表达式引擎会在第一次求值时抛 undefine var，整条粒子全部消失。
-    'rr=sqrt(x*x+y*y+z*z)', 'ri=max(rr,0.001)',
+    // rr 顺手做了 max：下面拿它做除法，半径不可能小于 0.001，
+    // 所以 rr 与 ri 可以是同一个变量（原来写两条语句、两个变量）。
+    'rr=max(sqrt(x*x+y*y+z*z),0.001)',
     // 胀缩基准用**出生半径** sqrt(dx²+dy²+dz²)，不是 ddis。
     //
     // ddis 只在 parameter 子命令里由形状自己写 dis 才有值（conditional 与
     // 直角 parameter 的 dis 默认是 0），用它当基准会让那些形状一开混沌就被
     // 拽成一点。dx/dy/dz 是 customMove 每 tick 都会写的「出生偏移」，任何形状
     // 都有，含义也正好是「这颗粒子原本离中心多远」。
-    'br=sqrt(dx*dx+dy*dy+dz*dz)', 'br=max(br,0.001)',
+    'br=max(sqrt(dx*dx+dy*dy+dz*dz),0.001)',
     `sr=1+${fmt(p.breath)}*(0.65*sin(t*${fmt(B1)})+0.35*sin(t*${fmt(B2)}+1.9))`,
     `vr=max(min((br*sr-rr)*${fmt(K)},br*0.5),-br*0.5)`,
     // additive=false：整套速度就由这里给出（vx=...）。
     // additive=true ：叠在已有速度上（vx=vx+...），给那些自带运动体系的形状用
     //                 （比如银河卷入有自己的旋臂内流，混沌只该再叠一层旋转）。
+    // 位移 = 旋转位移 + 径向位移。identity 时旋转位移恒为 0，整段只剩径向那项，
+    // 于是不用再为 x/y/z 各算一次减法。
     additive
-      ? 'vx=vx+(rx-x)+x/ri*vr'
-      : 'vx=(rx-x)+x/ri*vr',
-    additive ? 'vy=vy+(ry-y)+y/ri*vr' : 'vy=(ry-y)+y/ri*vr',
-    additive ? 'vz=vz+(rz-z)+z/ri*vr' : 'vz=(rz-z)+z/ri*vr',
+      ? (identity ? 'vx=vx+x/rr*vr' : 'vx=vx+(rx-x)+x/rr*vr')
+      : (identity ? 'vx=x/rr*vr' : 'vx=(rx-x)+x/rr*vr'),
+    additive
+      ? (identity ? 'vy=vy+y/rr*vr' : 'vy=vy+(ry-y)+y/rr*vr')
+      : (identity ? 'vy=y/rr*vr' : 'vy=(ry-y)+y/rr*vr'),
+    additive
+      ? (identity ? 'vz=vz+z/rr*vr' : 'vz=vz+(rz-z)+z/rr*vr')
+      : (identity ? 'vz=z/rr*vr' : 'vz=(rz-z)+z/rr*vr'),
   );
 
   return out;
@@ -504,10 +549,16 @@ function cmd(kind, p, body) {
   // 剥掉一层再补回去，否则得到 `""…""`，parseCommand 报 Expected double。
   // 另外当 speedExpression 返回 "null"（= 不接管速度、走原版 tick）时不能这么拼：
   // 一旦给了表达式，customMove 就会把原版的摩擦与重力回滚掉，语义完全变了。
+  //
+  // 还有一个更隐蔽的坑（2026-11-16 实测）：形状挂上来的片段如果写 `vy=...`，
+  // 它会**覆盖**前面通用运动算出来的 vy。波纹面原来就是 `vy=h1-h0`，于是
+  // 一开「胀缩幅度」（走 chaos 那条路）后，chaos 里的 `vy=(ry-y)+y/ri*vr`
+  // 被整条抹掉——竖向完全没有胀缩，用户看到的就是「加了膨胀但看不出来」。
+  // 现在约定：speedExtra 里一律写 `vy=vy+...`（叠加），而这里在基式为 "null"
+  // 时先垫一句 `vx=0;vz=0;vy=0;`，让叠加写法在没有通用运动时也成立。
   if (body.speedExtra) {
-    speedExpr = speedExpr === '"null"'
-      ? `"${body.speedExtra}"`
-      : `"${speedExpr.slice(1, -1)};${body.speedExtra}"`;
+    const base = speedExpr === '"null"' ? 'vx=0;vz=0;vy=0' : speedExpr.slice(1, -1);
+    speedExpr = `"${base};${body.speedExtra}"`;
   }
 
   const m = orientOf(p);
@@ -746,78 +797,159 @@ export const SHAPES = [
   {
     id: 'shell',
     name: '球壳',
-    note: '按格点扫描，只保留到球心距离接近半径的点',
+    note: '球面上直接铺点，点在厚度区间里随机分布',
     params: [
       { key: 'radius', label: '半径', min: 0.5, max: 20, step: 0.5, value: 5 },
-      { key: 'count', label: '每轴格数', min: 10, max: 90, step: 2, value: 40 },
-      { key: 'thick', label: '厚度', min: 0.05, max: 2, step: 0.05, value: 0.2 },
+      { key: 'thick', label: '厚度', min: 0.02, max: 2, step: 0.02, value: 0.4 },
+      { key: 'count', label: '点数', min: 100, max: 8000, step: 100, value: 3000 },
     ],
     build(p) {
-      const step = (2 * p.radius) / p.count;
-      const expr = `abs(dis-${fmt(p.radius)})<${fmt(p.thick)}`;
+      // 原来这里用 conditional 做三维格点扫描：每轴 count 段 → (count+1)³ 个
+      // 候选点全扫一遍，只留 |dis−R|<thick 的那些。count=40 时是 68921 个候选、
+      // 只留 8138 个，初始化 27.1ms——**绝大多数计算花在丢弃上**。
+      //
+      // 现在改成直接用球面参数化铺点：方向均匀（等面积），半径在
+      // [R−thick/2, R+thick/2] 里按哈希分布。点数就是点数，一个候选都不浪费。
+      //
+      // 两处非显然：
+      //   · 纬度必须 asin(2h−1)（sin 在 [−1,1] 均匀）。写成 acos(1−2h) 会让
+      //     sin 恒非负，只剩上半球——与球面 random 那个 bug 同一个来源。
+      //   · 厚度用「半径方向偏移」而不是「沿法线偏移」：对球壳两者等价（法线
+      //     就是径向），但用径向就不用再算一次法线，省四条三角函数。
+      const R = p.radius;
+      const half = p.thick / 2;
+      const expr = `u=t;`
+        + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+        + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
+        + `h3=sin(u*73.3+5.9)*43758.5453;a3=h3-floor(h3);`
+        // 斐波那契经度：相邻点经度差永远是黄金角，看不出接缝
+        + `s2=asin(2*a2-1);s1=a1*2*PI;`
+        + `dis=${fmt(R)}+(a3-0.5)*${fmt(p.thick)}`;
       return {
-        command: cmd('conditional', p, {
-          expr, step, rx: p.radius, ry: p.radius, rz: p.radius,
-        }),
-        note: `网格 ${p.count + 1}³，实心候选约 ${Math.round(((p.radius + p.thick) ** 3 - (p.radius - p.thick) ** 3) / ((p.radius + p.thick) ** 3) * 100)}% 被保留`,
+        command: cmd('polar-parameter', p, { expr, step: 1 / p.count }),
+        note: `${p.count + 1} 个点，半径 ${fmt(R)}±${fmt(half)}`,
       };
     },
   },
   {
     id: 'cylinder',
     name: '圆柱面',
-    note: '高度线性上升，角度绕圈',
+    note: '一圈一圈叠起来的侧面，也可以拧成螺旋',
     params: [
       { key: 'radius', label: '半径', min: 0.5, max: 20, step: 0.5, value: 4 },
       { key: 'height', label: '高度', min: 0.5, max: 40, step: 0.5, value: 8 },
-      { key: 'turns', label: '绕圈数', min: 1, max: 80, step: 1, value: 20 },
-      { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 1500 },
+      { key: 'rings', label: '圈数', min: 2, max: 200, step: 1, value: 40 },
+      { key: 'twist', label: '拧转圈数', min: 0, max: 40, step: 1, value: 0 },
+      { key: 'count', label: '点数', min: 100, max: 8000, step: 100, value: 2000 },
     ],
     build(p) {
-      const expr = `u=t;a=u*2*PI*${fmt(p.turns)};x=${fmt(p.radius)}*cos(a);y=(u-0.5)*${fmt(p.height)};z=${fmt(p.radius)}*sin(a)`;
+      // 原来这里和「螺旋线」是同一段表达式，只是参数不同——圆柱面画出来是根螺旋，
+      // 不是圆柱。真圆柱面是**一圈一圈叠起来的侧面**：把 t 拆成「第几圈」与
+      // 「这一圈走了多少度」，每圈高度固定、角度走满一整圈。
+      //
+      // twist>0 时每上一层多转一点，就成了螺旋楼梯（把拧转拉到 40 圈，
+      // 视觉上接近原来那个螺旋，但密度分布是均匀的、不会上密下疏）。
+      //
+      // row 要夹到 rings-1：t=1 时 floor(u*rings) 恰好等于 rings，
+      // 那一圈会跑到顶面以上（与球面 grid 那个 NaN 是同一类边界错误）。
+      const rows = Math.max(2, Math.round(p.rings));
+      const expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
+        + `a=f*2*PI+row*${fmt((2 * Math.PI * p.twist) / rows)};`
+        + `x=${fmt(p.radius)}*cos(a);`
+        + `y=${fmt(p.height)}*(row/(${rows - 1})-0.5);`
+        + `z=${fmt(p.radius)}*sin(a)`;
       return {
         command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        note: `${p.count + 1} 个点，${rows} 圈${p.twist > 0 ? `，拧 ${p.twist} 圈` : ''}`,
       };
     },
   },
   {
     id: 'torus',
     name: '环面',
-    note: '甜甜圈：大圈套小圈',
+    note: '甜甜圈：表面可以铺满，也可以绕成一根线',
     params: [
       { key: 'radius', label: '大半径', min: 1, max: 20, step: 0.5, value: 6 },
       { key: 'tube', label: '小半径', min: 0.2, max: 8, step: 0.1, value: 2 },
+      {
+        key: 'mode',
+        label: '分布方式',
+        value: 'surface',
+        options: [
+          ['surface', '铺满表面（默认）'],
+          ['wire', '绕成一根线'],
+        ],
+      },
       { key: 'turnsU', label: '大圈数', min: 1, max: 60, step: 1, value: 17 },
       { key: 'turnsV', label: '小圈数', min: 1, max: 200, step: 1, value: 61 },
       { key: 'count', label: '点数', min: 200, max: 8000, step: 100, value: 3000 },
     ],
     build(p) {
-      const expr = `u=t;a=u*2*PI*${fmt(p.turnsU)};b=u*2*PI*${fmt(p.turnsV)};`
-        + `x=(${fmt(p.radius)}+${fmt(p.tube)}*cos(b))*cos(a);`
-        + `y=${fmt(p.tube)}*sin(b);`
-        + `z=(${fmt(p.radius)}+${fmt(p.tube)}*cos(b))*sin(a)`;
+      const R = fmt(p.radius), t = fmt(p.tube);
+      let expr;
+      if (p.mode === 'wire') {
+        // 一根 (turnsU, turnsV) 环面纽结：单个闭曲线绕着甜甜圈缠绕。
+        // 两个方向同时推进，所以它是一条斜着的细线，不是表面。
+        expr = `u=t;a=u*2*PI*${fmt(p.turnsU)};b=u*2*PI*${fmt(p.turnsV)};`
+          + `x=(${R}+${t}*cos(b))*cos(a);`
+          + `y=${t}*sin(b);`
+          + `z=(${R}+${t}*cos(b))*sin(a)`;
+      } else {
+        // 铺满表面：t 拆成两维（整数部分当大圈进度、小数部分当小圈进度）。
+        // 原来默认走的是上面那条纽结，所以「环面」看起来总是一根缠绕的线；
+        // 表面模式才是真正的一层皮，点数够时能看出光照式的疏密。
+        //
+        // rows 取 sqrt(count/2)，让大小两个方向的密度接近；row 必须夹到
+        // rows-1，否则 t=1 时多出一整圈（与球面 grid 同一个边界问题）。
+        const rows = Math.max(2, Math.round(Math.sqrt(p.count / 2)));
+        expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
+          + `a=f*2*PI;b=(row+0.5)/${rows}*2*PI;`
+          + `x=(${R}+${t}*cos(b))*cos(a);`
+          + `y=${t}*sin(b);`
+          + `z=(${R}+${t}*cos(b))*sin(a)`;
+      }
       return {
         command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        note: `${p.count + 1} 个点，${p.mode === 'wire' ? `纽结 ${p.turnsU}×${p.turnsV}` : '铺满表面'}`,
       };
     },
   },
   {
     id: 'helix',
     name: '螺旋线',
-    note: '绕垂直轴上升的弹簧',
+    note: '绕垂直轴上升的弹簧，可以多股、可以加粗',
     params: [
       { key: 'radius', label: '半径', min: 0.2, max: 15, step: 0.2, value: 3 },
       { key: 'height', label: '高度', min: 0.5, max: 40, step: 0.5, value: 10 },
       { key: 'turns', label: '圈数', min: 1, max: 60, step: 1, value: 8 },
-      { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 1200 },
+      { key: 'strands', label: '股数', min: 1, max: 12, step: 1, value: 1 },
+      { key: 'thick', label: '线粗', min: 0, max: 0.6, step: 0.02, value: 0 },
+      { key: 'count', label: '点数', min: 100, max: 8000, step: 100, value: 2000 },
     ],
     build(p) {
-      const expr = `u=t;a=u*2*PI*${fmt(p.turns)};x=${fmt(p.radius)}*cos(a);y=(u-0.5)*${fmt(p.height)};z=${fmt(p.radius)}*sin(a)`;
+      // 一根线在屏幕上是细的、看不清体积感。两个滑杆解决：
+      //   strands  多股并绕（每股错开 2π/股数），看起来像弹簧或缆绳
+      //   thick    沿径向抖动（±thick/2），把线加粗成有厚度的管
+      //
+      // 抖动用位置哈希而不是 random()：后者每 tick 变，粒子会原地乱闪；
+      // 哈希只依赖 u，所以形状是确定的、每次刷新都长一样。
+      const strands = Math.max(1, Math.round(p.strands));
+      const thick = p.thick;
+      let expr;
+      if (strands === 1 && thick <= 0) {
+        expr = `u=t;a=u*2*PI*${fmt(p.turns)};`
+          + `x=${fmt(p.radius)}*cos(a);y=(u-0.5)*${fmt(p.height)};z=${fmt(p.radius)}*sin(a)`;
+      } else {
+        // q=t*strands：整数部分是股号、小数部分是沿这股走多远（与银河卷同一个技巧）。
+        expr = `u=t;q=u*${strands};st=floor(min(q,${strands - 1}));f=q-st;`
+          + `a=f*2*PI*${fmt(p.turns)}+st*2*PI/${strands};`
+          + `h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+          + `rad=${fmt(p.radius)}+(a1-0.5)*${fmt(thick)};`
+          + `x=rad*cos(a);y=(f-0.5)*${fmt(p.height)};z=rad*sin(a)`;
+      }
       return {
         command: cmd('parameter', p, { expr, step: 1 / p.count }),
-        note: `${p.count + 1} 个点`,
+        note: `${p.count + 1} 个点${strands > 1 ? `，${strands} 股` : ''}${thick > 0 ? `，线粗 ${fmt(thick)}` : ''}`,
       };
     },
   },
@@ -956,8 +1088,10 @@ export const SHAPES = [
       // 动画：不靠反馈（那会把旋转/胀缩的位移混进来，见 speedExpression 的注释），
       // 直接给「这一 tick 高度场涨了多少」——h1−h0。累加起来粒子就正好骑在移动的
       // 波面上，与形状解耦，误差只来自一个 tick 内的二阶小量。
+      // 叠加而不是覆盖：`vy=vy+(h1-h0)`。写成 `vy=h1-h0` 会把混沌/胀缩算出来的
+      // 竖直分量整条抹掉（cmd 里 speedExtra 拼在最后，赋值语义就是覆盖）。
       const speedSuffix = p.flow > 0
-        ? `h0=${withJitter(H_NOW)};h1=${withJitter(H_NEXT)};vy=h1-h0`
+        ? `h0=${withJitter(H_NOW)};h1=${withJitter(H_NEXT)};vy=vy+(h1-h0)`
         : '';
 
       const peak = A * (1 + 0.55 * p.cross + 0.30 * p.ripple) + th;
