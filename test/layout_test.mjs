@@ -9,6 +9,7 @@
 //   2. #app 是三栏 grid，且画布那栏是 1fr
 //   3. 参数面板与指令框都在右栏（而不是还在底部）
 //   4. style.css 里没有 `//` 注释（会把紧跟的规则整段吞掉，见文件头的坑）
+//   5. 缩略图不向布局问尺寸（问布局会在元素隐藏时拿到 0，静默画错画布）
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -97,6 +98,36 @@ for (const id of ['shape-panel', 'id="command"']) {
     .filter(({ line }) => /^\s*\/\//.test(line));
   if (lines.length === 0) ok('style.css 无 // 注释');
   else bad('style.css 无 // 注释', `第 ${lines.map((l) => l.i).join(', ')} 行；会把紧跟的规则整段吞掉`);
+}
+
+// --- 5. 缩略图不能向布局问尺寸 -------------------------------------------
+//
+// drawThumb 第一版写的是 `canvas.getBoundingClientRect().width || canvas.width`。
+// #shape-list 还没显示时 rect 宽是 0，于是回退到 canvas 的默认 width = 300，
+// 14 张缩略图分别只点亮 90,000 个像素里的 394 个（0.4%），缩成 40px 显示时
+// 淡得像坏了——不报错、不抛异常，只是"看起来有点淡"。
+// 尺寸必须是模块常量，不能被布局或 DOM 状态影响。
+
+{
+  const thumb = readFileSync(path.join(ROOT, 'web/shape_thumb.js'), 'utf8');
+  // 只看代码，不看注释：文件头正解释这个坑，注释里提到 API 名字不算调用。
+  const thumbCode = thumb
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  if (/\.getBoundingClientRect\s*\(/.test(thumbCode)) {
+    bad('缩略图不向布局问尺寸', 'shape_thumb.js 里还有 getBoundingClientRect 调用，隐藏时会拿到 0');
+  } else {
+    ok('缩略图不向布局问尺寸');
+  }
+  if (/export const THUMB_SIZE\s*=\s*40/.test(thumb)) ok('THUMB_SIZE 是常量 40');
+  else bad('THUMB_SIZE 是常量 40', '与 style.css 的 .item .thumb 40px 不对应');
+
+  // 绘制时 canvas.width 必须由 size 推导，而不是沿用 canvas 自己的默认值
+  if (/canvas\.width\s*=\s*Math\.round\(size\s*\*\s*dpr\)/.test(thumb)) {
+    ok('canvas 尺寸由 size 推导');
+  } else {
+    bad('canvas 尺寸由 size 推导', '尺寸没有显式赋值，会停留在 canvas.width 默认的 300');
+  }
 }
 
 // --- 汇总 -----------------------------------------------------------------

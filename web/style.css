@@ -124,7 +124,13 @@ aside {
 }
 
 .item {
-  padding: 7px 9px;
+  /* 两列：左边缩略图、右边名字与说明。缩略图固定 40px，文字列用 minmax(0,1fr)
+     而不是 1fr——grid 子项默认 min-width:auto，长说明会把条目撑宽。 */
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 9px;
   border-radius: 6px;
   cursor: pointer;
   border: 1px solid transparent;
@@ -137,8 +143,31 @@ aside {
   border-color: #2c4d74;
 }
 
+.item .thumb {
+  width: 40px;
+  height: 40px;
+  display: block;
+  border-radius: 4px;
+  background: #0d1219;
+}
+
+.item-text { min-width: 0; }
+
 .item .name { font-size: 12.5px; }
-.item .meta { color: var(--dim); font-size: 11px; margin-top: 1px; }
+
+/* 说明只留一行。
+   两行会让条目从 52px 涨到 67px，14 个形状就是 964px——左栏可用 815px，
+   于是加了缩略图反而多出一截滚动，等于用「少看一截列表」换「多看一眼图」。
+   一行时条目回落到 52px（14 × 52 = 728px，留 87px 余量），信息量净增。
+   全文挂在 title 上，鼠标停一下就能看，右栏标题旁边也还有一份。 */
+.item .meta {
+  color: var(--dim);
+  font-size: 11px;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* ---------- 右侧 ---------- */
 

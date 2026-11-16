@@ -151,7 +151,7 @@ src/command/      指令双向转换（Brigadier 词法 + parser + printer）
 src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命表
                   + 图片·文字·视频三个像素源）
 src/scene/        场景文档（Scene 图层+事件）、场景播放器、mcfunction 导出
-web/              编辑器（WebGL 点云 + 造型面板 + 图层树 + 时间轴，12 个文件 5314 行）
+web/              编辑器（WebGL 点云 + 造型面板 + 图层树 + 时间轴，13 个文件 5593 行）
 test/             十二道检查：解析、仿真、custom 模式、造型库、场景时间轴、
                   场景存档、ExFunctions 差分、WebGL 投影矩阵、页面骨架、表达式差分、十万条随机
 particleImages/   图片素材（仓库自带 heart16.png / test8.png）
@@ -495,7 +495,7 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 | [docs/造型库.md](docs/造型库.md) | 面向不会写表达式的人的形状 + 滑杆入口，以及四处非显然的写法决定 |
 | [docs/实机调试通道.md](docs/实机调试通道.md) | 模组内置的 HTTP 调试通道：六个端点、截图为什么不能在主线程等、它抓到的参数丢失 bug |
 | [docs/游戏内使用指令.md](docs/游戏内使用指令.md) | 生成的指令怎么真的跑起来：聊天栏/命令方块/数据包 function/网页推送四条入口与三种长度上限 |
-| [docs/交接文档.md](docs/交接文档.md) | **换人/换会话先看这份**：怎么跑起来、十一个不能忘的技术事实、还没做的事、环境现状 |
+| [docs/交接文档.md](docs/交接文档.md) | **换人/换会话先看这份**：怎么跑起来、十二个不能忘的技术事实、还没做的事、环境现状 |
 
 ---
 

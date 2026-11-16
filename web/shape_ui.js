@@ -16,6 +16,7 @@
 import {
   SHAPES, PARTICLE_CHOICES, COMMON_DEFAULTS, defaultValues, buildShapeCommand, findShape,
 } from './shapes.js';
+import { paintThumbs } from './shape_thumb.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -83,14 +84,29 @@ export class ShapeUI {
   _renderList() {
     this.listEl.innerHTML = '';
     this.listEl.appendChild(el('div', 'group-label', '形状'));
+    const thumbs = {};
     for (const s of SHAPES) {
       const node = el('div', 'item');
-      node.appendChild(el('div', 'name', s.name));
-      node.appendChild(el('div', 'meta', s.note));
+      // 缩略图 + 文字两列：只在左侧多占 40px，条目高度不变（仍是 52px 两行）。
+      // 不做三列网格的原因：那一版会把每条的说明文字整段丢掉，而「有疏密 / 无接缝」
+      // 这类判语恰恰是区分相近形状的依据。
+      const thumb = el('canvas', 'thumb');
+      const text = el('div', 'item-text');
+      text.appendChild(el('div', 'name', s.name));
+      const meta = el('div', 'meta', s.note);
+      // 说明只显示一行（见 style.css 里那条注释），全文挂在 title 上。
+      meta.title = s.note;
+      text.appendChild(meta);
+      node.appendChild(thumb);
+      node.appendChild(text);
       node.dataset.shape = s.id;
       node.addEventListener('click', () => this.select(s.id));
       this.listEl.appendChild(node);
+      thumbs[s.id] = thumb;
     }
+    // 分帧画：一次性画完要 130ms，首屏会卡。每帧一个形状，缩略图逐格长出来。
+    this.cancelThumbs?.();
+    this.cancelThumbs = paintThumbs(thumbs);
   }
 
   select(id) {
