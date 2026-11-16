@@ -125,6 +125,18 @@ MSYS_NO_PATHCONV=1 python tools/mcrun.py "/particlex clear-particle" "/particlex
 
 **验证靠数字不靠截图**：`stats dump <组>` 会打印粒子数、坐标、颜色（rgba 四位小数）。这是本项目的标准判据，比"看画面里有没有东西"可靠。
 
+**提交前跑测试，注意它不快**：
+
+```bash
+node test/run_all.mjs            # 11 项，实测 5 分 09 秒
+node test/run_all.mjs --quick    # 9 项（跳过两关差分），实测 4 分 34 秒
+```
+
+`--quick` 不是「几秒钟」——省下来的只有两关差分（18s + 0.9s），
+因为**造型库那一关自己就要 267 秒**（14 个形状 × 各自的 min/max 滑杆边界 × 多组 tick 仿真）。
+所以给它留 ≥ 360 秒，或者干脆丢后台作业；默认 120 秒超时一定被杀。
+只想验语法的话单独跑对应的那个文件，别走 `run_all`。
+
 ---
 
 ## 目录地图
@@ -136,32 +148,45 @@ src/command/      指令双向转换（Brigadier 词法 + parser + printer）
 src/sim/          仿真器（粒子状态机 / Java Random / 粒子类型寿命表
                   + 图片·文字·视频三个像素源）
 src/scene/        场景文档（Scene 图层+事件）、场景播放器、mcfunction 导出
-web/              编辑器（canvas 点云渲染 + 造型面板 + 图层树 + 时间轴，9 个文件）
-test/             十道检查：解析、仿真、custom 模式、造型库、场景时间轴、
-                  场景存档、ExFunctions 差分、表达式差分、十万条随机
+web/              编辑器（WebGL 点云 + 造型面板 + 图层树 + 时间轴，11 个文件 4898 行）
+test/             十一道检查：解析、仿真、custom 模式、造型库、场景时间轴、
+                  场景存档、ExFunctions 差分、WebGL 投影矩阵、表达式差分、十万条随机
 particleImages/   图片素材（仓库自带 heart16.png / test8.png）
 particleVideos/   视频素材（仓库自带 test32.mp4，24fps / 96 帧 / 32×32）
 ref/              Java 参考实现（对拍基准，独立于 src/）
 tools/            构建、启动、发指令、截图比对、规格提取
-mod/              26.3 Fabric 模组（47 个 java 文件，约 8800 行）
+mod/              26.3 Fabric 模组（56 个 java 文件，约 9768 行，4 个 mixin）
 _research/        反编译产物、jar、映射表（54 MB，不入版本库的大件已 gitignore）
-docs/             十份文档，见下
+docs/             十一份文档，见下
 ```
 
 `mod/` 内部：
 
 ```
-mod/src/main/java/com/isgk/pc/expr/       表达式引擎的 Java 版（与上游同构，26.3 适配）
+mod/src/main/java/com/isgk/pc/
+    expr/                                 表达式引擎 Java 版（与上游同构，26.3 适配）
+    particle/ParticleSpec.java            一条指令的全部参数（跨端传输的就是它）
+    particle/ParticleSpecCodec.java       手写序列化，字段顺序固定（142 行）
+    network/ParticleSpecPayload.java      「玩家放的粒子」这个包
+    network/ParticleLabNet.java           服务端转发（ModInitializer）
+    network/CommandBridge.java + …Payload particlexs：服务端把字符串转发给玩家客户端
 mod/src/client/java/com/isgk/pc/client/
-    command/ParticleRunner.java           所有生成逻辑（约 1000 行）
-    command/ParticleLabCommand.java       命令树主入口（约 900 行）
+    command/ParticleRunner.java           所有生成逻辑（1027 行）
+    command/ParticleLabCommand.java       命令树主入口（940 行，38 条分支）
     command/ImageCommands.java            image 四条命令
     command/VideoCommands.java            video 四条命令
     command/TextCommands.java + TextRenderer.java
     command/ImageUtil.java / VideoUtil.java / VideoParticleConsumer.java
+    command/arg/                          6 个参数类型（Vec3 / Color4 / Enum / File / Rotate / Defaulted）
+    http/DebugServer.java + ChatLog.java  127.0.0.1:25580 调试通道的六个端点
+    http/NetSelfTest.java                 编解码往返自检
+    CommandBridgeClient.java              收到桥接指令后用自己的指令表执行
+    ParticleLabClientNet.java             客户端收发（执行期短路，防回环）
+    ParticleCap.java / DebugPipe.java / IParticle.java / IColorAccess.java
     mixin/ParticleMixin.java              接管 Particle.tick，跑自定义表达式
-    mixin/ParticleGroupMixin.java         tickParticle 的 @Redirect
+    mixin/ParticleGroupMixin.java         tickParticle 的 @Redirect + cap 拦截
     mixin/SingleQuadParticleMixin.java    颜色与 size 的读写通道
+    mixin/ChatComponentMixin.java         聊天栏入口
 ```
 
 ---
