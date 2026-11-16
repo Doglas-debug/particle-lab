@@ -9,8 +9,9 @@
 //   5. 场景时间轴——图层/事件/按 tick 触发/clear-particle/静音/JSON 往返/mcfunction
 //   6. 场景存档——localStorage 存读往返、空场景删键、损坏/配额满/无存储时的行为
 //   7. ExFunctions 差分——rotate/translate/scale/lerp 等 17 个方法 vs Java 逐位对拍
-//   8. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
-//   9. 十万条随机表达式——差分对拍的放大版，验收标准之一
+//   8. WebGL 投影矩阵——与 CPU 侧同一条公式对拍（这道关存在的原因见测试文件头）
+//   9. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
+//  10. 十万条随机表达式——差分对拍的放大版，验收标准之一
 //
 // 第 8、9 关要 spawn JVM，慢；日常改代码只跑 0~7（`node test/run_all.mjs --quick`）。
 
@@ -29,6 +30,7 @@ const steps = [
   { name: '场景时间轴', file: 'test/scene_test.mjs', args: [] },
   { name: '场景存档', file: 'test/scene_store_test.mjs', args: [] },
   { name: 'ExFunctions 差分', file: 'test/diff_exfunctions.mjs', args: [] },
+  { name: 'WebGL 投影矩阵', file: 'test/webgl_mvp_test.mjs', args: [] },
 ];
 if (!quick) {
   steps.push({ name: '表达式差分（含手工用例）', file: 'test/diff_engine.mjs', args: ['--random', '300'] });

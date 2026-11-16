@@ -213,22 +213,37 @@ export class WebGLPoints {
  *
  * 另外 dir 是「从目标指向相机」，所以深度取 −dir·(p−eye)；写成 +dir 会让画面
  * 左右前后都翻。
+ *
+ * 第二个不易发现的错误是**行列颠倒**（把 right 的三个分量写在同一行）。它不
+ * 会报错也不会让画面变空，只会把 3D 压成平面 —— 详见下方 return 前的注释。
  */
-function mvp(eye, right, up, dir, focal, width, height) {
+export function mvp(eye, right, up, dir, focal, width, height) {
   const a = (2 * focal) / width;
   const b = (2 * focal) / height;
   const r0 = right[0], r1 = right[1], r2 = right[2];
   const u0 = up[0], u1 = up[1], u2 = up[2];
   const d0 = dir[0], d1 = dir[1], d2 = dir[2];
   const e0 = eye[0], e1 = eye[1], e2 = eye[2];
+  // 列主序：每一列是一个基向量在该轴上的分量。三个基向量 right/up/dir 各占
+  // 一列，方向分量沿列排（而不是沿行排）。
+  //
+  // 这里是第二版才修对的地方：第一版把 right 的三个分量写成了一行
+  // （r0*a, r1*a, r2*a 连续三个位置），于是矩阵等于正确矩阵的转置 —— 屏幕 x
+  // 变成 world.x 的加权，屏幕 y 变成 world.y 的加权，两个方向不再由视线坐标
+  // 决定。后果不是画面全空而是**整个点云被压扁成平面**：沿视线方向的信息全丢，
+  // 只有恰好落在某一根世界轴上、且该轴的分量刚好能凑出深度的点看起来还有立体
+  // 感。getError() 依旧是 0，readPixels 也有像素，所以只能靠数值对拍发现。
+  //
+  // 验证方式：把这里的矩阵与 CPU 侧同一条投影公式（draw() 里剔除用的 sx/sy）
+  // 对同一批点算屏幕坐标，偏差应为 0。第一版对照时最大偏差 209px。
   return new Float32Array([
-    // 第 0 列
-    r0 * a, r1 * a, r2 * a, -d0,
+    // 第 0 列：right 的 x 分量进屏幕 x、up 的 x 分量进屏幕 y、dir 的 x 分量进深度
+    r0 * a, u0 * b, 0, -d0,
     // 第 1 列
-    u0 * b, u1 * b, u2 * b, -d1,
+    r1 * a, u1 * b, 0, -d1,
     // 第 2 列
-    0, 0, 0, -d2,
-    // 第 3 列
+    r2 * a, u2 * b, 0, -d2,
+    // 第 3 列：平移
     -a * (r0 * e0 + r1 * e1 + r2 * e2),
     -b * (u0 * e0 + u1 * e1 + u2 * e2),
     0,
