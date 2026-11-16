@@ -686,8 +686,9 @@ function selectTab(name) {
   // 四个 tab 对应三块互斥的左栏内容。造型面板是独立的 DOM，和列表、场景树都不共用，
   // 所以这里不能只切 #list 的显示，还要显式管另外两块。
   $('shape-list').hidden = name !== 'shape';
-  // 场景模式也能用造型面板（#tl-shape 打开），所以不能只按当前 tab 判断。
-  $('shape-panel').hidden = name === 'shape' ? false : !(name === 'scene' && sceneShapeOpen);
+  // 参数面板现在常驻右栏，不再随 tab 显示隐藏。切到案例/连招时它继续
+  // 显示当前形状的参数，这比空一块更合理——用户随时可以拖一下滑杆
+  // 回到造型模式看效果（emit 会把指令填进命令框）。
   $('list').hidden = name === 'shape' || name === 'scene';
   // 场景模式下开了造型面板时，左栏让位给形状列表：两个 flex:1 的列表并排会
   // 各自挤成一半高度，哪个都不好用。关掉面板就切回图层树。
@@ -796,10 +797,13 @@ $('tl-add-event').onclick = () => {
   sceneUI.addEventToLayer(target.id, upgradeLegacyCommand(cmd));
 };
 
-// 场景模式下就地开造型面板：不用切到「造型」tab 再复制指令回来。
+// 场景模式下能不能用造型面板：现在参数面板常驻右栏，这个按钮改成
+// 「把左栏让给形状列表 + 提醒下一步该点哪个按钮」。
+//
+// 以前它还要管 #shape-panel 的显示隐藏；面板搬进右栏后那件事消失了，
+// 只剩左栏两个列表的互斥。
 $('tl-shape').onclick = () => {
   sceneShapeOpen = !sceneShapeOpen;
-  $('shape-panel').hidden = !sceneShapeOpen;
   $('shape-panel').classList.toggle('scene-mode', sceneShapeOpen);
   $('shape-list').hidden = !sceneShapeOpen;
   $('scene-list').hidden = sceneShapeOpen;

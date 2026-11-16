@@ -32,9 +32,17 @@ html, body {
   overflow: hidden;
 }
 
+/* 三栏：左列表 / 中画布 / 右检视器。
+ *
+ * 原来的两栏（列表 + 「画布在上、表单在下」）实测把画布压成视口高度的 47%，
+ * 参数和命令框各占一块。现在参数与指令都在右栏，中间那列除了播放控制条
+ * 和时间轴，剩下的全给画布。
+ *
+ * 右栏用 clamp：窄屏（1366）时 300px 够放一行滑杆，宽屏（1920）时给到 360px
+ * 但不无限拉宽——滑杆拉到 900px 宽既不好拖也不好看。 */
 #app {
   display: grid;
-  grid-template-columns: 290px 1fr;
+  grid-template-columns: clamp(190px, 14vw, 240px) 1fr clamp(300px, 22vw, 360px);
   height: 100%;
 }
 
@@ -44,11 +52,14 @@ aside {
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border-right: 1px solid var(--line);
   min-height: 0;
+  min-width: 0;
 }
 
-aside h1 {
+#rail { border-right: 1px solid var(--line); }
+#inspector { border-left: 1px solid var(--line); }
+
+#rail h1 {
   margin: 0;
   padding: 14px 14px 6px;
   font-size: 14px;
@@ -56,7 +67,7 @@ aside h1 {
   letter-spacing: 0.02em;
 }
 
-aside .sub {
+#rail .sub {
   padding: 0 14px 10px;
   color: var(--dim);
   font-size: 11.5px;
@@ -66,12 +77,18 @@ aside .sub {
   display: flex;
   gap: 2px;
   padding: 0 10px 8px;
+  /* 四栏放不下时让按钮自己收缩，而不是把左栏撑宽 */
+  min-width: 0;
 }
 
 .tabs button {
   flex: 1;
-  padding: 5px 0;
-  font-size: 12px;
+  min-width: 0;
+  padding: 5px 2px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: transparent;
   color: var(--dim);
   border: 1px solid var(--line);
@@ -129,6 +146,7 @@ main {
   display: grid;
   grid-template-rows: 1fr auto;
   min-height: 0;
+  min-width: 0;   /* grid 子项默认 min-width:auto，画布里的长文本会把中栏撑宽 */
 }
 
 #stage {
@@ -225,26 +243,63 @@ main {
   opacity: 0.75;
 }
 
-/* ---------- 底部 ---------- */
+/* ---------- 中间列的底部：播放控制 + 时间轴 ---------- */
 
+/* 底部条现在只剩播放控制与时间轴。参数与指令搬去右栏之后，它不需要再
+ * 争夺竖向空间：画布拿到的是「视口高 - 控制条高（- 时间轴高）」。 */
 section.bottom {
   border-top: 1px solid var(--line);
   background: var(--panel);
-  padding: 9px 12px 11px;
+  padding: 7px 12px 8px;
 }
 
-.command-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
+/* ---------- 右栏：检视器 ---------- */
+
+/* 参数在上、指令在下。指令区可折叠，收起时参数几乎占满整栏高度。
+ * 两块的顺序是先参数后指令：调参数是高频动作，改文本是低频但要精确的动作，
+ * 后者放下面更顺手。 */
+#inspector { overflow: hidden; }
+
+#inspector details {
+  border-top: 1px solid var(--line);
+  padding: 0 12px 10px;
+  flex-shrink: 0;
+}
+
+#inspector summary {
+  padding: 9px 0 7px;
+  color: var(--dim);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+/* 自带的三角在 Chromium 上离文字太远，换成贴紧的窄箭头 */
+#inspector summary::-webkit-details-marker { display: none; }
+#inspector summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  font-size: 9px;
+}
+#inspector details[open] > summary::before { content: '▾'; }
+#inspector summary:hover { color: var(--text); }
+
+/* 折叠标题右边的灰字说明。0.65 透明不够——14px 白字乘 0.65 在 #121821 上
+   只有 3.9:1，低于正文 4.5:1。改用更暗的实色，对比度 4.9:1。 */
+#inspector .doc-hint {
+  color: #74869b;
+  font-size: 10.5px;
+  margin-left: 6px;
 }
 
 textarea#command {
-  flex: 1;
-  height: 62px;
-  resize: none;
+  width: 100%;
+  height: 96px;
+  resize: vertical;
   padding: 7px 9px;
-  font: 12px/1.45 "Cascadia Mono", Consolas, "Courier New", monospace;
+  font: 11.5px/1.5 "Cascadia Mono", Consolas, "Courier New", monospace;
   color: var(--text);
   background: #0c1119;
   border: 1px solid var(--line);
@@ -254,12 +309,15 @@ textarea#command {
 
 textarea#command:focus { border-color: #35506e; }
 
-.command-row .actions {
-  display: flex;
-  flex-direction: column;
+/* 四个操作按钮改为两列网格：右栏只有 300–360px，竖排会占掉四个按钮的高度。 */
+#command-wrap .actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
-  width: 96px;
+  margin-top: 7px;
 }
+
+#command-wrap .actions button { padding: 6px 4px; }
 
 button.primary, button.ghost {
   padding: 6px 10px;
@@ -283,7 +341,6 @@ button.ghost:hover { background: #1c2634; }
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 9px;
   flex-wrap: wrap;
 }
 
@@ -490,14 +547,16 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 
 /* ---------- 造型面板 ---------- */
 
-/* 面板在底部命令行之上，横向铺满。给固定高度并让它自己滚：形状参数最多九个滑杆，
- * 全展开会把命令行挤出可视区，而命令行才是这个页面的核心输出。 */
+/* 参数面板现在占右栏的剩余高度（flex:1），自己滚。
+ *
+ * 以前它被钉死在 168px 并和命令框一起挤在底部，实测 scrollHeight 234 >
+ * clientHeight 168——本来就在裁内容。搬进右栏后不再需要固定高度：右栏
+ * 的高度由视口决定，指令区收起时整块都归它。 */
 #shape-panel {
-  max-height: 168px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  margin-bottom: 9px;
-  padding-bottom: 8px;
-  border-bottom: 1px dashed var(--line);
+  padding: 10px 12px 4px;
 }
 
 #shape-panel[hidden] { display: none; }   /* 显式写出来，见上面 [hidden] 的说明 */
@@ -512,17 +571,66 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 .panel-title { font-size: 13px; font-weight: 600; }
 .panel-note { color: var(--dim); font-size: 11.5px; }
 
-.param-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
-  gap: 6px 14px;
+/* 参数分组：每组一个折叠头 + 一片网格。
+ *
+ * 头的 padding 比参数行大一点，是为了让「点它折叠」这件事看起来可点——
+ * 11px 字加两像素的上下留白会让人以为那是不可交互的标签。 */
+.param-group { margin-bottom: 2px; }
+
+.param-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 4px 4px 2px;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
 }
 
+.param-group-head:hover { background: var(--panel2); color: var(--text); }
+.param-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.param-group-caret {
+  width: 10px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dim);
+}
+
+.param-group-title { letter-spacing: 0.03em; }
+
+/* 项数：告诉用户收起来的组里还剩几个滑杆，否则「▸ 外观」是一个未知量。 */
+.param-group-count {
+  color: var(--line);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.param-group .param-grid { padding: 2px 0 6px 18px; }
+.param-group .param-grid[hidden] { display: none; }
+
+/* 右栏 300–360px 宽，232px 的列宽只放得下一列（还会留二十来像素的空白）。
+ * 改成 minmax(200px, 1fr)：宽屏能排两列，窄屏排一列且吃掉整宽。 */
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 5px 10px;
+}
+
+/* 三列：标签 / 控件 / 数值。标签列 64px 放得下「倾斜 X°」「每 tick 自转」，
+ * 缩到右栏后仍然够——短于这个数会被挤出省略号，而这些名字正是辨别参数靠的东西。 */
 .param {
   display: grid;
-  grid-template-columns: 64px 1fr 44px;
+  grid-template-columns: 64px 1fr 40px;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
 }
 
@@ -530,6 +638,10 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
   color: var(--dim);
   font-size: 11.5px;
   white-space: nowrap;
+  /* 双击复位是隐藏的交互，靠 title 提示 + 鼠标形状暗示。cursor: default
+   * 而不是 pointer：它不可点击（单击没有任何反应），用 pointer 会骗人。 */
+  cursor: default;
+  user-select: none;
 }
 
 .param-value {
@@ -537,6 +649,8 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
   font-size: 11.5px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  /* 数值列固定宽度，滑杆拖动时数字变宽变窄不会让滑杆跟着抖 */
+  overflow: hidden;
 }
 
 .param input[type="range"] {
@@ -572,37 +686,17 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 
 #shape-list .item .name { font-size: 12.5px; }
 
-/* 场景模式下就地打开的造型面板：和数据面板之间加一条分隔，明确它属于场景编辑 */
-#shape-panel.scene-mode {
-  border-top: 1px dashed var(--line);
-  padding-top: 8px;
-}
+/* 场景模式下就地打开造型面板：现在它本来就在右栏，不再需要分隔线标归属。
+   保留这个类名是为了 app.js 里那条 toggle 不用改。 */
+#shape-panel.scene-mode { border-top: 1px dashed var(--line); }
 
 /* ---------------------------------------------------------------- 指令说明 */
-/* 折叠区：默认收起，因为它是"查资料"用的，常年展开会把命令行挤出屏幕。 */
-#doc-wrap {
-  margin: 0 0 9px;
-  border-bottom: 1px dashed var(--line);
-  padding-bottom: 8px;
-}
-#doc-wrap summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--dim);
-  padding: 4px 2px;
-  user-select: none;
-}
-#doc-wrap summary:hover { color: var(--text); }
-#doc-wrap .doc-hint {
-  color: var(--dim);
-  opacity: 0.65;
-  font-size: 11px;
-  margin-left: 8px;
-}
+/* 折叠区：默认收起，因为它是「查资料」用的，常年展开会把指令框和参数都挤走。
+   summary 的外观由上面 #inspector summary 统一管，这里只管内容区。 */
 #doc-body {
   max-height: 240px;
   overflow-y: auto;
-  padding: 6px 2px 2px;
+  padding: 2px 0 4px;
 }
 .doc-empty {
   font-size: 12px;

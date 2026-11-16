@@ -1,12 +1,20 @@
-// 造型面板：左边一列形状，下面一组滑杆，实时生成 /particlex 指令。
+// 造型面板：左边一列形状，一组分组可折叠的滑杆，实时生成 /particlex 指令。
 //
-// 交互上的一个刻意选择：滑杆拖动时只更新命令框里的文字，**松手才重新跑仿真**。
-// 理由不是性能洁癖——`球面 3000 点` 一次要生成 3001 个粒子，拖动过程中每帧重跑
-// 会让页面在松开鼠标前一直卡，而且用户根本看不清中间态。松手出结果更像是
-// 「调参数」，而不是「每动一下画面就跳一次」。
+// 交互上的两个刻意选择：
+//
+// 1. 滑杆拖动时只更新命令框里的文字，**松手才重新跑仿真**。理由不是性能洁癖——
+//    `球面 3000 点` 一次要生成 3001 个粒子，拖动过程中每帧重跑会让页面在松开
+//    鼠标前一直卡，而且用户根本看不清中间态。松手出结果更像是「调参数」。
+//
+// 2. 参数按语义分组、默认只展开常用的两组。原先二十来个滑杆平铺在一个 168px
+//    高的盒子里（实测 scrollHeight 234 > clientHeight 168，本来就在裁内容），
+//    用户想调「倾斜」得先滚到底。分组之后每组有自己的折叠头，不用滚。
+//
+// 双击参数标签复位到默认值——这不是完整的撤销栈，但解决了「调过头只能手拖回去」
+// 这个最常见的场景，代价几乎为零。
 
 import {
-  SHAPES, PARTICLE_CHOICES, defaultValues, buildShapeCommand, findShape,
+  SHAPES, PARTICLE_CHOICES, COMMON_DEFAULTS, defaultValues, buildShapeCommand, findShape,
 } from './shapes.js';
 
 const el = (tag, cls, text) => {
@@ -22,10 +30,41 @@ function show(v, step) {
   return v.toFixed(2).replace(/0$/, '');
 }
 
+/**
+ * 参数分组。
+ *
+ * 顺序就是面板上的顺序：形状自己的参数永远在第一组（它的含义随形状变），
+ * 后面三组是所有形状共用的。
+ *
+ * `open` 决定默认是否展开。形状组和朝向组默认开——这两组是搭构图时一直在动的；
+ * 运动组和外观组默认关——它们多数时候不动，展开会再把面板撑爆一次。
+ */
+const GROUPS = [
+  { id: 'shape', title: '形状', open: true },
+  { id: 'orient', title: '朝向', open: true },
+  { id: 'motion', title: '运动与自转', open: false },
+  { id: 'look', title: '外观', open: false },
+];
+
+/**
+ * 每个通用参数属于哪一组。
+ *
+ * 之所以写成显式表而不是在 _renderPanel 里就地分组：这些 key 散落在
+ * 三十来行连续的 appendChild 里，就地分组会让那段代码变成「先写 A 组、
+ * 再回去改 A 组」的形态，比现在这张表更难读。
+ */
+const KEY_GROUP = {
+  alpha: 'look', color: 'look', particle: 'look', age: 'look',
+  spin: 'motion', spinAxis: 'motion', edgeLock: 'motion',
+  chaosWobble: 'motion', chaosSpeed: 'motion', breath: 'motion', stiff: 'motion',
+  stand: 'orient', facing: 'orient', tiltX: 'orient', tiltY: 'orient', tiltZ: 'orient',
+  bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
+};
+
 export class ShapeUI {
   /**
-   * @param {{listEl: HTMLElement, panelEl: HTMLElement, onCommand: (text: string) => void}} opts
-   *        `onCommand` 在「松手/点选」时被调用，参数是完整指令文本。
+   * @param {{listEl: HTMLElement, panelEl: HTMLElement, onCommand: (text: string, runNow: boolean) => void}} opts
+   *        `onCommand` 在「松手/点选」时被调用，第二个参数 true 表示要真的重跑仿真。
    */
   constructor({ listEl, panelEl, onCommand }) {
     this.listEl = listEl;
@@ -34,6 +73,8 @@ export class ShapeUI {
 
     this.shapeId = SHAPES[0].id;
     this.values = {};
+    // 记住每组折叠状态：切形状时不要把它重置掉，否则用户刚收起的组又弹开了。
+    this.groupOpen = Object.fromEntries(GROUPS.map((g) => [g.id, g.open]));
 
     this._renderList();
     this.select(this.shapeId);
@@ -64,22 +105,44 @@ export class ShapeUI {
     this.emit(true);
   }
 
+  /**
+   * 双击标签复位。
+   *
+   * 只复位这一个参数，不碰其它——「把半径改回 5」和「把整个形状重置」是两件事，
+   * 后者用切形状（会重置全部）就够了。
+   *
+   * 复位后走 emit(true)：用户双击就是为了看回默认值的效果。
+   */
+  _bindReset(labelNode, key, applyDefault) {
+    labelNode.title = '双击复位';
+    labelNode.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      applyDefault();
+      this.emit(true);
+    });
+  }
+
   _slider(key, spec) {
+    // 通用参数不写 value：默认值就是 shapes.js 的 COMMON_DEFAULTS，双击复位
+    // 必须回到那个数。两边各写一份的话，改了 COMMON_DEFAULTS 而忘了这里，
+    // 双击就会把值改成另一个「看起来是默认值」的数。
+    const spec2 = { value: COMMON_DEFAULTS[key], ...spec };
     const wrap = el('label', 'param');
-    wrap.appendChild(el('span', 'param-label', spec.label));
+    const labelNode = el('span', 'param-label', spec2.label);
+    wrap.appendChild(labelNode);
 
     const range = document.createElement('input');
     range.type = 'range';
-    range.min = String(spec.min);
-    range.max = String(spec.max);
-    range.step = String(spec.step);
+    range.min = String(spec2.min);
+    range.max = String(spec2.max);
+    range.step = String(spec2.step);
     range.value = String(this.values[key]);
 
-    const out = el('span', 'param-value', show(this.values[key], spec.step));
+    const out = el('span', 'param-value', show(this.values[key], spec2.step));
 
     range.addEventListener('input', () => {
       this.values[key] = parseFloat(range.value);
-      out.textContent = show(this.values[key], spec.step);
+      out.textContent = show(this.values[key], spec2.step);
       this.emit(false);
     });
     // `change` 在滑杆上就是「松开鼠标」，此时才真的重跑。
@@ -87,8 +150,14 @@ export class ShapeUI {
     // 点轨道、程序改值都可能只发 change，只靠 input 更新的 values 会停在旧值上。
     range.addEventListener('change', () => {
       this.values[key] = parseFloat(range.value);
-      out.textContent = show(this.values[key], spec.step);
+      out.textContent = show(this.values[key], spec2.step);
       this.emit(true);
+    });
+
+    this._bindReset(labelNode, key, () => {
+      this.values[key] = spec2.value;
+      range.value = String(spec2.value);
+      out.textContent = show(spec2.value, spec2.step);
     });
 
     wrap.appendChild(range);
@@ -104,7 +173,8 @@ export class ShapeUI {
    */
   _select(key, spec) {
     const wrap = el('label', 'param');
-    wrap.appendChild(el('span', 'param-label', spec.label));
+    const labelNode = el('span', 'param-label', spec.label);
+    wrap.appendChild(labelNode);
 
     const sel = document.createElement('select');
     for (const [v, label] of spec.options) {
@@ -119,9 +189,48 @@ export class ShapeUI {
       this.emit(true);
     });
 
+    this._bindReset(labelNode, key, () => {
+      this.values[key] = spec.value;
+      sel.value = String(spec.value);
+    });
+
     wrap.appendChild(sel);
     wrap.appendChild(el('span', 'param-value', ''));
     return wrap;
+  }
+
+  /** 一个可折叠的参数组：标题行 + 内容容器。 */
+  _groupBlock(group) {
+    const block = el('div', 'param-group');
+    block.dataset.group = group.id;
+
+    const open = this.groupOpen[group.id] !== false;
+    block.classList.toggle('open', open);
+
+    const head = el('button', 'param-group-head');
+    head.type = 'button';
+    head.setAttribute('aria-expanded', String(open));
+    head.appendChild(el('span', 'param-group-caret', open ? '▾' : '▸'));
+    head.appendChild(el('span', 'param-group-title', group.title));
+    const count = el('span', 'param-group-count', '');
+    head.appendChild(count);
+
+    const body = el('div', 'param-grid');
+    body.hidden = !open;
+
+    head.addEventListener('click', () => {
+      const nowOpen = !block.classList.contains('open');
+      block.classList.toggle('open', nowOpen);
+      body.hidden = !nowOpen;
+      head.setAttribute('aria-expanded', String(nowOpen));
+      head.querySelector('.param-group-caret').textContent = nowOpen ? '▾' : '▸';
+      this.groupOpen[group.id] = nowOpen;
+    });
+
+    block.appendChild(head);
+    block.appendChild(body);
+    this.panelEl.appendChild(block);
+    return { block, body, count };
   }
 
   _renderPanel() {
@@ -133,16 +242,31 @@ export class ShapeUI {
     head.appendChild(el('span', 'panel-note', shape.note));
     this.panelEl.appendChild(head);
 
-    const grid = el('div', 'param-grid');
+    // 先建好四组容器，再把每个参数 append 进它该去的那组。
+    // 用字典而不是按 GROUPS 顺序 push，是因为同一个控件在不同条件下
+    // 可能落到不同组（比如 shape 组的键随形状变）。
+    const bodies = {};
+    const counts = {};
+    for (const g of GROUPS) {
+      const { body, count } = this._groupBlock(g);
+      bodies[g.id] = body;
+      counts[g.id] = { node: count, n: 0 };
+    }
+
+    const add = (group, node) => {
+      bodies[group].appendChild(node);
+      counts[group].n += 1;
+    };
 
     // 形状自己的参数
     for (const spec of shape.params) {
-      grid.appendChild(spec.options ? this._select(spec.key, spec) : this._slider(spec.key, spec));
+      add('shape', spec.options ? this._select(spec.key, spec) : this._slider(spec.key, spec));
     }
 
-    // 通用参数
+    // ---- 外观 ----
     const colorWrap = el('label', 'param');
-    colorWrap.appendChild(el('span', 'param-label', '颜色'));
+    const colorLabel = el('span', 'param-label', '颜色');
+    colorWrap.appendChild(colorLabel);
     const color = document.createElement('input');
     color.type = 'color';
     color.value = this.values.color;
@@ -154,21 +278,76 @@ export class ShapeUI {
       this.values.color = color.value;
       this.emit(true);
     });
+    this._bindReset(colorLabel, 'color', () => {
+      this.values.color = COMMON_DEFAULTS.color;
+      color.value = COMMON_DEFAULTS.color;
+    });
     colorWrap.appendChild(color);
     colorWrap.appendChild(el('span', 'param-value', ''));
-    grid.appendChild(colorWrap);
+    add('look', colorWrap);
 
-    grid.appendChild(this._slider('alpha', { label: '不透明度', min: 0.05, max: 1, step: 0.05 }));
-    grid.appendChild(this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
+    add('look', this._slider('alpha', { label: '不透明度', min: 0.05, max: 1, step: 0.05 }));
+
+    // age 用离散档位：这是一个「活多久」的语义，连续滑杆没有意义而且容易点错。
+    const ageWrap = el('label', 'param');
+    const ageLabel = el('span', 'param-label', '寿命');
+    ageWrap.appendChild(ageLabel);
+    const age = document.createElement('select');
+    for (const [v, label] of [['-1', '永久'], ['200', '10 秒'], ['100', '5 秒'], ['40', '2 秒']]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      if (String(this.values.age) === v) o.selected = true;
+      age.appendChild(o);
+    }
+    age.addEventListener('change', () => {
+      this.values.age = parseInt(age.value, 10);
+      this.emit(true);
+    });
+    this._bindReset(ageLabel, 'age', () => {
+      this.values.age = COMMON_DEFAULTS.age;
+      age.value = String(COMMON_DEFAULTS.age);
+    });
+    ageWrap.appendChild(age);
+    ageWrap.appendChild(el('span', 'param-value', ''));
+    add('look', ageWrap);
+
+    const pWrap = el('label', 'param');
+    const pLabel = el('span', 'param-label', '粒子');
+    pWrap.appendChild(pLabel);
+    const psel = document.createElement('select');
+    for (const id of PARTICLE_CHOICES) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = id.replace('minecraft:', '');
+      if (this.values.particle === id) o.selected = true;
+      psel.appendChild(o);
+    }
+    psel.addEventListener('change', () => {
+      this.values.particle = psel.value;
+      this.emit(true);
+    });
+    this._bindReset(pLabel, 'particle', () => {
+      this.values.particle = COMMON_DEFAULTS.particle;
+      psel.value = COMMON_DEFAULTS.particle;
+    });
+    pWrap.appendChild(psel);
+    pWrap.appendChild(el('span', 'param-value', ''));
+    add('look', pWrap);
+
+    // ---- 运动与自转 ----
+    add('motion', this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
+
     // 边缘静止：自转的角速度按半径衰减，到「形状半径」处归零。
     // 0 = 整团刚体自转（默认，与以前一致）；1 = 中心全速、边缘完全不动。
-    grid.appendChild(this._slider('edgeLock', { label: '边缘静止', min: 0, max: 1, step: 0.05 }));
+    add('motion', this._slider('edgeLock', { label: '边缘静止', min: 0, max: 1, step: 0.05 }));
 
     // 自转轴：默认「跟随形状」，所以 tiltX=90 竖起来之后是绕自己的法线转
     // （传送门），而不是绕世界 y 轴把点甩出去。选 y/x/z 则钉死在世界轴上，
     // 平躺的盘子绕水平轴翻跟头就是这时候的用法。
     const axisWrap = el('label', 'param');
-    axisWrap.appendChild(el('span', 'param-label', '自转轴'));
+    const axisLabel = el('span', 'param-label', '自转轴');
+    axisWrap.appendChild(axisLabel);
     const axisSel = document.createElement('select');
     for (const [v, label] of [
       ['shape', '跟随形状'],
@@ -186,22 +365,32 @@ export class ShapeUI {
       this.values.spinAxis = axisSel.value;
       this.emit(true);
     });
+    this._bindReset(axisLabel, 'spinAxis', () => {
+      this.values.spinAxis = COMMON_DEFAULTS.spinAxis;
+      axisSel.value = COMMON_DEFAULTS.spinAxis;
+    });
     axisWrap.appendChild(axisSel);
     axisWrap.appendChild(el('span', 'param-value', ''));
-    grid.appendChild(axisWrap);
+    add('motion', axisWrap);
 
     // 混沌：把「定轴自转」换成「旋转轴自己也在变」，外加一层弹性胀缩。
     //
     // 这两组是通用能力，不是某个形状的专属：任何形状把换向幅度拉起来都会开始
     // 翻滚，胀缩幅度拉起来都会呼吸。默认全 0，所以不动它们时指令一个字都不变。
-    // 放在「边缘静止」后面是因为三者都在改自转这一个动作，挨着好对照。
-    grid.appendChild(this._slider('chaosWobble', { label: '换向幅度', min: 0, max: 1.5, step: 0.05 }));
-    grid.appendChild(this._slider('chaosSpeed', { label: '换向快慢', min: 0.004, max: 0.08, step: 0.002 }));
-    grid.appendChild(this._slider('breath', { label: '胀缩幅度', min: 0, max: 0.5, step: 0.02 }));
-    grid.appendChild(this._slider('stiff', { label: '弹性刚度', min: 0.02, max: 0.4, step: 0.01 }));
+    add('motion', this._slider('chaosWobble', { label: '换向幅度', min: 0, max: 1.5, step: 0.05 }));
+    add('motion', this._slider('chaosSpeed', { label: '换向快慢', min: 0.004, max: 0.08, step: 0.002 }));
+    add('motion', this._slider('breath', { label: '胀缩幅度', min: 0, max: 0.5, step: 0.02 }));
+    add('motion', this._slider('stiff', { label: '弹性刚度', min: 0.02, max: 0.4, step: 0.01 }));
 
-    // 朝向：三个角度轴。默认全 0 = 躺在 xz 平面上（和以前完全一样），
-    // 「tiltX 90」就是把它竖起来（xz → xy），「tiltY 90」转到 yz 面。
+    add('motion', this._slider('bobAmp', { label: '上下摆幅', min: 0, max: 3, step: 0.05 }));
+    add('motion', this._slider('bobFreq', { label: '摆动快慢', min: 0.01, max: 0.3, step: 0.01 }));
+    add('motion', this._slider('rise', { label: '整体上浮', min: -0.2, max: 0.2, step: 0.005 }));
+    add('motion', this._slider('drift', { label: '整体平移 X', min: -0.2, max: 0.2, step: 0.005 }));
+    add('motion', this._slider('driftZ', { label: '整体平移 Z', min: -0.2, max: 0.2, step: 0.005 }));
+
+    // ---- 朝向 ----
+    // 默认全 0 = 躺在 xz 平面上（和以前完全一样），「tiltX 90」就是把它竖起来
+    // （xz → xy），「tiltY 90」转到 yz 面。
     //
     // 这里用「绕世界轴」，不是「绕形状自己的轴」：先绕 x 转，再绕 y，再绕 z，
     // 顺序固定。想做万向节那种逐次叠加的，分三个形状做更直观。
@@ -210,58 +399,22 @@ export class ShapeUI {
     // stand 把盘面绕 x 轴立起来（0=躺平，90=竖直），facing 再绕世界 y 轴转到想
     // 面向的一边。两者二选一——只要 stand/facing 有一个非 0，上面三个倾斜角就被
     // 忽略（shapes.js 的 orientOf 是唯一判据）。
-    grid.appendChild(this._slider('stand', { label: '立起来°', min: 0, max: 180, step: 5 }));
-    grid.appendChild(this._slider('facing', { label: '朝向°', min: -180, max: 180, step: 5 }));
-    grid.appendChild(this._slider('tiltX', { label: '倾斜 X°', min: -180, max: 180, step: 5 }));
-    grid.appendChild(this._slider('tiltY', { label: '倾斜 Y°', min: -180, max: 180, step: 5 }));
-    grid.appendChild(this._slider('tiltZ', { label: '倾斜 Z°', min: -180, max: 180, step: 5 }));
+    add('orient', this._slider('stand', { label: '立起来°', min: 0, max: 180, step: 5 }));
+    add('orient', this._slider('facing', { label: '朝向°', min: -180, max: 180, step: 5 }));
+    add('orient', this._slider('tiltX', { label: '倾斜 X°', min: -180, max: 180, step: 5 }));
+    add('orient', this._slider('tiltY', { label: '倾斜 Y°', min: -180, max: 180, step: 5 }));
+    add('orient', this._slider('tiltZ', { label: '倾斜 Z°', min: -180, max: 180, step: 5 }));
 
-    // 运动：这三组都不改形状，只给已经生成好的点叠一层整体运动。
-    // 单独成组是因为它们对任何形状都成立，用户不需要理解 vy/x 怎么来的。
-    grid.appendChild(this._slider('bobAmp', { label: '上下摆幅', min: 0, max: 3, step: 0.05 }));
-    grid.appendChild(this._slider('bobFreq', { label: '摆动快慢', min: 0.01, max: 0.3, step: 0.01 }));
-    grid.appendChild(this._slider('rise', { label: '整体上浮', min: -0.2, max: 0.2, step: 0.005 }));
-    grid.appendChild(this._slider('drift', { label: '整体平移 X', min: -0.2, max: 0.2, step: 0.005 }));
-    grid.appendChild(this._slider('driftZ', { label: '整体平移 Z', min: -0.2, max: 0.2, step: 0.005 }));
-
-    // age 用离散档位：这是一个「活多久」的语义，连续滑杆没有意义而且容易点错。
-    const ageWrap = el('label', 'param');
-    ageWrap.appendChild(el('span', 'param-label', '寿命'));
-    const age = document.createElement('select');
-    for (const [v, label] of [['-1', '永久'], ['200', '10 秒'], ['100', '5 秒'], ['40', '2 秒']]) {
-      const o = document.createElement('option');
-      o.value = v;
-      o.textContent = label;
-      if (String(this.values.age) === v) o.selected = true;
-      age.appendChild(o);
+    // 后建的空组直接不显示：某些形状（如立方体表面）可能一个共享参数都用不到，
+    // 留一个「0 项」的折叠头只是噪音。
+    for (const g of GROUPS) {
+      const c = counts[g.id];
+      if (c.n === 0) {
+        this.panelEl.querySelector(`.param-group[data-group="${g.id}"]`)?.remove();
+      } else {
+        c.node.textContent = String(c.n);
+      }
     }
-    age.addEventListener('change', () => {
-      this.values.age = parseInt(age.value, 10);
-      this.emit(true);
-    });
-    ageWrap.appendChild(age);
-    ageWrap.appendChild(el('span', 'param-value', ''));
-    grid.appendChild(ageWrap);
-
-    const pWrap = el('label', 'param');
-    pWrap.appendChild(el('span', 'param-label', '粒子'));
-    const psel = document.createElement('select');
-    for (const id of PARTICLE_CHOICES) {
-      const o = document.createElement('option');
-      o.value = id;
-      o.textContent = id.replace('minecraft:', '');
-      if (this.values.particle === id) o.selected = true;
-      psel.appendChild(o);
-    }
-    psel.addEventListener('change', () => {
-      this.values.particle = psel.value;
-      this.emit(true);
-    });
-    pWrap.appendChild(psel);
-    pWrap.appendChild(el('span', 'param-value', ''));
-    grid.appendChild(pWrap);
-
-    this.panelEl.appendChild(grid);
 
     this.scaleNote = el('div', 'panel-scale');
     this.panelEl.appendChild(this.scaleNote);

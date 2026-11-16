@@ -8,7 +8,8 @@
 </head>
 <body>
 <div id="app">
-  <aside>
+  <!-- 左：形状 / 案例 / 场景图层，三块互斥 -->
+  <aside id="rail">
     <h1>colorBlock 粒子编辑器</h1>
     <div class="sub">几何与颜色预览，不含贴图与光影</div>
     <div class="tabs">
@@ -22,6 +23,7 @@
     <div id="scene-list" hidden></div>
   </aside>
 
+  <!-- 中：画布 + 播放控制 + 时间轴。画布拿走所有剩下的竖向空间。 -->
   <main>
     <div id="stage">
       <canvas id="canvas"></canvas>
@@ -33,21 +35,6 @@
     </div>
 
     <section class="bottom">
-      <div id="shape-panel" ></div>
-      <details id="doc-wrap">
-        <summary>指令说明 <span class="doc-hint">每一段是什么、这一条指令里取什么值</span></summary>
-        <div id="doc-body"></div>
-      </details>
-      <div class="command-row">
-        <textarea id="command" spellcheck="false" placeholder="particlex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 &quot;x=t;y=sin(t)&quot; 0.1 0 null"></textarea>
-        <div class="actions">
-          <button class="primary" id="run">运行</button>
-          <button class="ghost" id="fit">对准</button>
-          <button class="ghost" id="push" title="把这条指令发给正在运行的游戏（需要游戏开着并装了模组）">发送到游戏</button>
-          <button class="ghost" id="compare" title="从游戏读回粒子，和预览比统计量">对比</button>
-        </div>
-      </div>
-
       <div class="controls">
         <label>速度 <input type="range" id="speed" min="0.05" max="4" step="0.05" value="1"></label>
         <label><input type="checkbox" id="playing" checked> 播放</label>
@@ -79,6 +66,29 @@
       <div id="errorbar"></div>
     </section>
   </main>
+
+  <!-- 右：参数在上（可滚），指令与说明在下（可折叠）。
+       把参数和指令放在同一列，是因为它们改的是同一件事——一条指令的文本。
+       原先两者并排在底部，各自只好压缩高度，画布被挤成视口的 47%。 -->
+  <aside id="inspector">
+    <div id="shape-panel"></div>
+
+    <details id="command-wrap" open>
+      <summary>指令 <span class="doc-hint">改这里和拖滑杆改的是同一份数据</span></summary>
+      <textarea id="command" spellcheck="false" placeholder="particlex parameter minecraft:end_rod ~ ~1 ~ 1 1 1 1 0 0 0 -10.0 10.0 &quot;x=t;y=sin(t)&quot; 0.1 0 null"></textarea>
+      <div class="actions">
+        <button class="primary" id="run">运行</button>
+        <button class="ghost" id="fit">对准</button>
+        <button class="ghost" id="push" title="把这条指令发给正在运行的游戏（需要游戏开着并装了模组）">发送到游戏</button>
+        <button class="ghost" id="compare" title="从游戏读回粒子，和预览比统计量">对比</button>
+      </div>
+    </details>
+
+    <details id="doc-wrap">
+      <summary>指令说明 <span class="doc-hint">每一段是什么、这一条指令里取什么值</span></summary>
+      <div id="doc-body"></div>
+    </details>
+  </aside>
 </div>
 <script type="module" src="./app.js"></script>
 </body>

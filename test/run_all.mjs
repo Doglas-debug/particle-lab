@@ -1,6 +1,6 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 十一道关，从便宜到贵：
+// 十二道关，从便宜到贵：
 //   0. 分支冒烟——38 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
@@ -10,10 +10,11 @@
 //   6. 场景存档——localStorage 存读往返、空场景删键、损坏/配额满/无存储时的行为
 //   7. ExFunctions 差分——rotate/translate/scale/lerp 等 17 个方法 vs Java 逐位对拍
 //   8. WebGL 投影矩阵——与 CPU 侧同一条公式对拍（这道关存在的原因见测试文件头）
-//   9. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
-//  10. 十万条随机表达式——差分对拍的放大版，验收标准之一
+//   9. 页面骨架——index.html/style.css 的结构事实：JS 用的 id 都在、三栏布局没被改回、参数与指令在右栏、CSS 注释没混进 //（见该文件头）
+//  10. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
+//  11. 十万条随机表达式——差分对拍的放大版，验收标准之一
 //
-// 第 9、10 关要 spawn JVM，慢；日常改代码只跑 0~8（`node test/run_all.mjs --quick`）。
+// 第 10、11 关要 spawn JVM，慢；日常改代码只跑 0~9（`node test/run_all.mjs --quick`）。
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -31,6 +32,7 @@ const steps = [
   { name: '场景存档', file: 'test/scene_store_test.mjs', args: [] },
   { name: 'ExFunctions 差分', file: 'test/diff_exfunctions.mjs', args: [] },
   { name: 'WebGL 投影矩阵', file: 'test/webgl_mvp_test.mjs', args: [] },
+  { name: '页面骨架', file: 'test/layout_test.mjs', args: [] },
 ];
 if (!quick) {
   steps.push({ name: '表达式差分（含手工用例）', file: 'test/diff_engine.mjs', args: ['--random', '300'] });
