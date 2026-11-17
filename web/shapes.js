@@ -166,6 +166,32 @@ export const COMMON_DEFAULTS = {
   chaosSpeed: 0.028, // 换向快慢（弧度/tick 量级）
   breath: 0,        // 胀缩幅度：0 = 不启用
   stiff: 0.1,       // 弹性刚度：越大回拉越快（一阶跟随的增益）
+  // 流光：亮度承载图案，粒子本身照常铺满。
+  //
+  // 这是把「光的旋臂」那套搬成通用能力。核心不是几何，是**每 tick 改 alpha/size**：
+  // 速度表达式能读 x/y/z、能写 alpha/size（customMove 每 tick 回写这几个字段，
+  // 见 src/sim/simulator.js:219），于是「哪些点亮着」可以每 tick 重新算，与位置无关。
+  //
+  // 能不能流光，取决于**能否只用 x/y/z 反推出一个沿图案变化的相位**：
+  //   球面 → 经度 atan2(z,x)；波纹面 → 高度 y；螺旋线 → 沿线 y；
+  //   玫瑰/银河 → 极角 + log 半径；立方体/棱锥 → 斜向平面波。
+  // 15 个形状里 13 个能直接上。反推不出来的只有位置纯随机的（混沌球只能整团
+  // 明暗）和太窄的一维形状（V 形扫过去只是闪一下）。光的旋臂自己不用它——
+  // 它已经有臂宽/星尘底噪/图案转速三个更贴身的滑杆。
+  //
+  // 默认 0 = 完全不动，老指令一个字节都不变。
+  //
+  // 参数名用 glow 而不是 flow：波纹面自己已经有一个 `flow`（水面流动速度，
+  // 默认 0.035），同名会被它的 params 覆盖掉，于是「关掉流光」反而把水停下。
+  // 这是实测发现的——第一版叫 flow，跑出来 15 个形状里只有波纹面的指令变了。
+  glow: 0,          // 流光：亮带对比度，0 = 不启用
+  // 流动快慢：**弧度/tick**，与光的旋臂的 `pattern` 同一量纲（那个是 0.05）。
+  //
+  // 第一版写成「每秒几圈」，默认 0.25 → 0.25*2π*20 = 31.4 弧度/秒，
+  // 浏览器实测是 5 圈/秒：亮带还没走到下一帧就已经转过去了，看起来是整团
+  // 在闪而不是在流。改成弧度/tick 后默认 0.05 正好是「约 6 秒走一圈」，
+  // 慢到能看清亮带扫过去。
+  glowSpeed: 0.05,
 };
 
 export const PARTICLE_CHOICES = [
@@ -175,6 +201,108 @@ export const PARTICLE_CHOICES = [
   'minecraft:smoke',
   'minecraft:flame',
 ];
+
+/**
+ * 每个形状的「相位」表达式：一个沿图案走一圈就是 2π 的量。
+ *
+ * <p>键是形状 id，值是 (p) => 表达式片段（含 `flp=` 赋值）。
+ * 返回 `null` 表示这个形状不参与流光。
+ *
+ * <h3>为什么是这张表，而不是塞进每个形状的 build</h3>
+ * 相位只跟**铺点方式**有关，与形状的其它参数无关，放这里能一眼看到全部 15 个。
+ * 而且它是「后处理」——挂在生成好的指令尾巴上，不动形状本身的表达式。
+ *
+ * <h3>各形状为什么这么选</h3>
+ * - **经度 `atan2(z,x)`**（球面/球壳/环面/圆柱）：光带绕竖直轴扫一圈。球面两极
+ *   处经度变化最快，光带在两极会「唰」地刷过去、赤道慢悠悠地走——这是球坐标的
+ *   固有性质，不是 bug。
+ * - **高度 `y`**（波纹面/螺旋线/圆柱）：光沿着竖直方向爬。波纹面天然契合，
+ *   因为波峰本来就是一条条等高线。
+ * - **极角 + 对数半径**（玫瑰/银河/旋臂）：这与光的旋臂的判据同构
+ *   （`arms*atan2 + twist*log r`），所以效果最接近那个「星点流过臂」的观感。
+ * - **斜向平面波 `x+y+z`**（立方体/棱锥/混沌）：这类形状没有天然的周期性维度，
+ *   用一块平面斜着掠过最自然。混沌球只能整团明暗，没有流动感。
+ * - **极角 `atan2(y,x)`**（心形）：心形是轮廓 + 厚度，只有沿轮廓转这一条路。
+ * - **`x`**（V 形）：一维形状，扫过去就是闪一下。
+ */
+const FLOW_PHASE = {
+  sphere: () => 'flp=4*atan2(z,x)',
+  shell: () => 'flp=5*atan2(z,x)',
+  cylinder: () => 'flp=1.2*y',
+  torus: () => 'flp=3*atan2(z,x)',
+  helix: () => 'flp=1.5*y',
+  heart: () => 'flp=3*atan2(y,x)',
+  rose: () => 'flp=5*atan2(z,x)+1.6*sqrt(x*x+z*z)',
+  cube: () => 'flp=0.9*(x+y+z)',
+  pyramid: () => 'flp=0.9*(x+y+z)',
+  wave: () => 'flp=2.4*y',
+  galaxy: () => 'flp=2*atan2(z,x)+3*log(max(sqrt(x*x+z*z),0.001))',
+  spiral: () => 'flp=2*atan2(z,x)+3*log(max(sqrt(x*x+z*z),0.001))',
+  vshape: () => 'flp=1.6*x',
+  chaos: () => 'flp=0.9*(x+y+z)',
+};
+
+/**
+ * 这个形状有没有通用流光的相位函数。
+ *
+ * <p>面板拿它决定「流光」两个滑杆要不要置灰：光的旋臂自带亮度逻辑（臂宽 /
+ * 星尘底噪 / 图案转速），通用流光会覆盖它算出来的 alpha，所以它没有相位函数。
+ * 置灰比藏起来好——藏起来用户会以为「这个形状没做流光」，置灰加一句说明才是
+ * 真相：它有自己的那一套。
+ */
+export function hasFlowPhase(shapeId) {
+  return Boolean(FLOW_PHASE[shapeId]);
+}
+
+/**
+ * 把流光段拼到指令末尾。
+ *
+ * <p>做法是找到指令里**最后一个带引号的参数**（就是速度表达式），剥掉引号，
+ * 接上流光段再补回引号。这样不需要改任何形状的 build，也不必给指令加新参数。
+ *
+ * <h3>三个必须写对的地方</h3>
+ * 1. **速度式是 `"null"` 时要垫底座**。`null` 表示「不接管速度、走原版 tick」，
+ *    而流光必须每 tick 求值才能改 alpha/size，所以得先给一句 `vx=0;vy=0;vz=0;`
+ *    让 customMove 跑起来。实测这样写位置完全不动（初速本来就是 0），
+ *    只是把「不接管」换成「接管但位移为 0」。
+ * 2. **必须放在最末尾**。alpha/size 跨 tick 保留，写相对式（`alpha=alpha*k`）
+ *    会指数发散——实测 `size=size*1.5` 两 tick 就是 2.25，几十 tick 后溢出。
+ *    而且如果放在别的 `alpha=` 之前会被后面的覆盖。
+ * 3. **alpha 要夹到 1**。不夹的话 `band` 越界时 alpha 能到 7.30、size 到 28，
+ *    画面上是一颗颗过曝的白点（立方体棱边判据踩过这个坑）。
+ *
+ * @param {string} command 形状自己生成的指令
+ * @param {string} phase 相位表达式片段
+ * @param {number} amt 流光强度 0..1
+ * @param {number} speed 流动快慢
+ * @returns {string} 拼好流光段的指令
+ */
+function appendFlow(command, phase, amt, speed) {
+  const matches = [...command.matchAll(/"([^"]*)"/g)];
+  if (matches.length < 2) return command;   // 至少 expr + speed 两段
+  const last = matches[matches.length - 1];
+  const base = last[1] === 'null' ? 'vx=0;vy=0;vz=0' : last[1];
+  // 相位推进速度直接按弧度/tick 用，不做 2π 换算：光的旋臂的 `pattern` 也是这个
+  // 量纲（0.05 rad/tick ≈ 6 秒一圈），两个滑杆拉到同一个数时观感一致。
+  const rate = speed ?? 0.05;
+  // band 用三次方：亮带边界收硬，看起来是一条清楚的带而不是一团雾。
+  // 光的旋臂用四次方（更细的臂），通用版用三次方是因为要照顾立方体/棱锥那种
+  // 「一块亮面」——四次方会把面切成一条线。
+  const lines = [
+    phase,
+    `fls=sin(flp+t*${fmt(rate)})`,
+    'flb=max(fls,0)',
+    'flb=flb*flb*flb',
+    // lo..hi 之间插值：暗部固定 0.10（整团仍在，只是暗），亮部随 amt 抬到 1。
+    // 暗部不跟着 amt 减到 0，否则 amt 拉大时整团变黑、看起来像关掉了。
+    `alpha=min(${fmt(0.1)}+${fmt(0.9 * amt)}*flb,1)`,
+    // 尺寸跟着亮度走，亮部才显得大。上限 4.0：再大 WebGL 里会裁成方块。
+    `size=${fmt(0.8)}+${fmt(3.2 * amt)}*flb`,
+  ];
+  const speedExpr = `"${base};${lines.join(';')}"`;
+  return command.slice(0, last.index) + speedExpr
+    + command.slice(last.index + last[0].length);
+}
 
 /**
  * 把「自转 + 上下摆动 + 整体平移」合成一段 speedExpression。
@@ -1915,7 +2043,14 @@ export function findShape(id) {
 export function buildShapeCommand(shapeId, values) {
   const shape = findShape(shapeId);
   const p = { ...defaultValues(shape), ...values };
-  const { command, note } = shape.build(p);
+  let { command, note } = shape.build(p);
+  // 流光在形状生成完之后再挂上去：它只改亮度与尺寸，不碰几何，所以不需要
+  // 每个形状的 build 里都写一遍。相位表见 FLOW_PHASE。
+  const phase = FLOW_PHASE[shape.id];
+  if (phase && p.glow > 0) {
+    command = appendFlow(command, phase(p), p.glow, p.glowSpeed);
+    note = [note, '流光'].filter(Boolean).join(' · ');
+  }
   return { command, note: [note, motionHint(p)].filter(Boolean).join(' · '), shape };
 }
 

@@ -15,6 +15,7 @@
 
 import {
   SHAPES, PARTICLE_CHOICES, COMMON_DEFAULTS, defaultValues, buildShapeCommand, findShape,
+  hasFlowPhase,
 } from './shapes.js';
 import { paintThumbs } from './shape_thumb.js';
 
@@ -60,6 +61,7 @@ const KEY_GROUP = {
   chaosWobble: 'motion', chaosSpeed: 'motion', breath: 'motion', stiff: 'motion',
   stand: 'orient', facing: 'orient', tiltX: 'orient', tiltY: 'orient', tiltZ: 'orient',
   bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
+  glow: 'motion', glowSpeed: 'motion',
 };
 
 export class ShapeUI {
@@ -403,6 +405,28 @@ export class ShapeUI {
     add('motion', this._slider('rise', { label: '整体上浮', min: -0.2, max: 0.2, step: 0.005 }));
     add('motion', this._slider('drift', { label: '整体平移 X', min: -0.2, max: 0.2, step: 0.005 }));
     add('motion', this._slider('driftZ', { label: '整体平移 Z', min: -0.2, max: 0.2, step: 0.005 }));
+
+    // 流光：把「光的旋臂」那套搬成通用能力——不改几何，每 tick 改 alpha/size，
+    // 让一圈亮带沿图案走起来。默认 0 = 完全不动，老指令一个字节都不变。
+    //
+    // 相位按形状各自取（球面用经度、波纹面用高度、立方体用斜向平面波…），
+    // 表在 shapes.js 的 FLOW_PHASE 里。光的旋臂自己不吃这两个滑杆——它已经有
+    // 臂宽/星尘底噪/图案转速三个更贴身的参数。
+    // 光的旋臂自带亮度逻辑（臂宽 / 星尘底噪 / 图案转速），通用流光会覆盖它算出来
+    // 的 alpha，所以它没有相位函数——那两个滑杆在它身上置灰并写明原因。置灰比
+    // 藏起来好：藏起来会让人以为「这个形状没做流光」。
+    const glowOk = hasFlowPhase(shape.id);
+    const glowHint = glowOk ? '' : '（这个形状自带亮度逻辑，不用通用流光）';
+    const glowWrap = this._slider('glow', { label: '流光' + glowHint, min: 0, max: 1, step: 0.05 });
+    const glowSpeedWrap = this._slider('glowSpeed', { label: '流动快慢', min: 0.01, max: 0.3, step: 0.01 });
+    if (!glowOk) {
+      for (const w of [glowWrap, glowSpeedWrap]) {
+        const r = w.querySelector('input[type=range]');
+        if (r) { r.disabled = true; r.style.opacity = '0.45'; }
+      }
+    }
+    add('motion', glowWrap);
+    add('motion', glowSpeedWrap);
 
     // ---- 朝向 ----
     // 默认全 0 = 躺在 xz 平面上（和以前完全一样），「tiltX 90」就是把它竖起来
