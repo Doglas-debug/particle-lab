@@ -51,9 +51,14 @@ const GROUPS = [
 /**
  * 每个通用参数属于哪一组。
  *
- * 之所以写成显式表而不是在 _renderPanel 里就地分组：这些 key 散落在
- * 三十来行连续的 appendChild 里，就地分组会让那段代码变成「先写 A 组、
- * 再回去改 A 组」的形态，比现在这张表更难读。
+ * <p>**这张表已经不参与渲染了**：`_renderPanel` 里每个控件都由 `add('组名', node)`
+ * 直接指定归属，空组按 `counts` 实时统计后整块 remove。曾经用它来按 key 反查分组，
+ * 后来发现同一个 key 在不同条件下可能落到不同组（形状参数就是），就地 `add()`
+ * 比反查更直白，于是渲染路径改掉了、表留了下来。
+ *
+ * <p>保留它的唯一用途是**查某参数该归哪一组**（比如新增控件时先看一眼同类参数在哪）。
+ * 如果你要改渲染分组，改 `_renderPanel` 里的 `add(...)` 调用，不要改这里——
+ * 改了这张表不会有任何效果，这是实测确认过的（grep `KEY_GROUP` 只有定义处）。
  */
 const KEY_GROUP = {
   alpha: 'look', color: 'look', particle: 'look', age: 'look',
@@ -62,6 +67,7 @@ const KEY_GROUP = {
   stand: 'orient', facing: 'orient', tiltX: 'orient', tiltY: 'orient', tiltZ: 'orient',
   bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
   glow: 'motion', glowSpeed: 'motion',
+  group: 'look',
 };
 
 export class ShapeUI {
@@ -113,9 +119,16 @@ export class ShapeUI {
 
   select(id) {
     this.shapeId = findShape(id).id;
-    // 每次切形状都把参数重置成默认值：形状之间的滑杆含义不同（球面有「螺线圈数」，
-    // 心形没有），留着上一次的值只会让人困惑。
+    // 每次切形状都把**形状参数**重置成默认值：形状之间的滑杆含义不同
+    // （球面有「螺线圈数」，心形没有），留着上一次的值只会让人困惑。
+    //
+    // 但组名不重置。它是「这条指令生成的东西归谁管」，与用哪个几何形状无关：
+    // 做聚变核心时常常先试球面、再试球壳，组名一直是 reactor_core，
+    // 每切一次就要重打一遍是把「形状实验」和「交付归类」混在一起了。
+    // 折叠状态（groupOpen）同理，已经在构造函数外面单独保着了。
+    const keepGroup = this.values.group;
     this.values = defaultValues(findShape(this.shapeId));
+    if (keepGroup !== undefined) this.values.group = keepGroup;
     for (const n of this.listEl.querySelectorAll('.item')) {
       n.classList.toggle('on', n.dataset.shape === this.shapeId);
     }
@@ -179,6 +192,65 @@ export class ShapeUI {
     });
 
     wrap.appendChild(range);
+    wrap.appendChild(out);
+    return wrap;
+  }
+
+  /**
+   * 组名输入框。
+   *
+   * <p>为什么单独写而不是复用 `_select`：组名是**自由文本**，不是从固定列表里挑。
+   * 建筑装饰要用 `<建筑>_<部件>` 这种命名（`engine_core` / `dyson_ring`），
+   * 而且一个名字可以挂多个组（`engine_core|engine_all`），下拉框表达不了。
+   *
+   * <p>右侧的 param-value 显示**实际会写进指令的那个串**（需要引号时带引号）。
+   * 这一栏不是装饰：用户写 `core|glow` 时看到 `"core|glow"` 才知道竖线会被引号包住，
+   * 否则他会以为指令里真的是一根竖线、清理时照着敲却报「多余的尾随内容」。
+   */
+  _groupInput() {
+    const wrap = el('label', 'param');
+    const labelNode = el('span', 'param-label', '组名');
+    labelNode.title = '双击复位。多个组用竖线隔开，例如 engine_core|engine_all';
+    wrap.appendChild(labelNode);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = String(this.values.group ?? COMMON_DEFAULTS.group);
+    input.spellcheck = false;
+    input.placeholder = COMMON_DEFAULTS.group;
+
+    // 显示「实际写进指令的形态」，与 shapes.js 的 groupArg 保持同一判定。
+    // 这里不能直接调 groupArg——它不导出，而且只有三个字符的规则，
+    // 复制一份比多开一个模块级导出的成本低。
+    const shown = () => {
+      const raw = input.value === '' ? COMMON_DEFAULTS.group : input.value;
+      return /^[0-9A-Za-z_.+-]+$/.test(raw) ? raw : `"${raw}"`;
+    };
+    const out = el('span', 'param-value', shown());
+
+    const commit = (runNow) => {
+      // 空串回落到默认组，而不是生成一个空组名——空组名在指令里是无法表达的
+      // （会让 groupArg 前的空格变成连续空格，解析器直接报错）。
+      this.values.group = input.value === '' ? COMMON_DEFAULTS.group : input.value;
+      out.textContent = shown();
+      this.emit(runNow);
+    };
+    // 用 `input` 逐字更新（只改右侧提示），`change` 才重跑——边打字边重跑仿真
+    // 会把一整个形状重算十几遍，而且中间态（比如刚打到 `|`）还会闪红。
+    input.addEventListener('input', () => { out.textContent = shown(); });
+    input.addEventListener('change', () => { commit(true); });
+    input.addEventListener('keydown', (e) => {
+      // 回车提交。文本框在表单里不按回车不会触发 change，用户会以为没生效。
+      if (e.key === 'Enter') { e.preventDefault(); input.blur(); commit(true); }
+    });
+
+    this._bindReset(labelNode, 'group', () => {
+      input.value = COMMON_DEFAULTS.group;
+      this.values.group = COMMON_DEFAULTS.group;
+      out.textContent = shown();
+    });
+
+    wrap.appendChild(input);
     wrap.appendChild(out);
     return wrap;
   }
@@ -353,6 +425,10 @@ export class ShapeUI {
     pWrap.appendChild(el('span', 'param-value', ''));
     add('look', pWrap);
 
+    // 组名放最后一个：它是「这条指令生成的东西归谁管」，属于交付前的最后一件事，
+    // 不是每次调形状都要动的参数。
+    add('look', this._groupInput());
+
     // ---- 运动与自转 ----
     add('motion', this._slider('spin', { label: '每 tick 自转', min: 0, max: 0.5, step: 0.01 }));
 
@@ -478,6 +554,8 @@ export class ShapeUI {
       // 落到滑杆的步长上，否则生成出来的指令小数位乱七八糟、也不好复现。
       values[spec.key] = Math.round(raw / spec.step) * spec.step;
     }
+    // 组名不是「形状参数」，随机不到它头上，保留原值。
+    values.group = this.values.group;
     this.values = values;
     this._renderPanel();
     this.emit(true);

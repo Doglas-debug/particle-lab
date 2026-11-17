@@ -130,6 +130,54 @@ for (const id of ['shape-panel', 'id="command"']) {
   }
 }
 
+// --- 6. 组名可配置，且默认值不变 -----------------------------------------
+//
+// 组名前是写死的 `1.0 shape`，于是整张地图所有装饰共用一个组——
+// `group remove shape` 会一起端掉，做建筑的人不可能只有一个装饰。
+//
+// 两条断言守住两件不同的事：
+//   a) 组名真的从参数来（不能再有写死的 `1.0 shape` 字面量）；
+//   b) 默认组名仍然是 `shape`（老指令一个字节都不变，否则之前存的场景
+//      和文档里所有例子都对不上）。
+
+{
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const shapesCode = shapes
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+
+  // 写死的组名：指令尾部 `1.0 shape` / `1.0 shape\``。改成 groupArg(p) 后不该再有。
+  const hardcoded = shapesCode.match(/1\.0\s+shape[\s`'"]/g);
+  if (hardcoded) {
+    bad('组名不写死', `shapes.js 里还有 ${hardcoded.length} 处写死的 \`1.0 shape\`，改回参数化`);
+  } else {
+    ok('组名不写死（走 groupArg(p)）');
+  }
+
+  // 两条 return 都必须经过 groupArg
+  const callSites = (shapesCode.match(/\$\{groupArg\(p\)\}/g) || []).length;
+  if (callSites >= 2) ok(`两条 return 都走 groupArg（${callSites} 处）`);
+  else bad('两条 return 都走 groupArg', `只有 ${callSites} 处，conditional 或 parameter 漏了`);
+
+  // 默认组名必须是 shape
+  if (/^\s*group:\s*'shape',/m.test(shapesCode)) ok("COMMON_DEFAULTS.group 默认 'shape'");
+  else bad('默认组名是 shape', '老指令会变，之前存的场景与文档例子全对不上');
+
+  // UI 里要有组名输入框，并且真的被 add 进某个组——
+  // 只定义 `_groupInput()` 而忘了在 `_renderPanel` 里 add 的话，
+  // 输入框根本不会出现在面板上（`counts` 按 add 的调用次数统计）。
+  const ui = readFileSync(path.join(ROOT, 'web/shape_ui.js'), 'utf8');
+  const uiCode = ui.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  if (/_groupInput\s*\(/.test(uiCode)) ok('面板有组名输入框（_groupInput）');
+  else bad('面板有组名输入框', '缺 _groupInput，组名只能在指令里手改');
+  if (/add\(['"][a-z]+['"],\s*this\._groupInput\(\)\)/.test(uiCode)) {
+    ok('组名输入框被 add 进参数组');
+  } else {
+    bad('组名输入框被 add 进参数组', '只定义了没挂上，面板里不会出现');
+  }
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {

@@ -663,6 +663,33 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
   margin: 0;
 }
 
+/* 组名那一行要两样东西：一个能打字的输入框、一个「实际写进指令长什么样」的提示。
+   40px 的数值列装不下 `"core|glow"`（11 个字符），所以这一行把网格改成两列 +
+   两行：输入框跟标签同一行，提示文字换到下一行占满宽度。 */
+.param:has(> input[type="text"]) {
+  grid-template-columns: 64px 1fr;
+  grid-template-areas:
+    'label input'
+    'hint  hint';
+  row-gap: 3px;
+}
+
+.param:has(> input[type="text"]) > .param-label {
+  grid-area: label;
+}
+
+.param:has(> input[type="text"]) > input[type="text"] {
+  grid-area: input;
+}
+
+.param:has(> input[type="text"]) > .param-value {
+  grid-area: hint;
+  text-align: left;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .param-label {
   color: var(--dim);
   font-size: 11.5px;
@@ -695,6 +722,24 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
+}
+
+.param input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  /* 等宽：组名是拿去做指令的标识符，看 `l` 和 `1` 要分得清 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.param input[type="text"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .param select {

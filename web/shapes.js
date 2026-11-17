@@ -192,6 +192,18 @@ export const COMMON_DEFAULTS = {
   // 在闪而不是在流。改成弧度/tick 后默认 0.05 正好是「约 6 秒走一圈」，
   // 慢到能看清亮带扫过去。
   glowSpeed: 0.05,
+  // 组名：这条指令生成出来的粒子归到哪个（或哪些）组。
+  //
+  // 为什么要有这个：以前是写死的 `shape`，于是整张地图所有装饰共用一个组，
+  // `group remove shape` 会一起端掉——做建筑的人不可能只有一个装饰。
+  //
+  // 机制上一个名字可以同时属于多个组，用竖线隔开：`engine_core|engine_all`。
+  // 之后 `group remove engine_core` 只清核心，`group remove engine_all` 清整个发动机。
+  // 实测（2026-11-18）：带竖线的名字**必须加双引号**，否则 Brigadier 报
+  // 「多余的尾随内容: '|b'」；`engine:core` 这种带冒号的也一样要引号。
+  // 引号由 {@link groupArg} 按 Brigadier 的 escapeIfRequired 规则自动补，
+  // 所以默认值 `shape` 是全小写字母、不加引号的，老指令一个字节都不变。
+  group: 'shape',
 };
 
 export const PARTICLE_CHOICES = [
@@ -879,6 +891,39 @@ function spinRotationLines(p, edgeR, co) {
 }
 
 /**
+ * 组名参数的输出形态：需要时加双引号。
+ *
+ * <p>规则照抄 Brigadier 的 `StringArgumentType.escapeIfRequired`——只有当串里出现
+ * 「不能裸写」的字符时才包引号。不能裸写的定义在 `src/command/reader.js` 的
+ * `isAllowedInUnquotedString`：`[0-9A-Za-z_\-\.+]`。所以：
+ *
+ * <pre>
+ *   shape                → shape           （裸写，与历史指令一致）
+ *   engine_core          → engine_core     （裸写）
+ *   engine.core          → engine.core     （裸写）
+ *   core|glow            → "core|glow"     （竖线不在白名单）
+ *   engine:core          → "engine:core"   （冒号不在白名单）
+ * </pre>
+ *
+ * <p>实测（2026-11-18）：不引号时 `core|glow` 报「多余的尾随内容: '|b'」；
+ * `engine:core` 报「多余的尾随内容: ':core'」。加了引号两种都能解析。
+ *
+ * <p>这里没有 import reader.js 的 `escapeIfRequired`：那会把整个指令解析器
+ * （词法器、Brigadier 复刻）拖进浏览器首屏的依赖图，为三个字符的判定不值得。
+ * 规则本身很短，跟着这份注释一起读就行。
+ */
+function groupArg(p) {
+  const name = p.group === undefined || p.group === null || p.group === ''
+    ? COMMON_DEFAULTS.group
+    : String(p.group);
+  // 与 StringReader.isAllowedInUnquotedString 同一套字符集。
+  // 用正则而不用逐字符循环：组名通常很短，这里省的是代码行数不是性能。
+  if (/^[0-9A-Za-z_.+-]+$/.test(name)) return name;
+  // 引号里要转义反斜杠和双引号（Brigadier 的 SYNTAX_ESCAPE 也是反斜杠）。
+  return '"' + name.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+}
+
+/**
  * 组装指令。
  *
  * @param {string} kind  particlex 的子命令（parameter / polar-parameter / conditional）
@@ -977,7 +1022,7 @@ function cmd(kind, p, body) {
       : '';
     const expr = pre + body.expr;
     const range = `${fmt(rx)} ${fmt(ry)} ${fmt(rz)}`;
-    return `particlex conditional ${p.particle} ~ ~ ~ ${color} 0 0 0 ${range} "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 shape`;
+    return `particlex conditional ${p.particle} ~ ~ ~ ${color} 0 0 0 ${range} "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 ${groupArg(p)}`;
   }
 
   // parameter 家族：形状可能写的是直角坐标（x/y/z），也可能是极坐标（dis/s1/s2）。
@@ -995,7 +1040,7 @@ function cmd(kind, p, body) {
     }
   }
   const expr = post ? `${body.expr};${post}` : body.expr;
-  return `particlex ${kind} ${p.particle} ~ ~ ~ ${color} 0 0 0 0 1 "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 shape`;
+  return `particlex ${kind} ${p.particle} ~ ~ ~ ${color} 0 0 0 0 1 "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 ${groupArg(p)}`;
 }
 
 /**
