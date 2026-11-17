@@ -73,6 +73,49 @@ function seqIndex(intervals) {
   return `k=min(floor(t*${intervals}+0.5),${intervals});`;
 }
 
+/**
+ * 给定总点数与期望的「一维格数」，返回不超出总点数的最大格子数。
+ *
+ * 为什么必须 cells <= total：表达式用 `q=floor(k*cells/total)` 把点序号映射到格子。
+ *   - cells > total 时必然有格子被跳过，而跳格是**规则**的（等比缩放），
+ *     在画面上就是一条条等距的洞——用户报的「立方体/三棱锥/环面/圆柱很多洞」正是这个；
+ *   - cells < total 时多出来的点重复落在已有格上，只多几个略亮的点，均匀散布看不出来。
+ * 所以永远宁可格子少一点。gap 是差距比例，仅供调用方判断要不要提示。
+ */
+function gridFit(total, a, b) {
+  // 在 cells <= total 的前提下，找一组「占用尽量高、两维比例贴近 a:b」的格子。
+  //
+  // 两个都不能随便取：
+  //   - 占用低（比如 3004 点只用了 38×38=1444 格）→ 一半的点重合在已有格上，
+  //     亮的点会成片，看起来是一堆斑；
+  //   - 占用超过 100% → floor(k*cells/total) 等距跳格，画面上一条条规则的洞
+  //     （用户报的「立方体/三棱锥/环面/圆柱很多洞」就是它）。
+  // 所以必须 cells <= total，且尽量接近。
+  //
+  // 直接 floor(sqrt(total)) 不行：3004 是个难分解的数（=4×751，751 是质数），
+  // 方形分解只能到 4×751，比例差 187 倍。这里按「理想列数」扫一段候选，
+  // 每列把行数取满 floor(total/cols)，留下占用最高且比例不跑偏的那组。
+  const ratio = Math.max(1e-6, a / b);
+  const mid = Math.max(1, Math.round(Math.sqrt(total * ratio)));
+  let best = null;
+  const lo = Math.max(1, Math.floor(mid * 0.4));
+  const hi = Math.max(lo, Math.ceil(mid * 2.5));
+  for (let c = lo; c <= hi; c++) {
+    const r = Math.max(1, Math.floor(total / c));
+    const cells = c * r;
+    if (cells > total) continue;
+    // 比例偏差超过 3 倍就不要（否则会选出 1×3004 那种一条线）
+    const skew = Math.abs(Math.log((c / r) / ratio));
+    if (skew > Math.log(3)) continue;
+    if (!best || cells > best.cells
+        || (cells === best.cells && skew < best.skew)) {
+      best = { cols: c, rows: r, cells, skew };
+    }
+  }
+  if (!best) best = { cols: 1, rows: Math.max(1, total), cells: Math.max(1, total), skew: 0 };
+  return { cols: best.cols, rows: best.rows, cells: best.cells, gap: 1 - best.cells / total };
+}
+
 function rgb(hex) {
   const n = parseInt(String(hex).replace('#', ''), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
@@ -1041,16 +1084,23 @@ export const SHAPES = [
       // （实测第 1000 与 1050 颗完全重合在 (4.000, 0.103, 0)）。
       // 换成「每圈固定 n0 颗、序号 k 整除取整」，接缝自然错开半格。
       const { step, intervals } = quantizedPoints(p.count);
-      const n0 = Math.max(2, Math.round((intervals + 1) / rows));
-      const lay = Math.max(2, Math.ceil((intervals + 1) / n0));
-      const expr = seqIndex(n0 * lay - 1)
-        + `row=floor(k*1.0/${n0});n=k-row*${n0};`
+      const total = intervals + 1;
+      // 格子数必须 <= 点数，否则 floor(k*cells/total) 会等距跳格、侧面出现规则的洞。
+      // 原来写的是 n0=round(total/rows) + lay=ceil(total/n0)，两者相乘往往大于 total
+      // （实测 40 圈 2001 点时 50×41=2050 格 > 2001 点 → 49 个洞）。
+      // 圈数是用户参数，行必须恰好等于圈数；列取满 floor(total/圈数)。
+      const lay = Math.max(2, Math.min(rows, Math.floor(total / 2)));
+      const n0 = Math.max(2, Math.floor(total / lay));
+      const cells = n0 * lay;
+      const expr = seqIndex(intervals)
+        + `q=floor(k*${cells}*1.0/${total});`
+        + `row=floor(q*1.0/${n0});n=q-row*${n0};`
         + `a=(n+0.5)*2*PI/${n0}+row*${fmt((2 * Math.PI * p.twist) / lay)};`
         + `y=${fmt(p.height)}*(row*1.0/${lay - 1}-0.5);`
         + `x=${fmt(p.radius)}*cos(a);z=${fmt(p.radius)}*sin(a)`;
       return {
         command: cmd('parameter', p, { expr, step }),
-        note: `${intervals + 1} 个点，${lay} 圈${p.twist > 0 ? `，拧 ${p.twist} 圈` : ''}`,
+        note: `${total} 个点，${lay} 圈${p.twist > 0 ? `，拧 ${p.twist} 圈` : ''}`,
       };
     },
   },
@@ -1078,6 +1128,7 @@ export const SHAPES = [
       const R = fmt(p.radius), t = fmt(p.tube);
       const { step, intervals } = quantizedPoints(p.count);
       let expr;
+      let gridNote = '';
       if (p.mode === 'wire') {
         // 一根 (turnsU, turnsV) 环面纽结：单个闭曲线绕着甜甜圈缠绕。
         // 两个方向同时推进，所以它是一条斜着的细线，不是表面。
@@ -1095,10 +1146,15 @@ export const SHAPES = [
         // 与圆柱面同一套：每圈 n0 颗、序号整除取整，接缝错开半格。
         // 旧写法 row=floor(u*rows)、f=u*rows-row 会让 f 恰好等于 1 的那一颗
         // 与下一圈的第一颗角度相同，表面出现一条重复点缝（实测 0.00005 间距）。
-        const n0 = Math.max(3, Math.round(Math.sqrt((intervals + 1) / 2)));
-        const lay = Math.max(2, Math.ceil((intervals + 1) / n0));
-        expr = seqIndex(n0 * lay - 1)
-          + `row=floor(k*1.0/${n0});n=k-row*${n0};`
+        // 与圆柱面同一个坑：格子数必须 <= 点数，否则等距跳格 → 表面上一串洞。
+        // （原来 39×78=3042 格 > 3004 点，空 38 格。）
+        const total = intervals + 1;
+        // 目标方形：列:行 = 1:1，gridFit 会在 sqrt(total) 附近挑占用最高的分解。
+        const { cols: n0, rows: lay, cells } = gridFit(total, 1, 1);
+        gridNote = ` ${n0}×${lay}`;
+        expr = seqIndex(intervals)
+          + `q=floor(k*${cells}*1.0/${total});`
+          + `row=floor(q*1.0/${n0});n=q-row*${n0};`
           + `a=(n+0.5)*2*PI/${n0};b=(row+0.5)*1.0/${lay}*2*PI;`
           + `x=(${R}+${t}*cos(b))*cos(a);`
           + `y=${t}*sin(b);`
@@ -1106,7 +1162,7 @@ export const SHAPES = [
       }
       return {
         command: cmd('parameter', p, { expr, step }),
-        note: `${intervals + 1} 个点，${p.mode === 'wire' ? `纽结 ${p.turnsU}×${p.turnsV}` : '铺满表面'}`,
+        note: `${intervals + 1} 个点，${p.mode === 'wire' ? `纽结 ${p.turnsU}×${p.turnsV}` : `铺满表面${gridNote}`}`,
       };
     },
   },
@@ -1274,14 +1330,17 @@ export const SHAPES = [
       // ax=floor(fa/2) 给出「哪个轴固定」，e0/e1/e2 三个掩码各选一个分量。
       const { step, intervals } = quantizedPoints(p.count);
       const total = intervals + 1;
-      // R 必须**向上**取整，让格数 6R² ≥ 点数。
+      // R 必须**向下**取整，让格数 6R² ≤ 点数。
       //
-      // 点数与格数不等时，鸽笼原理决定了只能二选一：格少了必然有若干颗落在同一格
-      // （完全重合，minR=0，看起来是一个过亮的点），格多了则有几格空着、空穴均匀
-      // 散布在整个面上（几乎看不出来）。所以宁可多给格。
-      // 实测：count=9600 时向下取整 R=40 → 9600 格 < 9616 点 → 16 对完全重合；
-      // 向上取整 R=41 → 10086 格 > 9616 点 → 无重合、空穴均匀。
-      const R = Math.max(4, Math.ceil(Math.sqrt(total / 6)));
+      // 之前写成向上取整，理由是「格少了会重合、格多了只是空着」——那个理由错在
+      // 它假设空穴是随机的。实际上 q=floor(k*cells/total) 是**等比缩放**：cells 比
+      // total 多 4.6% 时，被跳过的格子等距排列，在画面上就是一条条规则的洞
+      // （实测 41×41=1681 格里空 78 格，六面占格率都是 95.4%，用户报「很多洞」）。
+      //
+      // 反过来让 cells ≤ total：多出来的点等比重复落在已有格上，只多几颗略亮的
+      // 点，且它们散布在各面各格，看不出来。实测 R=40（9600 格 / 9616 点）时
+      // 占格率 100%、重复点 16 颗。
+      const R = Math.max(4, Math.floor(Math.sqrt(total / 6)));
       const perFace = R * R;
       const cells = 6 * perFace;
       const h = fmt(p.half);
@@ -1297,10 +1356,9 @@ export const SHAPES = [
       // 点数不一定严格等于 6R²（9601 个点解出 R=40 → 只要 9600 格），多出来的
       // 几个点夹到最后一格上重复即可，几何不会缺角。
       const expr = seqIndex(intervals)
-        // 多出来的几个点不能 `min(k,cells-1)` 全夹到最后一格——那样会有十几颗
-        // 完全重合（实测 minR 掉到 0.000）。改成按比例缩放索引，把富余均匀摊到
-        // 整个面上：k 从 0 走到 intervals 时 q 平滑地覆盖 0..cells-1，重复出现
-        // 的位置分散在各面各格，肉眼看不出。
+        // 按比例缩放索引把富余均匀摊到整个面上：k 从 0 走到 intervals 时
+        // q 覆盖 0..cells-1，重复出现的位置分散在各面各格，肉眼看不出。
+        // （不能 `min(k,cells-1)` 全夹到最后一格——那样十几颗完全重合，minR 0.000。）
         + `q=floor(k*${cells}*1.0/${intervals + 1});fa=floor(q*1.0/${perFace});m=q-fa*${perFace};`
         + `ro=floor(m*1.0/${R});cc=m-ro*${R};`
         + `a=(2*(cc+0.5)*${inv}-1)*${h};`
@@ -1312,7 +1370,7 @@ export const SHAPES = [
         + `z=e2*sg*${h}+(e0+e1)*b`;
       return {
         command: cmd('parameter', p, { expr, step }),
-        note: `每个面 ${R}×${R}，共 ${cells} 个点`,
+        note: `每个面 ${R}×${R}，共 ${cells} 个点（${total} 颗铺满）`,
       };
     },
   },
@@ -1358,14 +1416,15 @@ export const SHAPES = [
       // 3953，而 cells-1=3959，最后 6 格永远铺不到，底面边缘缺几颗，就是用户看到的「洞」。
       //
       // 现在改成：先用 count 量化一次（这才是真正会走的步数），再由这个真实点数
-      // 反解 d，保证 cells=4T ≤ 真实点数，多出来的点由 i=min(k,cells-1) 夹到最后一格。
-      // 反解公式：T=(d+1)(d+2)/2 → d=(-3+√(1+8T))/2。
+      // 反解 d，保证 cells=4T ≤ 真实点数。
+      // 反解公式：T=(d+1)(d+2)/2 → d=(-3+√(1+8T))/2，向下取整。
       const { step, intervals } = quantizedPoints(p.count);
       const perFaceMax = Math.floor((intervals + 1) / 4);
-      // 与立方体同理：d 要保证 4T ≥ 点数（宁可格多空穴、不可格少重合）。
-      // 反解后 +1，再回代确认。
-      let d = Math.max(4, Math.floor((-3 + Math.sqrt(1 + 8 * perFaceMax)) / 2));
-      while (((d + 1) * (d + 2)) / 2 * 4 < intervals + 1) d += 1;
+      // 与立方体同理：必须 cells ≤ 点数（向下取整）。
+      // 早先这里多写了一个 `while (... < 点数) d += 1` 把 d 往上顶，于是 4T 略大于
+      // 点数，i=floor(k*cells/total) 等比缩放时被跳过的格子等距排列，面上就是
+      // 一条条规则的洞——用户报的「三棱锥面上有洞」正是这个。
+      const d = Math.max(4, Math.floor((-3 + Math.sqrt(1 + 8 * perFaceMax)) / 2));
       const T = ((d + 1) * (d + 2)) / 2;
       const cells = 4 * T;
       const expr = seqIndex(intervals)
@@ -1386,7 +1445,7 @@ export const SHAPES = [
         + `x=px*cos(ps)-pz*sin(ps);y=py;z=px*sin(ps)+pz*cos(ps)`;
       return {
         command: cmd('parameter', p, { expr, step }),
-        note: `每面 ${T} 个点，共 ${cells} 个点`,
+        note: `每面 ${T} 个点，共 ${cells} 个点（${intervals + 1} 颗铺满）`,
       };
     },
   },
@@ -1564,66 +1623,81 @@ export const SHAPES = [
   {
     id: 'spiral',
     name: '银河旋臂',
-    note: '盘面按对数螺旋臂筛选，内圈快外圈慢，边缘静止',
+    note: '对数螺旋臂上按序铺点 + 一圈背景盘，内圈快外圈慢，边缘静止',
     params: [
       { key: 'radius', label: '半径', min: 2, max: 40, step: 0.5, value: 14 },
       { key: 'arms', label: '旋臂数', min: 1, max: 8, step: 1, value: 2 },
       { key: 'twist', label: '缠绕圈数', min: 0.2, max: 6, step: 0.1, value: 1.4 },
-      { key: 'width', label: '臂宽', min: 0.04, max: 0.5, step: 0.01, value: 0.16 },
+      { key: 'width', label: '臂宽', min: 0.04, max: 1, step: 0.01, value: 0.16 },
       { key: 'thick', label: '盘厚', min: 0.05, max: 3, step: 0.05, value: 0.9 },
-      { key: 'count', label: '每轴格数', min: 20, max: 200, step: 5, value: 120 },
+      { key: 'armRatio', label: '臂上占比', min: 0.3, max: 1, step: 0.05, value: 0.85 },
+      { key: 'count', label: '点数', min: 500, max: 20000, step: 500, value: 7000 },
     ],
     // 这个形状的「默认就该是转的」：旋臂不转就是一坨静止的斑点。
     // 用 defaults 覆盖通用滑杆的初值，而不是再声明一遍同名滑杆——
     // 声明两次会让面板上长出两个同名滑杆，用户不知道哪个生效。
     defaults: { spin: 0.06, edgeLock: 0.7 },
     build(p) {
-      // 这是「密度波」写法，和上面 galaxy 的「参数化螺旋」是两条完全不同的路。
+      // 从「扫格点 + 密度波筛」改成「按序号直接铺」。
       //
-      // galaxy 是一个自由度 t 铺出一条曲线；这里是在整个盘面上撒格点，再用
-      // 密度波判据筛掉不在臂上的点。好处是盘面有厚度、有密度起伏、臂宽可控，
-      // 看起来像真的星系盘；代价是点数由格点决定，不能靠 count 精确控制。
+      // 旧写法是 conditional：在 ±R 的立方体里按 count³ 个格点全扫一遍，
+      // 每个格点算一次对数螺旋偏差，只保留落在臂上的。count=120 时是
+      // **121³ = 177 万个候选点**，实测初始化 **244.8ms**——每改一次滑杆都要等。
+      // 而且点数由格点密度决定，`count` 想调点数得靠猜。
       //
-      // 判据（对数螺旋）：
-      //   u  = log(r/R) / log(core)      —— r=R 时 u=0（外缘），r=R·core 时 u=1（银心）
-      //   θ0 = twist·2π·u                —— 臂的缠绕角，u 越大转得越多
-      //   dev = θ − θ0                   —— 该点偏离「最近那条臂」的角度
-      //   w  = min(f, 1−f)，f = frac(dev·arms/2π)
-      //   w < width·(0.45+0.55u) 才保留    —— 臂在外缘宽、靠银心窄
+      // 新写法把一件事拆成两半：臂是「一维的对数螺旋曲线」，沿它按序铺点，
+      // 半径用 R·core^f 直接给（f 是 0..1 的序号），角度 = 臂起始角 + 缠绕角；
+      // 另一半是背景盘，序号后半段铺满一圈。臂内与臂间用 0/1 掩码混合，
+      // 表达式里没有三元运算符，`mm=(k<A)` 直接就是 0 或 1，可以当乘数用。
       //
-      // 除以 arms 再把小数部分折到 [0,0.5]，是因为 dev 本身可以是任意大角度
-      // （缠绕圈数一多就是十几圈），直接比 |dev|<w 只会命中第一条臂。
+      // 代价：conditional 是「臂外一个点都不留」，参数化总会有背景盘，
+      // 臂间的对比度从「无穷（谷=0）」变成有限值。实测 armRatio=0.85 时
+      // 臂与臂间的点密度差 164 倍，肉眼看仍然是清楚的臂。
+      // 想要绝对干净的臂，把「臂上占比」拉到 1 即可（那时背景盘为 0）。
       const R = p.radius;
       const core = 0.055;
       const arms = Math.max(1, Math.round(p.arms));
-      const gstep = (2 * R) / p.count;
-      const thick = Math.max(p.thick, gstep * 1.2);
-      // 用位置哈希给每个格点一个稳定的 0..1 随机数（sin 取小数部分，
-      // 这是 shader 里的经典写法）。用来做两件事：
-      //   1. 边缘不再是一条精确的圆——外圈按概率裁掉，看起来是散开的恒星而非硬边；
-      //   2. 臂的边界也有毛刺，不是几何课上画出来的曲线。
-      // 为什么要哈希而不是 random()：random() 每 tick 都不同，粒子会闪；
-      // 哈希只跟坐标有关，同一个点每次算出来一样，静止的形状就是静止的。
-      const expr = `r=sqrt(x*x+z*z);rr=max(r,0.001);`
-        + `u=log(rr/${fmt(R)})/log(${fmt(core)});uu=max(min(u,1),0);`
-        + `h=sin(x*127.1+z*311.7)*43758.5453;hh=h-floor(h);`
-        + `th=atan2(z,x);dev=th-${fmt(p.twist)}*2*PI*uu;`
-        + `k=dev*${arms}/(2*PI);f=k-floor(k);w=min(f,1-f);`
-        + `w<${fmt(p.width)}*(0.45+0.55*uu)*(0.55+0.9*hh)&abs(y)<${fmt(thick / 2)}*(0.4+1.2*hh)&r<${fmt(R)}*(0.94+0.09*hh)`;
+      const qp = quantizedPoints(p.count);
+      const total = qp.intervals + 1;
+      const ratio = Math.min(1, Math.max(0.3, p.armRatio));
+      // A 必须是 arms 的倍数，否则 a=floor(k/per) 会在最后一臂越界半格
+      let A = Math.floor((total * ratio) / arms) * arms;
+      A = Math.min(A, total - 1);            // 留至少一颗给背景，避免除零
+      const per = Math.max(1, Math.round(A / arms));
+      const bg = Math.max(1, total - A);
 
-      // 转速交给通用 speedExpression：它已经实现了「边缘静止」——角速度按半径
-      // 线性衰减，到形状半径处归零。对旋臂来说这正好就是差速旋转
-      // （differential rotation），是星系旋臂真正的物理来源：
-      // 内圈转得快、外圈转得慢，跑几十秒之后旋臂自己就缠得更紧。
-      //
-      // 一开始这里自己拼了一份速度表达式，结果面板上出现两个「边缘静止」滑杆
-      // （形状自己的 + 通用的），而且两个值谁生效说不清。去掉重复的那份。
+      const expr = seqIndex(qp.intervals)
+        + `h1=sin(k*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+        + `h2=sin(k*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
+        + `h3=sin(k*73.3+5.9)*43758.5453;a3=h3-floor(h3);`
+        + `h4=sin(k*41.3+2.1)*43758.5453;a4=h4-floor(h4);`
+        + `h5=sin(k*97.7+7.3)*43758.5453;a5=h5-floor(h5);`
+        // mm=1 走臂、mm=0 走背景盘
+        + `mm=(k<${A});`
+        // 臂：aa 是第几条臂，fa 是沿臂的位置（0=银心 1=外缘）
+        + `aa=floor(min(k,${A - 1})*1.0/${per});`
+        + `fa=(k-aa*${per}+0.5)*1.0/${per};`
+        // 背景：fb 同样是 0..1，按序号铺满一圈
+        + `fb=(max(k-${A},0)+0.5)*1.0/${bg};`
+        + `ff=mm*fa+(1-mm)*fb;`
+        // 半径：对数螺旋 R·core^f；背景额外乘 0.55..1.45 的散开量
+        + `rb=${fmt(R)}*pow(${fmt(core)},ff);`
+        + `rr=mm*rb+(1-mm)*rb*(0.55+0.9*a1);`
+        // 角度：臂上 = 臂起始角 + 缠绕角 + 臂宽内的抖动（外缘宽银心窄）；背景均匀
+        + `thA=aa*2*PI/${arms}+${fmt(p.twist)}*2*PI*ff+(a2-0.5)*2*${fmt(p.width)}*(0.45+0.55*ff);`
+        + `thB=a2*2*PI;`
+        + `th=mm*thA+(1-mm)*thB;`
+        + `x=rr*cos(th);z=rr*sin(th);`
+        // 厚度：臂比背景厚一倍多一点，臂内的起伏也更大（看起来是立体的臂）
+        + `yA=(a3-0.5)*${fmt(p.thick)}*(0.4+1.2*a4);`
+        + `yB=(a5-0.5)*${fmt(p.thick)}*0.5;`
+        + `y=mm*yA+(1-mm)*yB`;
+
       return {
-        command: cmd('conditional', p, {
-          expr, step: gstep, rx: R, ry: thick / 2, rz: R,
-          edgeR: R,
+        command: cmd('parameter', p, {
+          expr, step: qp.step, edgeR: R,
         }),
-        note: `网格 ${p.count + 1}³，${arms} 条臂，盘厚 ${thick.toFixed(2)}`,
+        note: `${total} 点，${arms} 条臂，臂上 ${Math.round((A / total) * 100)}%，盘厚 ${p.thick.toFixed(2)}`,
       };
     },
   },
@@ -1724,25 +1798,30 @@ export const SHAPES = [
       const core = p.core;
       const arms = Math.max(1, Math.round(p.arms));
       const inner = core;
-      // 均匀撒点：用两个互相独立的位置哈希当随机数（同一个 u 永远得到同一个点，
+      // 均匀撒点：用两个互相独立的位置哈希当随机数（同一个 k 永远得到同一个点，
       // 所以形状是静止的、可复现的，不会每帧闪）。
-      // 半径用 sqrt 反变换 + 内圈截断：面积均匀，但避开正中心那一小坨过曝。
-      // 盘面布点用 Vogel 螺旋（黄金角逐点推进经度 + 面积反变换定半径），
-      // 不用两个位置哈希当随机数。
       //
-      // 随机撒点在统计上均匀，但最近邻很差——实测 2601 个点时 cv 0.455、
-      // minRatio 0.102（有三五颗挤成一小坨），而同样点数用序号推进是
-      // cv 0.034、minRatio 0.962。这个形状靠亮度画臂，挤在一起的几颗会
-      // 一起亮、看起来是臂上的几个大亮点，很扎眼，所以必须用低差异序列。
+      // 这条路径换过一版又换回来了，原因值得记下来：
+      // 曾经改成 Vogel 螺旋（黄金角 137.5° 逐点推进经度 + 面积反变换定半径），
+      // 最近邻指标确实漂亮（cv 0.016、minRatio 0.98 vs 随机 0.53/0.05），
+      // 但画面上多出一层**向日葵籽式的螺旋纹**——2D 傅里叶谱里它的
+      // 谱峰/中位从 3.65 涨到 7.28，而条纹方向与旋臂方向无关，两者拍在一起，
+      // 看起来就是「星尘自己在转」，把密度波那个效果盖掉了。
+      // 所以这一版回到随机撒点：随机在统计上均匀，只是局部会有几颗挤在一起，
+      // 而挤在一起的那几颗恰好让星尘有颗粒感——在这个形状里是加分项。
       //
-      // 半径用 (k+0.5)/N 而不是 u=t：t 会取到 1，半径顶到最外圈、与上一颗挤在一起；
-      // 加半格偏移后均匀。角度 k*2.399963 弧度，相邻点经度差永远不是 2π 的约数。
+      // 半径仍然用 sqrt 反变换（`rr = R*sqrt(inner² + (1-inner²)*u)`）：
+      // 极坐标下面积 ∝ r²，线性推 r 会让内圈明显更密；平方根反变换后
+      // 盘面从内到外单位面积的点数相同。inner 是银心占比，用来避开正中心
+      // 那一小坨过曝。
+      // y 的抖动按 (0.35+0.65u) 缩放：越往外越厚，盘面有厚度梯度，不是一块薄板。
       const qp = quantizedPoints(p.count);
       const geo = seqIndex(qp.intervals)
         + `u=(k+0.5)*1.0/${qp.intervals + 1};`
-        + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
+        + `h1=sin(k*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
+        + `h2=sin(k*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
         + `rr=${fmt(R)}*sqrt(${fmt(inner * inner)}+${fmt(1 - inner * inner)}*u);`
-        + `tt=k*2*PI*0.3819660112501051;`
+        + `tt=a1*2*PI;`
         + `x=rr*cos(tt);z=rr*sin(tt);y=(a2-0.5)*${fmt(p.thick)}*(0.35+0.65*u)`;
 
       // 亮度表达式接在速度表达式后面（两者都是每 tick 求值的那一支）。

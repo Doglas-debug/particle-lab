@@ -441,6 +441,16 @@ export function selectOverload(name, argTypes) {
  * 调用一个具体的 Math 重载。参数已按 paramTypes 转成 int/double 两种执行形态。
  * 返回值的类型码遵循 CodeGen：返回 long 时插 L2I → 10，返回 int → 10，其余（double/float）→ 7。
  */
+/**
+ * 取一个 Math 重载的实现函数（不调用）。给 fastgen 用：它要把实现直接编进
+ * 生成的 JS 源码里，而不是每次调用都走 invokeMath 的查表 + 展开参数。
+ * 没有实现时返回 null（调用方回落）。
+ */
+export function implOf(method) {
+  const [name, params, ret] = method;
+  return IMPL[implKey(name, params, ret)] || EX_IMPL[implKey(name, params, ret)] || null;
+}
+
 export function invokeMath(method, args) {
   const [name, params, ret] = method;
   const k = implKey(name, params, ret);

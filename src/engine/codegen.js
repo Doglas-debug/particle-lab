@@ -105,9 +105,14 @@ export class CompiledBlock {
     this.fns = fns;
     this.lastType = lastType;
     this.localCount = localCount;
+    /** 原生 JS 快路径；undefined 表示没编译出来（走闭包树）。 */
+    this.fast = undefined;
   }
   /** 对应 invoke(ParticleStruct) 的整块执行，返回最后一条语句的 int 结果。 */
   invoke(s) {
+    // 快路径：eval.js 把这一块编译成了原生 JS 函数（见 fastgen.js）。
+    // 语义与下面的闭包树逐位相同，只是不再走闭包与 __locals 数组。
+    if (this.fast !== undefined) return this.fast(s);
     if (this.localCount > 0) {
       // Java 每次调用都是新栈帧：局部变量从 0 开始。合法表达式必然先赋值后读取，
       // 所以这个重置在语义上等价于"槽位未定义"，只是保证不会跨 tick 泄漏。

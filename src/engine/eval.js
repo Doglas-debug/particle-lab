@@ -10,6 +10,7 @@
 
 import { parse } from './parser.js';
 import { compileBlock, EXTRA_FIELDS } from './codegen.js';
+import { buildFastBlock } from './fastgen.js';
 import { RuntimeException } from './errors.js';
 
 /**
@@ -60,7 +61,11 @@ export class ParticleStruct {
  */
 export function compileExpression(expression) {
   const exps = parse(expression);
-  return compileBlock(exps);
+  const block = compileBlock(exps);
+  // 再编译一遍成原生 JS（见 fastgen.js）。不支持的结构返回 null，就继续走闭包树。
+  const fast = buildFastBlock(exps);
+  if (fast) block.fast = fast;
+  return block;
 }
 
 /**
