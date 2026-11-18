@@ -250,6 +250,39 @@ for (const id of ['shape-panel', 'id="command"']) {
   }
 }
 
+
+// --- 着色与生长（web/shapes.js 的子命令切换） ------------------------------
+
+{
+  // 这一节盯的是「默认档位不能改变老指令」与「打开开关必须真的换子命令」。
+  // 两者都只能靠读代码来保：浏览器里要跑一遍仿真才看得出来，而仿真 2000 颗
+  // 要几百毫秒，不适合放进这关。
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  // 剥掉注释再扫，否则解释这些坑的注释本身会被当成代码命中。
+  const code = shapes.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\//.test(l)).join('\n');
+
+  // 默认档位：tint='none'、growRate=0 时必须仍然是 parameter，不能出现 rgba-/tick-。
+  const cd = code.match(/export const COMMON_DEFAULTS = \{([\s\S]*?)\n\};/);
+  if (cd && /tint:\s*'none'/.test(cd[1])) ok('默认不着色（tint=none）');
+  else bad('默认不着色', "COMMON_DEFAULTS 里 tint 必须默认 'none'，否则所有老指令都会换成 rgba- 开头");
+  if (cd && /growRate:\s*0/.test(cd[1])) ok('默认不生长（growRate=0）');
+  else bad('默认不生长', 'growRate 必须默认 0，否则老指令会多出一个 cpt 参数');
+
+  // 四条子命令映射都要有，缺一条就有一类形状无法着色/生长。
+  for (const k of ['rgba-polar-parameter', 'rgba-parameter', 'tick-polar-parameter', 'tick-parameter']) {
+    if (code.includes(`'${k}'`)) ok(`有子命令 ${k}`);
+    else bad(`有子命令 ${k}`, '缺这条映射时，极坐标/直角坐标的某一类形状会静默不换子命令');
+  }
+
+  // 流动色必须在速度式里写（生成阶段的变量不跨阶段）。
+  if (/kph=/.test(code) && /cr=0\.5\+0\.5\*sin\(kph\)/.test(code)) {
+    ok('流动色写在速度式里（kph）');
+  } else {
+    bad('流动色写在速度式里', '生成阶段写的变量不会保留到速度阶段，色相轮必须放进 speedExpression');
+  }
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {

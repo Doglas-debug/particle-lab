@@ -210,6 +210,30 @@ export const COMMON_DEFAULTS = {
   // 在闪而不是在流。改成弧度/tick 后默认 0.05 正好是「约 6 秒走一圈」，
   // 慢到能看清亮带扫过去。
   glowSpeed: 0.05,
+  // 着色：让每一颗自己算颜色，而不是整团共用一个色。
+  //
+  // 为什么以前做不到：`parameter` 家族的指令在 `color` 那四个数字里写死一种颜色，
+  // 仿真里 `_emitOne` 对非 rgba 分支一律 `color = this.color`（src/sim/simulator.js:925）。
+  // 表达式里写 `cr=...` 对它们**完全无效**——实测同一份表达式换成普通 parameter
+  // 跑 200 颗，颜色只有 1 种。
+  //
+  // 能做的是 `rgba-*` 四个变体：它们的签名里根本没有 `color` 参数，颜色一律取自
+  // 表达式算出来的 `cr`/`cg`/`cb`/`alpha`。实测 `rgba-polar-parameter` 200 颗
+  // 得到 200 种不同颜色。
+  //
+  // 所以这里不是一个「新滑杆」，而是**换子命令**：选了非单色就把
+  // `parameter` 换成 `rgba-parameter`、把颜色行拼进表达式（见 tintLines）。
+  // 默认 'none' 时子命令与指令文本一个字节都不变。
+  tint: 'none',
+  // 渐变/彩虹的第二端颜色。rainbow 模式不用它（色相轮自带两端）。
+  color2: '#ff8ad6',
+  // 彩虹绕几圈色相：1 = 整个形状走完一圈色相轮。太小看不出彩虹，太大碎成噪声。
+  tintSpread: 1,
+  // 色相/亮带走动的速度（弧度/tick），0 = 静止。量纲与 glowSpeed 一致。
+  tintAnim: 0,
+  // 生长：每秒长出来的颗数。0 = 一次性铺完（默认，与以前逐字节相同）。
+  // 非 0 时子命令换成 tick 家族：每 tick 生成 cpt 颗，图案一点点长出来。
+  growRate: 0,
   // 组名：这条指令生成出来的粒子归到哪个（或哪些）组。
   //
   // 为什么要有这个：以前是写死的 `shape`，于是整张地图所有装饰共用一个组，
@@ -507,8 +531,42 @@ function speedExpression(p, edgeR, override) {
   if (p.driftZ) parts.push(`vz=vz+${fmt(p.driftZ)}`);
   if (p.rise) parts.push(`vy=vy+${fmt(p.rise)}`);
 
+  // 流动色：着色时每 tick 改写 cr/cg/cb，让色相沿图案"走"起来。
+  //
+  // 必须写在速度式里——生成阶段的表达式只在铺点那一刻跑一次，写在那里的
+  // `ph` 之类自定义变量**不会保留到速度阶段**（实测三颗粒子读回来都是常量）。
+  // 速度阶段只能读协议字段，所以相位用位置 `x/y/z` 推导：对球面、平面、
+  // 立方体一律成立，而 `ds1`（出生方位角）在 z=0 的平面上只有 0 与 π 两个值，
+  // 画 V 形折线时会退化成两段纯色。
+  if (tintActive(p) && p.tintAnim !== 0) {
+    const k = p.tintSpread > 0 ? p.tintSpread : 1;
+    // 空间频率固定 1.2：色带周期约为 2π/1.2 ≈ 5.2 格，球面半径 5 时正好跨两三条带。
+    // y 系数 0.7 略小于 x/z，斜着看不会出现等间距的"鳞片"。
+    const kph = `kph=${fmt(1.2 * k)}*(x+0.7*y+z)+t*${fmt(p.tintAnim)}`;
+    parts.push(kph);
+    if (p.tint === 'gradient') {
+      // 渐变也要流动，但**不能换成彩虹**：用户选的是青色→粉色，流动后还是这两个
+      // 颜色在表面上推着走，只是亮带的位置在动。做法是把色相波当成插值因子。
+      const [r1, g1, b1] = rgb(p.color);
+      const [r2, g2, b2] = rgb(p.color2);
+      const mid = 'mix=0.5+0.5*sin(kph);';
+      parts.push(mid.slice(0, -1));
+      parts.push(`cr=${linearTerm(r1, r2 - r1, 'mix')}`);
+      parts.push(`cg=${linearTerm(g1, g2 - g1, 'mix')}`);
+      parts.push(`cb=${linearTerm(b1, b2 - b1, 'mix')}`);
+    } else {
+      parts.push('cr=0.5+0.5*sin(kph)');
+      parts.push('cg=0.5+0.5*sin(kph+2.0944)');
+      parts.push('cb=0.5+0.5*sin(kph+4.1888)');
+    }
+  }
+
   const body = parts.join(';');
-  return body === 'vx=0;vz=0;vy=0' ? '"null"' : `"${body}"`;
+  // 只有流动色时 body 不是恒等式，不能被判成 "null"。
+  const moving = override || p.drift || p.driftZ || p.rise || p.spin || p.bobAmp
+    || p.chaosWobble || p.breath || (tintActive(p) && p.tintAnim !== 0);
+  if (!moving) return '"null"';
+  return `"${body}"`;
 }
 
 /**
@@ -941,6 +999,95 @@ function groupArg(p) {
   return '"' + name.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
+/** 色相角（0..1），给彩虹模式的起点用。灰阶没有色相，返回 0。 */
+function hueOf(hex) {
+  const [r, g, b] = rgb(hex);
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  if (d < 1e-6) return 0;
+  let h;
+  if (mx === r) h = ((g - b) / d) % 6;
+  else if (mx === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h /= 6;
+  return h < 0 ? h + 1 : h;
+}
+
+/**
+ * 着色模式开关：'none' 是单色（走老路），其余两个让每颗自己算颜色。
+ *
+ * <h2>为什么这三个模式不是在指令里加参数</h2>
+ * 它们要**换子命令**：`parameter` → `rgba-parameter`。rgba 家族的签名里没有
+ * `color` 四个数字，颜色全部取自表达式算出来的 `cr`/`cg`/`cb`/`alpha`。
+ * 代价是颜色参数要从指令里拿掉——`colorLead` 就是干这个的。
+ *
+ * 默认 `'none'` 时子命令与指令文本一个字节都不变（实测 18 个形状默认输出比对）。
+ */
+export function tintActive(p) {
+  return p.tint === 'gradient' || p.tint === 'rainbow';
+}
+
+/**
+ * 写一个「起值 + 斜率 × 变量」的线性项。
+ *
+ * <p>不能简单写成 `${base}+${delta}*t`：delta 为负时会得到 `1+-0.8*t`。
+ * 那个式子确实能解析（一元负号），但读起来像笔误，而且和同一份指令里其它
+ * 项的写法不一致。delta 为 0 时整项省掉，指令还短一点。
+ */
+function linearTerm(base, delta, v) {
+  if (Math.abs(delta) < 1e-9) return fmt(base);
+  return delta > 0
+    ? `${fmt(base)}+${fmt(delta)}*${v}`
+    : `${fmt(base)}${fmt(delta)}*${v}`;
+}
+
+/**
+ * 出生时的颜色，写进生成表达式。
+ *
+ * <p>`t` 在这里是**铺点进度 0→1**（不是 tick），所以沿 t 走一遍就是沿图案走一遍。
+ * 实测 100 颗得到 100 种颜色、相邻色差 0.038（连续渐变，不是跳变）。
+ *
+ * <p>alpha 必须一起写：rgba 家族没有 color 参数，不写 alpha 就永远是 1，
+ * 面板上的「不透明度」会失效。
+ */
+/** 生长速度：每秒长出来的颗数。0 = 一次性铺完。 */
+export function growRate(p) {
+  const n = Number(p.growRate);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * 生长时每 tick 生成几颗。
+ *
+ * tick 家族的 cpt 是「每 tick 生成几颗」，而面板上的 `growRate` 是「每秒几颗」，
+ * 两者差 20 倍（游戏 20 tick/秒）。取整后至少 1——cpt=0 会让 tick 家族一颗都不生成。
+ */
+function growCptPerTick(p) {
+  const perSec = growRate(p);
+  if (!perSec) return 0;
+  return Math.max(1, Math.round(perSec / 20));
+}
+
+function tintLines(p) {
+  if (!tintActive(p)) return '';
+  const [r1, g1, b1] = rgb(p.color);
+  if (p.tint === 'gradient') {
+    // 双色线性插值，沿铺点进度 t 从 color 走到 color2。
+    const [r2, g2, b2] = rgb(p.color2);
+    return `cr=${linearTerm(r1, r2 - r1, 't')};cg=${linearTerm(g1, g2 - g1, 't')};`
+      + `cb=${linearTerm(b1, b2 - b1, 't')};alpha=${fmt(p.alpha)}`;
+  }
+  // 彩虹：三路正弦各差 2π/3，就是色相轮。`tintSpread` 控制沿图案走几圈。
+  //
+  // 起点用 color 的色相而不是固定 0：面板上选了青色，拉彩虹就该从青色开始转，
+  // 而不是永远从红色开始——那样「颜色」滑杆看起来像失效了。
+  const k = 6.283185 * (p.tintSpread > 0 ? p.tintSpread : 1);
+  return `ph=t*${fmt(k)}+${fmt(hueOf(p.color) * 6.283185)};`
+    + 'cr=0.5+0.5*sin(ph);cg=0.5+0.5*sin(ph+2.0944);cb=0.5+0.5*sin(ph+4.1888);'
+    + `alpha=${fmt(p.alpha)}`;
+}
+
 /**
  * 组装指令。
  *
@@ -950,7 +1097,33 @@ function groupArg(p) {
  */
 function cmd(kind, p, body) {
   const [r, g, b] = rgb(p.color);
+  // 单色形态的四个数字。conditional 分支只在没有着色时才走到，所以它自己
+  // 直接用这个串；parameter 家族则看 useTint 决定用 color 还是 colorLead。
   const color = `${fmt(r)} ${fmt(g)} ${fmt(b)} ${fmt(p.alpha)}`;
+  // conditional 没有 rgba 变体（spec 里只有 rgba-parameter / rgba-polar-parameter /
+  // rgba-tick-parameter / rgba-tick-polar-parameter 四个），所以它永远单色。
+  // 波纹面是唯一走 conditional 的形状，想着色得先换回 parameter 家族。
+  const useTint = tintActive(p) && kind !== 'conditional';
+  // 生长：把 parameter 家族换成 tick 家族，每 tick 只生成一小撮，图案于是
+  // 「一点点长出来」而不是瞬间出现。tick 家族的多一个 cpt 参数（每 tick 几颗），
+  // 这里先算好；cpt=0 时保持原样，老指令逐字节不变。
+  //
+  // 为什么不用 conditional：它没有 tick 变体，也不带 rgba。
+  // 倾斜可以与生长共存：倾斜改写写在**生成表达式**里，而 tick 家族每 tick
+  // 生成的新粒子同样跑一遍完整生成表达式（实测 tiltX=90 + growRate=200 跑
+  // 60 tick 后 y 铺满 -5..5、z 也铺开，形状正确）。
+  const growCpt = growCptPerTick(p);
+  const doGrow = growCpt > 0 && kind !== 'conditional';
+  let cmdKind = useTint
+    ? (kind === 'polar-parameter' ? 'rgba-polar-parameter' : 'rgba-parameter')
+    : kind;
+  if (doGrow) {
+    cmdKind = useTint
+      ? (kind === 'polar-parameter' ? 'rgba-tick-polar-parameter' : 'rgba-tick-parameter')
+      : (kind === 'polar-parameter' ? 'tick-polar-parameter' : 'tick-parameter');
+  }
+  // rgba 家族没有 color 参数，把它（连同尾随空格）整个省掉。
+  const colorLead = useTint ? '' : `${color} `;
   // 自转：速度表达式每 tick 用当前偏移量算出「精确旋转 a 弧度」对应的位移。
   //
   // 这里踩过一次坑，值得写清楚。带 speedExpression 的粒子每 tick 是直接
@@ -1040,6 +1213,9 @@ function cmd(kind, p, body) {
       : '';
     const expr = pre + body.expr;
     const range = `${fmt(rx)} ${fmt(ry)} ${fmt(rz)}`;
+    // conditional 没有 rgba 变体（spec 里只有 parameter / polar-parameter /
+    // tick-parameter / tick-polar-parameter 四支带 rgba），所以这里恒用
+    // `${color}` 而不是 `${colorLead}`——useTint 已经把它排除在换子命令之外了。
     return `particlex conditional ${p.particle} ~ ~ ~ ${color} 0 0 0 ${range} "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 ${groupArg(p)}`;
   }
 
@@ -1058,7 +1234,18 @@ function cmd(kind, p, body) {
     }
   }
   const expr = post ? `${body.expr};${post}` : body.expr;
-  return `particlex ${kind} ${p.particle} ~ ~ ~ ${color} 0 0 0 0 1 "${expr}" ${fmt(body.step)} ${p.age} ${speedExpr} 1.0 ${groupArg(p)}`;
+  // 着色行接在最后：它必须读到几何算好之后的 t（铺点进度），而且写在前面会被
+  // 形状自己的 `cr=`（如果有）覆盖。实测 100 颗 → 100 种颜色。
+  //
+  // 两句之间只能有一个分号。`post`（倾斜那段）自己以 `;` 结尾，直接拼会得到
+  // `...;;cr=...`——**连续两个分号会让整条表达式失效，粒子一颗都不生成，而且
+  // 不抛异常**（实测 rgba-polar-parameter + tiltX=90 构造出来就是 0 颗）。
+  // 所以这里统一用 trim 掉空句再 join。
+  const tint = tintLines(p);
+  const fullExpr = [expr, tint].filter((x) => x && x !== ';').join(';').replace(/;;+/g, ';');
+  // tick 家族在 step 与 age 之间多一个 cpt。不生长时一个字节都不多写。
+  const cptArg = doGrow ? ` ${growCpt}` : '';
+  return `particlex ${cmdKind} ${p.particle} ~ ~ ~ ${colorLead}0 0 0 0 1 "${fullExpr}" ${fmt(body.step)}${cptArg} ${p.age} ${speedExpr} 1.0 ${groupArg(p)}`;
 }
 
 /**

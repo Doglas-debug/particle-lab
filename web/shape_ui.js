@@ -83,6 +83,7 @@ const KEY_GROUP = {
   stand: 'orient', facing: 'orient', tiltX: 'orient', tiltY: 'orient', tiltZ: 'orient',
   bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
   glow: 'motion', glowSpeed: 'motion',
+  tint: 'look', color2: 'look', tintSpread: 'look', tintAnim: 'look', growRate: 'look',
   group: 'look',
 };
 
@@ -337,9 +338,11 @@ export class ShapeUI {
       this.emit(true);
     });
 
+    // 与 _slider 同一个理由：通用参数的复位值只从 COMMON_DEFAULTS 取。
+    const resetTo = key in COMMON_DEFAULTS ? COMMON_DEFAULTS[key] : spec.value;
     this._bindReset(labelNode, key, () => {
-      this.values[key] = spec.value;
-      sel.value = String(spec.value);
+      this.values[key] = resetTo;
+      sel.value = String(resetTo);
     });
 
     wrap.appendChild(sel);
@@ -482,6 +485,63 @@ export class ShapeUI {
     pWrap.appendChild(psel);
     pWrap.appendChild(el('span', 'param-value', ''));
     add('look', pWrap);
+
+    // ---- 着色 ----
+    //
+    // 三种模式共享一个子命令开关：'none' 输出 parameter（与以前逐字节相同），
+    // 其余两种换成 rgba-* 并把颜色写进表达式。所以这组控件必须紧跟颜色，
+    // 否则用户改了颜色却看不到颜色滑杆生效（换子命令后 color 参数被省掉了）。
+    const tintWrap = this._select('tint', {
+      label: '着色',
+      options: [['none', '单色（默认）'], ['gradient', '渐变'], ['rainbow', '彩虹']],
+    });
+    // 着色模式决定后面还有哪些控件（渐变要末端色、彩虹要圈数），所以改它必须重绘
+    // 面板——`_select` 的默认行为只是改值 + emit，控件列表不会跟着变。
+    // 重绘会重建整个面板，所以得在微任务里做，等当前事件派发完。
+    tintWrap.querySelector('select').addEventListener('change', () => {
+      queueMicrotask(() => this._renderPanel());
+    });
+    add('look', tintWrap);
+
+    if (this.values.tint === 'gradient') {
+      const c2Wrap = el('label', 'param');
+      const c2Label = el('span', 'param-label', '末端色');
+      c2Wrap.appendChild(c2Label);
+      const c2 = document.createElement('input');
+      c2.type = 'color';
+      c2.value = this.values.color2;
+      c2.addEventListener('input', () => {
+        this.values.color2 = c2.value;
+        this.emit(false);
+      });
+      c2.addEventListener('change', () => {
+        this.values.color2 = c2.value;
+        this.emit(true);
+      });
+      this._bindReset(c2Label, 'color2', () => {
+        this.values.color2 = COMMON_DEFAULTS.color2;
+        c2.value = COMMON_DEFAULTS.color2;
+      });
+      c2Wrap.appendChild(c2);
+      c2Wrap.appendChild(el('span', 'param-value', ''));
+      add('look', c2Wrap);
+    }
+
+    // 生长：每秒长出来几颗。0 = 瞬间出现（默认）。
+    //
+    // 放在外观组而不是运动组：它改的不是「怎么动」，是「多久才能看到完整的形状」，
+    // 属于这一条指令长什么样。而且它会把子命令从 parameter 换成 tick-parameter，
+    // 与着色同属「换形态」的那一类操作。
+    //
+    add('look', this._slider('growRate', { label: '生长速度', min: 0, max: 600, step: 20 }));
+
+    if (this.values.tint !== 'none') {
+      // 圈数只对彩虹有意义（渐变的两端已由两个颜色定死）；流动速度两种都要。
+      if (this.values.tint === 'rainbow') {
+        add('look', this._slider('tintSpread', { label: '彩虹圈数', min: 0.25, max: 6, step: 0.25 }));
+      }
+      add('look', this._slider('tintAnim', { label: '流动速度', min: 0, max: 1, step: 0.05 }));
+    }
 
     // 组名放最后一个：它是「这条指令生成的东西归谁管」，属于交付前的最后一件事，
     // 不是每次调形状都要动的参数。
