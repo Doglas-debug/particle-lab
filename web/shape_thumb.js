@@ -24,6 +24,12 @@
 //   40px 平均 0.13、最高一对「环面≈光的旋臂」0.37
 //   56px 平均 0.07、72px 0.05、96px 0.03
 // 40px 已经够用，再大只是白占左栏的宽度。
+//
+// 4. **官方案例走 drawCommandThumb**（2026-11-18 加）。案例不是造型库里的形状，
+//    没法走 buildShapeCommand——它们本来就是一条完整的 particlex 指令。
+//    直接把那条指令丢进仿真、跑几 tick、同样投影就行。为什么不复用造型的采样：
+//    案例里有 `particlex normal`（500 颗随机团）与 `tick-parameter`，
+//    造型库一条都没用过这两种，形状采样那套「改 count 再 build」对它们无意义。
 
 import { parseCommand } from '../src/command/parser.js';
 import { createSimulation } from '../src/sim/simulator.js';
@@ -59,11 +65,23 @@ function thumbValues(shape) {
  * 上限 6 是实测出来的——再多一个 tick 也看不出差别，只是多花时间。
  */
 function sampleShape(shape) {
-  const { command } = buildShapeCommand(shape.id, thumbValues(shape));
+  return sampleCommand(buildShapeCommand(shape.id, thumbValues(shape)).command);
+}
+
+/**
+ * 跑一条完整指令，返回铺点稳定后的粒子位置。
+ *
+ * 抽出来给官方案例用：案例本身就是一条 particlex 指令，不需要经过造型库，
+ * 但「推进几 tick 直到点数不再增长」的判据完全一样。
+ *
+ * `maxTicks` 默认 6：实测造型库最多四五 tick 就铺完。案例里有些形状带流入速度
+ * （`粒子缠绕`、`银河`），跑太少会只看到中心一团——所以案例那边传 10。
+ */
+function sampleCommand(command, maxTicks = 6) {
   const sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 1 });
   let guard = 0;
   let last = 0;
-  while (guard < 6) {
+  while (guard < maxTicks) {
     sim.step();
     guard++;
     const n = sim.particles.reduce((s, p) => s + (p.dead ? 0 : 1), 0);
@@ -126,6 +144,22 @@ function layout(pts, size) {
  * 亮度随深度变：靠后的点暗一些，能看出体积——否则环面正视图和两个同心圆一样。
  */
 export function drawThumb(canvas, shape, size = THUMB_SIZE) {
+  return paintPoints(canvas, () => sampleShape(shape), size);
+}
+
+/**
+ * 画一条 particlex 指令的缩略图（官方案例用）。
+ *
+ * 与 drawThumb 共用投影与绘制，只是采样来源不同。指向不合法或解析失败的
+ * 指令返回 { count: 0 } 并留下空白方块——案例是历史存档，不能因为其中一条
+ * 现在解析不了就让整条左栏挂掉。
+ */
+export function drawCommandThumb(canvas, command, size = THUMB_SIZE) {
+  return paintPoints(canvas, () => sampleCommand(command, 10), size);
+}
+
+/** drawThumb / drawCommandThumb 的公共骨架：清画布 → 取点 → 投影 → 画点。 */
+function paintPoints(canvas, getPoints, size) {
   const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
@@ -133,7 +167,12 @@ export function drawThumb(canvas, shape, size = THUMB_SIZE) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, size, size);
 
-  const pts = sampleShape(shape);
+  let pts;
+  try {
+    pts = getPoints();
+  } catch (e) {
+    return { count: 0, error: e.message };
+  }
   if (!pts.length) return { count: 0 };
   const flat = layout(pts, size);
 
@@ -180,7 +219,7 @@ function isHidden() {
  * 返回一个 cancel 函数：列表被重建时调用，避免旧的一轮还在往已经脱离文档的
  * canvas 上画。
  */
-export function paintThumbs(map, onDone) {
+export function paintThumbs(map, onDone, commands) {
   const entries = Object.entries(map);
   const done = [];
   let cancelled = false;
@@ -188,10 +227,14 @@ export function paintThumbs(map, onDone) {
   let i = 0;
 
   const paintOne = (id, canvas) => {
-    const shape = SHAPES.find((s) => s.id === id);
-    if (!shape || !canvas) return;
+    if (!canvas) return;
+    // 造型库的形状走 drawThumb（能用 thumbValues 压点数），
+    // 其余（官方案例）走 commands 表里的原文。
+    const shape = commands ? null : SHAPES.find((s) => s.id === id);
+    const cmd = commands ? commands[id] : null;
+    if (!shape && !cmd) return;
     try {
-      done.push({ id, ...drawThumb(canvas, shape) });
+      done.push({ id, ...(shape ? drawThumb(canvas, shape) : drawCommandThumb(canvas, cmd)) });
     } catch (e) {
       // 缩略图失败不该让整条左栏不显示——形状名和说明都还在。
       done.push({ id, error: e.message });

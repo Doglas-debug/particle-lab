@@ -123,6 +123,54 @@ aside {
   letter-spacing: 0.05em;
 }
 
+/* 「配方」tab 里的连招组。
+ *
+ * 一组连招是四条指令，点任意一条只能看到其中一句——所以组必须是个有边界的
+ * 块，且带一个能把四条一次性铺进场景的动作。没有这个动作时，「连招」这个
+ * tab 存在的理由（同坐标叠四条不同颜色/密度/寿命）在界面上完全体现不出来。 */
+.recipe {
+  margin: 0 0 6px;
+  padding: 2px 0 4px;
+  border-left: 2px solid var(--line);
+}
+.recipe-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 2px 8px;
+}
+.recipe-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recipe-count {
+  color: var(--line);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+/* 组级动作按钮：比条目里的文字小一号，但要有明确的边框——
+ * 它是这个块里唯一会改场景状态的东西，不能被当成装饰。 */
+.recipe-send {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.recipe-send:hover { border-color: var(--accent); color: var(--accent); }
+.recipe-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.recipe .item { margin-left: 2px; }
+
 .item {
   /* 两列：左边缩略图、右边名字与说明。缩略图固定 40px，文字列用 minmax(0,1fr)
      而不是 1fr——grid 子项默认 min-width:auto，长说明会把条目撑宽。 */
@@ -644,6 +692,19 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 
 .param-group .param-grid { padding: 2px 0 6px 18px; }
 .param-group .param-grid[hidden] { display: none; }
+
+/* 造型列表的语义族折叠。
+ *
+ * 复用 .param-group-head 那套头样式（同样的 ▾/▸ 与悬停反馈），只补三件事：
+ * 左栏比右栏窄，缩进要小一点；族里的条目本身已有 6px 内边距，不再额外留白；
+ * 收起的族整个 body 用 hidden 隐藏（与参数分组一致）。
+ *
+ * 不写 `.shape-family .item` 的额外样式：条目在族里和原来长得一样，
+ * 差异只体现在「多了一层可折叠的头」。 */
+.shape-family { margin-bottom: 2px; }
+.shape-family > .param-group-head { padding-left: 0; }
+.shape-family .family-body { padding: 0 0 4px 4px; }
+.shape-family .family-body[hidden] { display: none; }
 
 /* 右栏 300–360px 宽，232px 的列宽只放得下一列（还会留二十来像素的空白）。
  * 改成 minmax(200px, 1fr)：宽屏能排两列，窄屏排一列且吃掉整宽。 */

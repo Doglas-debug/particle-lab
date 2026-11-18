@@ -60,6 +60,22 @@ const GROUPS = [
  * 如果你要改渲染分组，改 `_renderPanel` 里的 `add(...)` 调用，不要改这里——
  * 改了这张表不会有任何效果，这是实测确认过的（grep `KEY_GROUP` 只有定义处）。
  */
+// 造型列表的语义分组。
+//
+// 为什么用「语义族」而不是「二维/三维」这种几何分类：用户找形状时想的是
+// 「我要个圆」「我要个能当核心的球」，不是「我要一个旋转体」。18 个形状平铺
+// 是 972px，而左栏可用 676px——必须折叠，那就得按人找东西的方式折。
+//
+// `open` 只对默认状态生效，折叠状态会跨 tab 切换保留（与参数分组同思路）。
+const FAMILIES = [
+  { id: 'basic', title: '基础', open: true },
+  { id: 'rot', title: '旋转体', open: false },
+  { id: 'solid', title: '立体', open: false },
+  { id: 'flower', title: '花与叶', open: false },
+  { id: 'field', title: '场与混沌', open: false },
+  { id: 'galaxy', title: '星系与光', open: false },
+];
+
 const KEY_GROUP = {
   alpha: 'look', color: 'look', particle: 'look', age: 'look',
   spin: 'motion', spinAxis: 'motion', edgeLock: 'motion',
@@ -84,6 +100,9 @@ export class ShapeUI {
     this.values = {};
     // 记住每组折叠状态：切形状时不要把它重置掉，否则用户刚收起的组又弹开了。
     this.groupOpen = Object.fromEntries(GROUPS.map((g) => [g.id, g.open]));
+    // 造型列表的折叠状态，与参数分组分开存（两组 id 不冲突，但语义无关，
+    // 混在一个对象里以后想清理谁都说不清）。
+    this.familyOpen = Object.fromEntries(FAMILIES.map((f) => [f.id, f.open]));
 
     this._renderList();
     this.select(this.shapeId);
@@ -91,28 +110,67 @@ export class ShapeUI {
 
   _renderList() {
     this.listEl.innerHTML = '';
-    this.listEl.appendChild(el('div', 'group-label', '形状'));
     const thumbs = {};
-    for (const s of SHAPES) {
-      const node = el('div', 'item');
-      // 缩略图 + 文字两列：只在左侧多占 40px，条目高度不变（仍是 52px 两行）。
-      // 不做三列网格的原因：那一版会把每条的说明文字整段丢掉，而「有疏密 / 无接缝」
-      // 这类判语恰恰是区分相近形状的依据。
-      const thumb = el('canvas', 'thumb');
-      const text = el('div', 'item-text');
-      text.appendChild(el('div', 'name', s.name));
-      const meta = el('div', 'meta', s.note);
-      // 说明只显示一行（见 style.css 里那条注释），全文挂在 title 上。
-      meta.title = s.note;
-      text.appendChild(meta);
-      node.appendChild(thumb);
-      node.appendChild(text);
-      node.dataset.shape = s.id;
-      node.addEventListener('click', () => this.select(s.id));
-      this.listEl.appendChild(node);
-      thumbs[s.id] = thumb;
+    // 按族分发：先建 6 个折叠容器，再往里塞形状。
+    //
+    // 折叠头复用参数分组那套视觉（`.param-group-head`），但外层类名换成
+    // `.shape-family` —— 两者都叫 group 会让「按族折叠」和「按参数分组折叠」
+    // 在 CSS 和调试时互相干扰。
+    for (const fam of FAMILIES) {
+      const items = SHAPES.filter((s) => (s.family || 'basic') === fam.id);
+      if (items.length === 0) continue;
+
+      const block = el('div', 'shape-family');
+      block.dataset.family = fam.id;
+      const open = this.familyOpen[fam.id] !== false;
+      block.classList.toggle('open', open);
+
+      const head = el('button', 'param-group-head');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', String(open));
+      head.appendChild(el('span', 'param-group-caret', open ? '▾' : '▸'));
+      head.appendChild(el('span', 'param-group-title', fam.title));
+      head.appendChild(el('span', 'param-group-count', String(items.length)));
+
+      const body = el('div', 'family-body');
+      body.hidden = !open;
+
+      head.addEventListener('click', () => {
+        const nowOpen = !block.classList.contains('open');
+        block.classList.toggle('open', nowOpen);
+        body.hidden = !nowOpen;
+        head.setAttribute('aria-expanded', String(nowOpen));
+        head.querySelector('.param-group-caret').textContent = nowOpen ? '▾' : '▸';
+        this.familyOpen[fam.id] = nowOpen;
+      });
+
+      block.appendChild(head);
+      block.appendChild(body);
+      this.listEl.appendChild(block);
+
+      for (const s of items) {
+        const node = el('div', 'item');
+        // 缩略图 + 文字两列：只在左侧多占 40px，条目高度不变。
+        // 不做三列网格的原因：那一版会把每条的说明文字整段丢掉，而「有疏密 / 无接缝」
+        // 这类判语恰恰是区分相近形状的依据。
+        const thumb = el('canvas', 'thumb');
+        const text = el('div', 'item-text');
+        text.appendChild(el('div', 'name', s.name));
+        const meta = el('div', 'meta', s.note);
+        // 说明只显示一行（见 style.css 里那条注释），全文挂在 title 上。
+        meta.title = s.note;
+        text.appendChild(meta);
+        node.appendChild(thumb);
+        node.appendChild(text);
+        node.dataset.shape = s.id;
+        node.addEventListener('click', () => this.select(s.id));
+        body.appendChild(node);
+        thumbs[s.id] = thumb;
+      }
     }
     // 分帧画：一次性画完要 130ms，首屏会卡。每帧一个形状，缩略图逐格长出来。
+    // 收起族里的缩略图也要画——canvas 宽度是常量 THUMB_SIZE，不依赖布局，
+    // 展开时不必重画。
     this.cancelThumbs?.();
     this.cancelThumbs = paintThumbs(thumbs);
   }

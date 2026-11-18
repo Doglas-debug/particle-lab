@@ -74,6 +74,24 @@ function seqIndex(intervals) {
 }
 
 /**
+ * 给定打印出来的 step，反算仿真真正会铺出多少颗。
+ *
+ * <p>{@link quantizedPoints} 返回的 `intervals` 是「设计上想走几步」，但仿真按
+ * `t += step` 从 0 走到 1，实际颗数是 `floor(1/step) + 1`。两者只有在 1/n 能被
+ * 六位小数整除时才相等：`1/400 = 0.0025` 精确 → 401 颗；`1/600 = 0.001666…`
+ * 打印成 `0.001667`（**向上**取了）→ t 在 k=599 处就超过 1，只有 600 颗。
+ *
+ * <p>note 里把这个数写错，用户会以为漏了几颗或滑杆没生效——面板明明写的 600，
+ * 而形状说明写 601。所以说明里的点数一律按这里反算，不按设计值写。
+ *
+ * @param {number} step 印进指令的 step（六位小数）
+ * @returns {number} 仿真真正会铺出的颗数
+ */
+function seqCount(step) {
+  return Math.floor(1 / step + 1e-9) + 1;
+}
+
+/**
  * 给定总点数与期望的「一维格数」，返回不超出总点数的最大格子数。
  *
  * 为什么必须 cells <= total：表达式用 `q=floor(k*cells/total)` 把点序号映射到格子。
@@ -1121,6 +1139,7 @@ function sphereQuality(dist, count, turns) {
 export const SHAPES = [
   {
     id: 'sphere',
+    family: 'rot',
     name: '球面',
     note: '球极坐标等距螺旋，表面均匀铺点',
     params: [
@@ -1224,6 +1243,7 @@ export const SHAPES = [
   },
   {
     id: 'shell',
+    family: 'rot',
     name: '球壳',
     note: '球面上直接铺点，点在厚度区间里随机分布',
     params: [
@@ -1269,6 +1289,7 @@ export const SHAPES = [
   },
   {
     id: 'cylinder',
+    family: 'rot',
     name: '圆柱面',
     note: '一圈一圈叠起来的侧面，也可以拧成螺旋',
     params: [
@@ -1318,6 +1339,7 @@ export const SHAPES = [
   },
   {
     id: 'torus',
+    family: 'rot',
     name: '环面',
     note: '甜甜圈：表面可以铺满，也可以绕成一根线',
     params: [
@@ -1380,6 +1402,7 @@ export const SHAPES = [
   },
   {
     id: 'helix',
+    family: 'rot',
     name: '螺旋线',
     note: '绕垂直轴上升的弹簧，可以多股、可以加粗',
     params: [
@@ -1429,6 +1452,7 @@ export const SHAPES = [
   },
   {
     id: 'heart',
+    family: 'flower',
     name: '心形',
     note: '立体爱心：经典轮廓 + 超椭圆剖面',
     params: [
@@ -1487,6 +1511,7 @@ export const SHAPES = [
   },
   {
     id: 'rose',
+    family: 'flower',
     name: '玫瑰线',
     note: '花瓣花盘：黄金角铺点 + 杯状起伏',
     params: [
@@ -1522,13 +1547,53 @@ export const SHAPES = [
   },
   {
     id: 'cube',
+    family: 'solid',
     name: '立方体表面',
     note: '六个面各铺 R×R 方格',
     params: [
       { key: 'half', label: '半边长', min: 0.5, max: 20, step: 0.5, value: 3 },
+      {
+        key: 'dist',
+        label: '分布方式',
+        value: 'face',
+        options: [
+          ['face', '六个面（默认）'],
+          ['edge', '十二条棱'],
+          ['both', '面 + 棱'],
+        ],
+      },
+      // 「面 + 棱」要两份点，所以上限和默认值比单面时高一点：默认 9600 是
+      // 面(9600) + 棱(0)，选 both 时按 2/3 与 1/3 拆，面仍是 6400、棱 3200。
       { key: 'count', label: '点数', min: 600, max: 30000, step: 600, value: 9600 },
     ],
     build(p) {
+      if (p.dist === 'edge' || p.dist === 'both') {
+        // 十二条棱：把 12 条棱按「哪根轴是参数轴、另外两根固定在哪端」分解。
+        //
+        // ax=e/4 给出参数轴（0=x, 1=y, 2=z），m=e%4 给出另外两轴的符号组合。
+        // 用整数下标 + 掩码而不是三元表达式——这个表达式语言没有 `?:`，
+        // 只能靠比较结果当 0/1 权重来选分量（cube 的六个面也是这么写的）。
+        //
+        // f 必须 clamp 到 [0,1]：`t*n-e` 在段边界上的浮点误差会让它变成
+        // 一个极小的负数（实测 -1e-16 量级），没有 clamp 时那一颗点会顺着
+        // 方向跑出去——立方体棱的 x 实测从对称的 ±3 变成 -6.0..3.0。
+        const { step, intervals } = quantizedPoints(p.count);
+        const h = fmt(p.half);
+        const expr = seqIndex(intervals)
+          + `e=min(floor(k*12*1.0/${intervals + 1}),11);`
+          + `f=min(max(k*12*1.0/${intervals + 1}-e,0),1);`
+          + `ax=floor(e*0.25);m=e-ax*4;u=m-2*floor(m*0.5);v=floor(m*0.5);`
+          + `pp=(2*f-1)*${h};qq=(2*u-1)*${h};rr=(2*v-1)*${h};`
+          + `X0=(ax<1);Y0=(ax>0)*(ax<2);Z0=(ax>1);`
+          + `x=X0*pp+(1-X0)*qq;`
+          + `y=Y0*pp+(1-Y0)*(X0*qq+Z0*rr);`
+          + `z=Z0*pp+(1-Z0)*rr`;
+        return {
+          command: cmd('parameter', p, { expr, step, edgeR: p.half }),
+          note: `${intervals + 1} 个点，12 条棱`,
+        };
+      }
+      // 面模式：原样保留（下面的代码一个字都没动）
       // 从「三维格点扫描 + 条件筛选」换成「六个面各铺一张方格」。
       //
       // 旧版是 conditional：在 (2h)³ 的格子上逐点判 |abs(x)-h|<t 之类，41³=68921
@@ -1588,6 +1653,7 @@ export const SHAPES = [
   },
   {
     id: 'pyramid',
+    family: 'solid',
     name: '三棱锥',
     note: '四个面各铺三角网格',
     params: [
@@ -1663,6 +1729,7 @@ export const SHAPES = [
   },
   {
     id: 'wave',
+    family: 'field',
     name: '波纹面',
     note: '三路波叠加的水面，可以流动',
     params: [
@@ -1752,6 +1819,7 @@ export const SHAPES = [
   },
   {
     id: 'galaxy',
+    family: 'galaxy',
     name: '银河卷入',
     note: '对数螺旋多臂 + 逐颗内流，越靠银心转得越快',
     params: [
@@ -1834,6 +1902,7 @@ export const SHAPES = [
   },
   {
     id: 'spiral',
+    family: 'galaxy',
     name: '银河旋臂',
     note: '对数螺旋臂上按序铺点 + 一圈背景盘，内圈快外圈慢，边缘静止',
     params: [
@@ -1915,6 +1984,7 @@ export const SHAPES = [
   },
   {
     id: 'vshape',
+    family: 'basic',
     name: 'V 形折线',
     note: '最简单的一条曲线，用来理解 x/y 是怎么被写出来的',
     params: [
@@ -1937,6 +2007,7 @@ export const SHAPES = [
   },
   {
     id: 'chaos',
+    family: 'field',
     name: '混沌球',
     // 这个名字是直的：不是「随机的球」，是「按混沌信号持续改变旋转轴与转速、
     // 同时按带混沌扰动的弹簧振子胀缩的球」。给定同一组参数，每一帧都完全一样。
@@ -1978,6 +2049,7 @@ export const SHAPES = [
   },
   {
     id: 'lightarm',
+    family: 'galaxy',
     name: '光的旋臂',
     note: '盘面均匀撒点，旋臂只由亮度构成——星点会「流过」臂，而不是被筛在臂里',
     params: [
@@ -2103,6 +2175,137 @@ export const SHAPES = [
           expr: geo, step: qp.step, edgeR: R, speedOverride: speed,
         }),
         note: `${qp.intervals + 1} 点，${arms} 条光臂`,
+      };
+    },
+  },
+  {
+    id: 'circle',
+    family: 'basic',
+    name: '圆形',
+    note: '一个平面圆：描边或填实，落在 y=0 上',
+    params: [
+      { key: 'radius', label: '半径', min: 0.5, max: 40, step: 0.5, value: 6 },
+      {
+        key: 'fill',
+        label: '填充',
+        value: 'outline',
+        options: [
+          ['outline', '只描边（默认）'],
+          ['solid', '填实圆盘'],
+        ],
+      },
+      { key: 'count', label: '点数', min: 60, max: 6000, step: 60, value: 600 },
+    ],
+    build(p) {
+      // 圆在极坐标下只要让 s2 恒为 0（s2 是仰角，见 simulator 的换算
+      // dy = dis*sin(s2)），再让 s1（方位角）转一圈就得到一个平面圆。
+      //
+      // **`s2=0` 必须显式写出来**：不写 s2 时它沿用原版的随机初值，铺出来
+      // 是球面上的一条经线（看起来像个歪的椭圆），不是圆。这个坑第一次
+      // 写的时候踩了。
+      //
+      // 填实用 Vogel 螺旋（半径 sqrt(t)、方位角转很多圈），任意前缀都在圆盘
+      // 上均匀；只按 t 铺是同心环，按黄金角才是均匀散点。
+      const q = quantizedPoints(p.count);
+      const R = fmt(p.radius);
+      const expr = p.fill === 'solid'
+        ? seqIndex(q.intervals)
+          + `u=(k+0.5)*1.0/${q.intervals + 1};dis=${R}*sqrt(u);`
+          + `s1=k*2*PI*34*0.3819660112501051;s2=0`
+        : seqIndex(q.intervals)
+          + `dis=${R};s1=k*2*PI*1.0/${q.intervals};s2=0`;
+      return {
+        command: cmd('polar-parameter', p, { expr, step: q.step }),
+        note: p.fill === 'solid'
+          ? `${seqCount(q.step)} 个点，实心圆盘`
+          : `${seqCount(q.step)} 个点，圆环`,
+      };
+    },
+  },
+  {
+    id: 'polygon',
+    family: 'basic',
+    name: '正多边形',
+    note: '正 N 边形的边或填充，N=3 是三角形、N=5 是五边形',
+    params: [
+      { key: 'sides', label: '边数', min: 3, max: 12, step: 1, value: 5 },
+      { key: 'radius', label: '外接半径', min: 0.5, max: 40, step: 0.5, value: 6 },
+      {
+        key: 'fill',
+        label: '填充',
+        value: 'outline',
+        options: [
+          ['outline', '只描边（默认）'],
+          ['solid', '填实'],
+        ],
+      },
+      { key: 'count', label: '点数', min: 60, max: 6000, step: 60, value: 600 },
+    ],
+    build(p) {
+      // 把参数 t 拆成「第几条边 × 边内进度」，再把两条边的端点线性插值。
+      //
+      // 三个必须知道的事：
+      //  1. **f 必须 clamp**。`t*n-k` 在边界的浮点误差会让 f 变成 -1e-16 量级，
+      //     不 clamp 时那颗点会顺着边方向跑出去（实测五边形填实的 x 出 NaN）。
+      //  2. 顶点用 `k*2*PI/n` 而不是连续角度：序号决定顶点，进度决定边内位置，
+      //     两件事分开之后每条边上的点数才均匀。
+      //  3. 这个形状是 parameter 族（自己在表达式里写 x/y/z），不是极坐标族。
+      //     极坐标族只能给出「到原点的距离 + 两个角」，画不出直边——用 s1 转圈
+      //     得到的是圆，边数是无穷大。
+      const n = Math.max(3, Math.round(p.sides));
+      const q = quantizedPoints(p.count);
+      const total = q.intervals + 1;
+      const R = fmt(p.radius);
+      const phase = n % 2 === 0 ? Math.PI / n : Math.PI / 2;
+      const outline = seqIndex(q.intervals)
+        + `k2=min(floor(k*${n}*1.0/${total}),${n - 1});`
+        + `f=min(max(k*${n}*1.0/${total}-k2,0),1);`
+        + `a=k2*2*PI/${n}+${fmt(phase)};b=(k2+1)*2*PI/${n}+${fmt(phase)};`
+        + `x=(cos(a)+(cos(b)-cos(a))*f)*${R};`
+        + `z=(sin(a)+(sin(b)-sin(a))*f)*${R};y=0`;
+      // 填实：先在外接圆里撒点，再按「这个角的半径上限」收缩——正 N 边形的
+      // 半径上限随角度呈 sec 形变化（顶点处等于外接半径、边中点处是内切半径）。
+      const solid = seqIndex(q.intervals)
+        + `u=(k+0.5)*1.0/${total};rho=sqrt(u);`
+        + `th=k*2*PI*34*0.3819660112501051;`
+        + `seg=th*${n}*1.0/(2*PI);frac2=seg-floor(seg);`
+        + `edge=abs(frac2*2-1);`
+        + `lim=cos(PI/${n})/max(cos(PI/${n}),cos(edge*PI/${n}));`
+        + `rr=${R}*rho*lim;x=rr*cos(th);z=rr*sin(th);y=0`;
+      return {
+        command: cmd('parameter', p, { expr: p.fill === 'solid' ? solid : outline, step: q.step }),
+        note: `${seqCount(q.step)} 个点，正 ${n} 边形${p.fill === 'solid' ? '填实' : ''}`,
+      };
+    },
+  },
+  {
+    id: 'sine',
+    family: 'basic',
+    name: '正弦曲线',
+    note: '一条沿 x 展开的正弦波，振幅/周期/相位可调',
+    params: [
+      { key: 'length', label: '长度', min: 2, max: 80, step: 1, value: 24 },
+      { key: 'amp', label: '振幅', min: 0, max: 12, step: 0.1, value: 3 },
+      { key: 'cycles', label: '周期数', min: 0.5, max: 12, step: 0.5, value: 3 },
+      { key: 'phase', label: '相位°', min: 0, max: 360, step: 5, value: 0 },
+      { key: 'count', label: '点数', min: 40, max: 4000, step: 40, value: 400 },
+    ],
+    build(p) {
+      // 最朴素的写法就能跑通，但两个细节决定它好不好看：
+      //  - x 用 `(t-0.5)*L` 让它居中于原点（否则整条波往 +x 方向偏半个长度，
+      //    相机对准时看起来像被裁掉一半）；
+      //  - 用序号 k 而不是 t 算相位，端点的采样点才会正好落在整数周期上
+      //    （t 的六位小数截断会让最后一个点差一点点，波形末尾抖一下）。
+      const q = quantizedPoints(p.count);
+      const total = q.intervals + 1;
+      const ph = (p.phase / 360) * 2 * Math.PI;
+      const expr = seqIndex(q.intervals)
+        + `u=(k+0.5)*1.0/${total};`
+        + `x=(u-0.5)*${fmt(p.length)};`
+        + `y=${fmt(p.amp)}*sin(u*2*PI*${fmt(p.cycles)}+${fmt(ph)});z=0`;
+      return {
+        command: cmd('parameter', p, { expr, step: q.step }),
+        note: `${seqCount(q.step)} 个点，${fmt(p.cycles)} 个周期`,
       };
     },
   },

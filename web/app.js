@@ -18,6 +18,7 @@ import { ShapeUI } from './shape_ui.js';
 import { DocUI } from './doc_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
+import { paintThumbs } from './shape_thumb.js';
 import { clearScene, loadScene, saveScene } from './scene_store.js';
 
 const TICKS_PER_SECOND = 20; // 与原版一致：20 tick = 1 秒
@@ -76,43 +77,134 @@ async function loadExamples() {
  */
 function renderList(kind, autoSelect = true) {
   listEl.innerHTML = '';
-  if (kind === 'examples') {
-    const groups = new Map();
-    for (const e of examplesData.examples) {
-      if (!groups.has(e.author)) groups.set(e.author, []);
-      groups.get(e.author).push(e);
-    }
-    for (const [author, items] of groups) {
-      listEl.appendChild(el('div', 'group-label', author));
-      for (const e of items) {
-        const node = el('div', 'item');
-        node.appendChild(el('div', 'name', e.source));
-        node.appendChild(el('div', 'meta', e.command.slice(0, 46) + '…'));
-        // 展示与 dataset 保留案例原文（那是历史存档），进输入框时再升级字面量
-        node.onclick = () => selectItem(node, upgradeLegacyCommand(e.command));
-        node.dataset.cmd = e.command;
-        listEl.appendChild(node);
-      }
-    }
-  } else {
-    for (const seq of examplesData.sequences) {
-      listEl.appendChild(el('div', 'group-label', seq.label));
-      seq.commands.forEach((rawCmd, i) => {
-        const cmd = upgradeLegacyCommand(rawCmd);
-        const node = el('div', 'item');
-        node.appendChild(el('div', 'name', `第 ${i + 1} 条`));
-        node.appendChild(el('div', 'meta', cmd.slice(0, 46) + '…'));
-        node.onclick = () => selectItem(node, cmd);
-        node.dataset.cmd = cmd;
-        listEl.appendChild(node);
-      });
-    }
+  if (kind === 'recipe') {
+    renderRecipes();
   }
   // 默认选中第一条
   if (autoSelect) {
     const first = listEl.querySelector('.item');
     if (first) first.click();
   }
+}
+
+/**
+ * 「配方」列表：官方案例 + 连招，两段顺序渲染。
+ *
+ * 为什么合成一个 tab：官方案例（别人的单条指令）与连招（别人的多条成组）
+ * 在用法上是同一件事——「点一下看效果」，而「造型」是「自己调出来的」。
+ * 原来四个 tab 时左栏每栏只有 42px 宽，「官方案例」四个字要 50px，
+ * 一直被省略号截断（实测 scrollWidth 50 > clientWidth 40）。
+ *
+ * 两段的分段标题沿用 `.group-label`，案例保留作者分组——作者是这些指令的
+ * 来源信息，去掉之后「这条是谁做的」就查不到了。
+ */
+/**
+ * 上一次案例缩略图那一轮的取消函数。
+ *
+ * 列表被重建（切 tab、重新载入）时旧的一轮还在往已脱离文档的 canvas 上画，
+ * 不取消就是白烧 CPU；而且会与新的一轮抢 requestAnimationFrame 的帧。
+ * 声明放在 renderRecipes 之前：模块顶层的 `let` 在 IIFE 里被用到时
+ * 已经初始化完了，但读代码的人不该靠这个顺序去推。
+ */
+let cancelCaseThumbs = null;
+
+function renderRecipes() {
+  // 缩略图收集器：键 → canvas，以及键 → 指令原文。
+  // 案例没有稳定 id，用递增序号当键（同一 source 可能重名）。
+  const thumbs = {};
+  const caseCmds = {};
+  let thumbSeq = 0;
+
+  // ---- 连招（放前面）----
+  //
+  // 放前面不是排版偏好：连招是**四条一组**，点任意一条只能看到其中一句，
+  // 所以每组要有一个「发全部」把四条一次性铺进场景的新图层——这才是它
+  // 唯一的正确用法。案例条目本身就是完整的，放后面让人先看到更实用的那块。
+  listEl.appendChild(el('div', 'group-label', '连招（多条叠加）'));
+  for (const seq of examplesData.sequences) {
+    const box = el('div', 'recipe');
+    const head = el('div', 'recipe-head');
+    head.appendChild(el('span', 'recipe-title', seq.label));
+    head.appendChild(el('span', 'recipe-count', `${seq.commands.length} 条`));
+    box.appendChild(head);
+
+    const send = el('button', 'recipe-send', '发全部');
+    send.type = 'button';
+    send.title = '把这组指令按 10 tick 的间隔依次加进场景的新图层';
+    send.onclick = (ev) => {
+      ev.stopPropagation();
+      sendRecipe(seq);
+    };
+    head.appendChild(send);
+
+    for (let i = 0; i < seq.commands.length; i++) {
+      const cmd = upgradeLegacyCommand(seq.commands[i]);
+      const node = el('div', 'item');
+      node.appendChild(el('div', 'name', `第 ${i + 1} 条`));
+      node.appendChild(el('div', 'meta', cmd.slice(0, 42) + '…'));
+      node.onclick = () => selectItem(node, cmd);
+      node.dataset.cmd = cmd;
+      box.appendChild(node);
+    }
+    listEl.appendChild(box);
+  }
+
+  // ---- 官方案例（按作者分组）----
+  const groups = new Map();
+  for (const e of examplesData.examples) {
+    if (!groups.has(e.author)) groups.set(e.author, []);
+    groups.get(e.author).push(e);
+  }
+  for (const [author, items] of groups) {
+    listEl.appendChild(el('div', 'group-label', author));
+    for (const e of items) {
+      const node = el('div', 'item');
+      // 缩略图 + 文字两列，与造型列表同一套结构（.item 的两列网格）
+      const thumb = el('canvas', 'thumb');
+      const text = el('div', 'item-text');
+      text.appendChild(el('div', 'name', e.source));
+      const meta = el('div', 'meta', e.command.slice(0, 42) + '…');
+      meta.title = e.command;
+      text.appendChild(meta);
+      node.appendChild(thumb);
+      node.appendChild(text);
+      // 展示与 dataset 保留案例原文（那是历史存档），进输入框时再升级字面量
+      node.onclick = () => selectItem(node, upgradeLegacyCommand(e.command));
+      node.dataset.cmd = e.command;
+      listEl.appendChild(node);
+      // 缩略图键用 dataset 里的索引而不是 shape id——案例没有 id，
+      // 而同一个 source 名字可能出现两次（三个作者都有「正方体」类的东西）。
+      thumbs[`c${thumbSeq++}`] = thumb;
+      caseCmds[`c${thumbSeq - 1}`] = upgradeLegacyCommand(e.command);
+    }
+  }
+
+  // 分帧画：18 条案例各跑一次仿真（十条 tick），一次性画完会卡住首屏。
+  // 传 commands 表让它走 drawCommandThumb 而不是造型库的 drawThumb。
+  cancelCaseThumbs?.();
+  cancelCaseThumbs = paintThumbs(thumbs, undefined, caseCmds);
+}
+
+
+/**
+ * 把一组连招铺进场景：新建一个图层，四条指令按 RECIPE_GAP 的间隔排开。
+ *
+ * 间隔取 10 tick（0.5 秒）：连招本身是「开场 → 持续 → 收场」的时序，
+ * 四条同 tick 会同时发生，收场那条立刻把前面清的清掉；间隔太大会让
+ * 用户点完看不到效果。10 tick 是能在时间轴上分得清、又不用等的长度。
+ */
+function sendRecipe(seq) {
+  if (!sceneUI) {
+    addNotice('场景还没准备好。', true);
+    return;
+  }
+  const layer = sceneUI.newLayer();
+  const RECIPE_GAP = 10;
+  for (let i = 0; i < seq.commands.length; i++) {
+    sceneUI.addEventToLayer(layer.id, upgradeLegacyCommand(seq.commands[i]), i * RECIPE_GAP);
+  }
+  const tail = (seq.commands.length - 1) * RECIPE_GAP;
+  addNotice(`「${seq.label}」已进图层：${seq.commands.length} 条，0~${tail} tick`);
 }
 
 function selectItem(node, cmd) {
@@ -680,13 +772,13 @@ function frame(ts) {
 // ---------------------------------------------------------------------------
 
 function selectTab(name) {
-  for (const id of ['tab-shape', 'tab-examples', 'tab-seq', 'tab-scene']) {
+  for (const id of ['tab-shape', 'tab-recipe', 'tab-scene']) {
     $(id).classList.toggle('on', id === `tab-${name}`);
   }
-  // 四个 tab 对应三块互斥的左栏内容。造型面板是独立的 DOM，和列表、场景树都不共用，
+  // 三个 tab 对应三块互斥的左栏内容。造型面板是独立的 DOM，和列表、场景树都不共用，
   // 所以这里不能只切 #list 的显示，还要显式管另外两块。
   $('shape-list').hidden = name !== 'shape';
-  // 参数面板现在常驻右栏，不再随 tab 显示隐藏。切到案例/连招时它继续
+  // 参数面板现在常驻右栏，不再随 tab 显示隐藏。切到配方/场景时它继续
   // 显示当前形状的参数，这比空一块更合理——用户随时可以拖一下滑杆
   // 回到造型模式看效果（emit 会把指令填进命令框）。
   $('list').hidden = name === 'shape' || name === 'scene';
@@ -701,7 +793,7 @@ function selectTab(name) {
   }
   if (sceneMode) exitSceneMode();
   if (name === 'shape') {
-    // 回到上次选中的那个形状，而不是重置：用户从造型切到案例再切回来，
+    // 回到上次选中的那个形状，而不是重置：用户从造型切到配方再切回来，
     // 期望看到自己刚才调的东西。
     if (shapeUI) shapeUI.emit(true);
     return;
@@ -710,8 +802,7 @@ function selectTab(name) {
 }
 
 $('tab-shape').onclick = () => selectTab('shape');
-$('tab-examples').onclick = () => selectTab('examples');
-$('tab-seq').onclick = () => selectTab('seq');
+$('tab-recipe').onclick = () => selectTab('recipe');
 $('tab-scene').onclick = () => selectTab('scene');
 
 $('run').onclick = () => run(commandBox.value.trim());
@@ -946,7 +1037,7 @@ function download(name, text, mime) {
 
   try {
     await loadExamples();
-    renderList('examples', false);
+    renderList('recipe', false);
     // 造型 tab 是默认页，但 loadExamples 会把列表填好；首屏应当落在造型上。
     selectTab('shape');
   } catch (e) {

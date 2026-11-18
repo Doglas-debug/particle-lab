@@ -31,8 +31,13 @@ for (const f of jsFiles) {
   for (const m of src.matchAll(/\$\('([a-z0-9-]+)'\)/g)) used.add(m[1]);
   for (const m of src.matchAll(/getElementById\('([a-z0-9-]+)'\)/g)) used.add(m[1]);
 }
-// 模板里拼出来的 id（如 `tab-${name}`）扫不到，这里显式补上 app.js 里那组 tab。
-for (const n of ['tab-shape', 'tab-examples', 'tab-seq', 'tab-scene']) used.add(n);
+// 模板里拼出来的 id（如 `tab-${name}`）扫不到，这里从 app.js 里那组 tab 名单抓。
+// 不写死名单：tab 从四个合并成三个时，写死的名单会让这条断言假失败（已发生过一次），
+// 而它本来要检查的是「JS 会去取的 id 在页面里存在」。
+{
+  const appSrc = readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
+  for (const m of appSrc.matchAll(/'(tab-[a-z0-9-]+)'/g)) used.add(m[1]);
+}
 // 时间轴那条 toolbar 的按钮由 scene_ui 自己按 id 取，见下一条扫描。
 {
   const src = readFileSync(path.join(ROOT, 'web/scene_ui.js'), 'utf8');
@@ -175,6 +180,73 @@ for (const id of ['shape-panel', 'id="command"']) {
     ok('组名输入框被 add 进参数组');
   } else {
     bad('组名输入框被 add 进参数组', '只定义了没挂上，面板里不会出现');
+  }
+}
+
+// --- 7. 造型按语义族分组，且每个形状都有族 -------------------------------
+//
+// 18 个形状平铺是 972px，左栏可用 676px——必须折叠。折叠依据必须是形状自己
+// 声明的 `family`，不是 UI 里另写一份映射：那份映射在加形状时必然被忘掉，
+// 而漏掉族的形状会静默消失（`SHAPES.filter` 抓不到它）。
+{
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const ids = [...shapes.matchAll(/^    id: '([a-z0-9-]+)',$/gm)].map((m) => m[1]);
+  const fams = [...shapes.matchAll(/^    family: '([a-z]+)',$/gm)].map((m) => m[1]);
+  if (ids.length > 0 && ids.length === fams.length) {
+    ok(`${ids.length} 个形状都有 family`);
+  } else {
+    bad('每个形状都有 family',
+      `形状 ${ids.length} 个但 family ${fams.length} 个：缺族的形状会被列表静默丢掉`);
+  }
+
+  // 族名必须都在 FAMILIES 里登记，否则那个族整块不渲染。
+  const ui = readFileSync(path.join(ROOT, 'web/shape_ui.js'), 'utf8');
+  const declared = new Set([...ui.matchAll(/\{ id: '([a-z]+)', title: '/g)].map((m) => m[1]));
+  const unknown = [...new Set(fams)].filter((f) => !declared.has(f));
+  if (unknown.length === 0) ok('族名都已在 FAMILIES 里登记');
+  else bad('族名都已在 FAMILIES 里登记', `未登记：${unknown.join(', ')}（这些形状整块不显示）`);
+}
+
+// --- 8. 三个 tab，且配方那段两种内容都在 --------------------------------
+//
+// 四个 tab 时每栏只有 42px 宽，「官方案例」要 50px，一直被省略号截断
+// （实测 scrollWidth 50 > clientWidth 40）。
+{
+  const html = readFileSync(path.join(ROOT, 'web/index.html'), 'utf8');
+  const tabs = [...html.matchAll(/id="(tab-[a-z0-9-]+)"/g)].map((m) => m[1]);
+  if (tabs.length === 3) ok(`三个 tab（${tabs.join(' / ')}）`);
+  else bad('三个 tab', `现在是 ${tabs.length} 个：${tabs.join(', ')}`);
+
+  const app = readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
+  // 配方 tab 必须同时渲染官方案例与连招，否则那个 tab 只是改了名字。
+  if (/renderRecipes/.test(app) && /examplesData\.examples/.test(app) && /examplesData\.sequences/.test(app)) {
+    ok('配方 tab 同时渲染案例与连招');
+  } else {
+    bad('配方 tab 同时渲染案例与连招', '只渲染了一种，另一个 tab 的内容等于被删掉');
+  }
+  // 连招必须有「发全部」这个组级动作——点单条只能看到四条里的一句，
+  // 没有组级入口时「连招」这个内容在界面上就等于不存在。
+  if (/sendRecipe\s*\(/.test(app) && /recipe-send/.test(app)) {
+    ok('连招有组级动作（发全部）');
+  } else {
+    bad('连招有组级动作（发全部）', '连招只能逐条点，四条叠在一起的效果看不到');
+  }
+}
+
+// --- 9. 案例也有缩略图 --------------------------------------------------
+//
+// 案例没有 id，缩略图键用递增序号；paintThumbs 的第三个参数是「键 → 指令」表。
+// 少传这个参数时案例条目会是没有缩略图的纯文字，而且不报错。
+{
+  const thumb = readFileSync(path.join(ROOT, 'web/shape_thumb.js'), 'utf8');
+  if (/export function drawCommandThumb\s*\(/.test(thumb)) ok('有 drawCommandThumb（任意指令出缩略图）');
+  else bad('有 drawCommandThumb', '案例不是造型库形状，没法走 drawThumb');
+
+  const app = readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
+  if (/paintThumbs\(thumbs,\s*undefined,\s*caseCmds\)/.test(app)) {
+    ok('案例缩略图传了指令表');
+  } else {
+    bad('案例缩略图传了指令表', 'paintThumbs 会按 shape id 找形状，案例全都找不到');
   }
 }
 
