@@ -256,6 +256,42 @@ export class ShapeUI {
   }
 
   /**
+   * 布尔开关（勾选框）。
+   *
+   * <p>为什么不复用 `_select` 做「开/关」两选项：两选项下拉要点两下（展开、选），
+   * 勾选框一下。差别在参数面板这种一行一个控件的地方很明显。
+   *
+   * <p>与 `_slider` 同样的原则：默认值只从 `COMMON_DEFAULTS` 取，双击标签复位。
+   */
+  _bool(key, spec) {
+    const def = COMMON_DEFAULTS[key] !== false;
+    const wrap = el('label', 'param');
+    const labelNode = el('span', 'param-label', spec.label);
+    wrap.appendChild(labelNode);
+
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'param-check';
+    box.checked = this.values[key] !== false;
+
+    const out = el('span', 'param-value', this.values[key] !== false ? '开' : '关');
+    box.addEventListener('change', () => {
+      this.values[key] = box.checked;
+      out.textContent = box.checked ? '开' : '关';
+      this.emit(true);
+    });
+    this._bindReset(labelNode, key, () => {
+      this.values[key] = def;
+      box.checked = def;
+      out.textContent = def ? '开' : '关';
+    });
+
+    wrap.appendChild(box);
+    wrap.appendChild(out);
+    return wrap;
+  }
+
+  /**
    * 组名输入框。
    *
    * <p>为什么单独写而不是复用 `_select`：组名是**自由文本**，不是从固定列表里挑。
@@ -525,6 +561,9 @@ export class ShapeUI {
       c2Wrap.appendChild(c2);
       c2Wrap.appendChild(el('span', 'param-value', ''));
       add('look', c2Wrap);
+      // 两个端点是否首尾相接。默认「接上」——形状是闭合的，色带留个断口
+      // 看着像贴图没对齐。关掉就是「从这一色渐变到那一色就停」。
+      add('look', this._bool('tintLoop', { label: '首尾相接' }));
     }
 
     // 生长：每秒长出来几颗。0 = 瞬间出现（默认）。
@@ -599,6 +638,15 @@ export class ShapeUI {
     add('motion', this._slider('rise', { label: '整体上浮', min: -0.2, max: 0.2, step: 0.005 }));
     add('motion', this._slider('drift', { label: '整体平移 X', min: -0.2, max: 0.2, step: 0.005 }));
     add('motion', this._slider('driftZ', { label: '整体平移 Z', min: -0.2, max: 0.2, step: 0.005 }));
+
+    // 径向散开与爆发-聚拢：两者都是「沿出生方向往外推」，与上面三个整团平移不同。
+    //
+    // 散开是匀速的（散出去就不回来），爆发是简谐的（散到最远再收回来）。
+    // 单位都写成**格**：spread 是每 tick 多少格，burst 是最远散开多少格。
+    // 用户看到的是「散开速度」和「爆发幅度」，不该让他自己换算弧度。
+    add('motion', this._slider('spread', { label: '径向散开', min: 0, max: 0.2, step: 0.005 }));
+    add('motion', this._slider('burst', { label: '爆发幅度', min: 0, max: 30, step: 1 }));
+    add('motion', this._slider('burstFreq', { label: '爆发节奏', min: 0.02, max: 0.2, step: 0.01 }));
 
     // 流光：把「光的旋臂」那套搬成通用能力——不改几何，每 tick 改 alpha/size，
     // 让一圈亮带沿图案走起来。默认 0 = 完全不动，老指令一个字节都不变。

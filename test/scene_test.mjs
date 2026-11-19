@@ -107,8 +107,47 @@ test('clear-particle 清掉所有图层已跑起来的仿真', () => {
   assert.equal(player.control, 'clearParticle');
 });
 
-test('静音图层不参与播放', () => {
+test('group remove 只清那个组名的仿真，别的组不受影响', () => {
+  // 建筑装饰的编排里「同一个组名重新生成一次」是最常见的写法：先清掉旧的一层，
+  // 再换新参数。以前这条指令落到 createSimulation 里被当成空指令吞掉，预览里
+  // 旧粒子还在、与新的一层叠在一起——不报错，只是画面和游戏里对不上。
   const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A' });
+  // 注意：CMD_RING 原文末尾只有 speedExpression，缺 speedStep 与 group 两个参数。
+  // 直接接 ' core' 会被当成 speedStep 去解析而报 Expected double，
+  // 所以这里把两个都补上。
+  addEvent(a, 0, CMD_RING + ' 1.0 core');
+  // CMD_NORMAL 已经是完整的（末尾那个 null 就是 group），只需把组名换掉。
+  addEvent(a, 0, CMD_NORMAL.replace(/ null$/, ' glow'));
+  addEvent(a, 2, 'particlex group remove core');
+
+  const player = new ScenePlayer(scene);
+  player.step(); // tick 0：两个仿真起来
+  assert.equal(player.running.length, 2);
+  player.step(); // tick 1
+  player.step(); // tick 2：清 core
+  assert.equal(player.running.length, 1, 'group remove core 只该清掉 core，glow 要留着');
+  assert.ok(String(player.running[0].command).includes('glow'), '留下的应该是 glow 那条');
+});
+
+test('group remove 能清掉挂在多个组名上的仿真', () => {
+  // `engine_core|engine_all` 这种写法是「部件挂独立组名 + 公共组名」的实现方式，
+  // 一键清整栋楼就靠它。语义照抄模组：按 `|` 拆开，任一命中即清。
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A' });
+  addEvent(a, 0, CMD_RING + ' 1.0 "engine_core|engine_all"');
+  addEvent(a, 0, CMD_NORMAL.replace(/ null$/, ' engine_all'));
+  addEvent(a, 2, 'particlex group remove engine_all');
+
+  const player = new ScenePlayer(scene);
+  player.step();
+  assert.equal(player.running.length, 2);
+  player.step();
+  player.step();
+  assert.equal(player.running.length, 0, '两个都挂了 engine_all，都该被清掉');
+});
+
+test('静音图层不参与播放', () => {  const scene = emptyScene();
   const a = addLayer(scene, { name: 'A' });
   const b = addLayer(scene, { name: 'B' });
   addEvent(a, 0, CMD_NORMAL);

@@ -283,6 +283,55 @@ for (const id of ['shape-panel', 'id="command"']) {
   }
 }
 
+// --- 径向散开与爆发 -------------------------------------------------------
+
+{
+  // 这三条盯的是「默认值必须让老指令一字节不变」与「方向必须取出生偏移」。
+  // 后者是这段代码里最容易被人「顺手改好」的地方：按当前位置写更直观，
+  // 但它是正反馈，实测 400 tick 半径从 3 涨到 1982。
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const code = shapes.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\//.test(l)).join('\n');
+
+  const cd = code.match(/export const COMMON_DEFAULTS = \{([\s\S]*?)\n\};/);
+  if (cd && /spread:\s*0,/.test(cd[1])) ok('默认不散开（spread=0）');
+  else bad('默认不散开', 'spread 必须默认 0，否则老指令会多出径向速度项');
+  if (cd && /burst:\s*0,/.test(cd[1])) ok('默认不爆发（burst=0）');
+  else bad('默认不爆发', 'burst 必须默认 0，否则老指令会多出振荡项');
+  if (cd && /tintLoop:\s*true,/.test(cd[1])) ok('渐变默认首尾相接（tintLoop=true）');
+  else bad('渐变默认首尾相接', 'tintLoop 默认 true 才是闭环；默认 false 会让闭合形状上留一道接缝');
+
+  // 方向必须用出生偏移 dx/dy/dz。按当前位置写（x/|x|）在速度累加下是正反馈。
+  if (/vx=vx\+dx\/gr\*/.test(code) || /vx=vx\+dx\*bw/.test(code)) {
+    ok('径向方向取出生偏移（dx/gr）');
+  } else {
+    bad('径向方向取出生偏移', '散开/爆发必须按 dx,dy,dz 推；按当前位置 x,y,z 推会指数爆炸');
+  }
+  if (/gr=max\(gr,0\.0001\)/.test(code)) ok('径向长度有下限（防 NaN）');
+  else bad('径向长度有下限', '形状中心那颗偏移为 0，除它会得到 NaN，那颗粒子会直接死掉');
+}
+
+// --- 参数面板的控件种类 ---------------------------------------------------
+
+{
+  // 勾选框和自由文本框都是后加的，两种都容易被重构成滑杆（`input[type=range]`
+  // 是这里的默认写法）。它们各自的理由写在 shape_ui.js 的注释里，这里只保证
+  // 「控件真的被挂到面板上」，否则 COMMON_DEFAULTS 里加了字段、面板上没有入口，
+  // 那参数就永远改不了——而且不会报错。
+  const ui = readFileSync(path.join(ROOT, 'web/shape_ui.js'), 'utf8');
+  const code = ui.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\//.test(l)).join('\n');
+
+  if (/_bool\s*\(\s*key\s*,\s*spec\s*\)/.test(code)) ok('有勾选框控件 _bool');
+  else bad('有勾选框控件', '布尔参数需要勾选框；写成滑杆要拖 0/1，写成下拉要点两下');
+  if (/type\s*=\s*'checkbox'/.test(code)) ok('勾选框用 checkbox');
+  else bad('勾选框用 checkbox', '_bool 里必须真的造 checkbox');
+  if (/add\(['"]look['"],\s*this\._bool\(/.test(code)) ok('首尾相接挂到外观组');
+  else bad('首尾相接挂到外观组', 'COMMON_DEFAULTS 里加了 tintLoop 却没挂控件，参数改不了');
+  if (/add\(['"][a-z]+['"],\s*this\._groupInput\(\)\)/.test(code)) ok('组名输入框挂到面板');
+  else bad('组名输入框挂到面板', '组名参数必须真的渲染出来');
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {

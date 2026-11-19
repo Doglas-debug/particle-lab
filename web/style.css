@@ -727,6 +727,20 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 /* 组名那一行要两样东西：一个能打字的输入框、一个「实际写进指令长什么样」的提示。
    40px 的数值列装不下 `"core|glow"`（11 个字符），所以这一行把网格改成两列 +
    两行：输入框跟标签同一行，提示文字换到下一行占满宽度。 */
+.param input.param-check {
+  /* 勾选框在 grid 的 1fr 列里会被拉满，这里让它保持本来的大小、靠左。 */
+  width: 14px;
+  height: 14px;
+  justify-self: start;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.param input.param-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .param:has(> input[type="text"]) {
   grid-template-columns: 64px 1fr;
   grid-template-areas:

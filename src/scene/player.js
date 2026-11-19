@@ -12,9 +12,20 @@ import { parseCommand } from '../command/parser.js';
 import { upgradeLegacyCommand } from '../command/legacy.js';
 import { createSimulation } from '../sim/simulator.js';
 
+/**
+ * 从一条已解析的指令里取出组名。
+ *
+ * <p>为什么不用 `sim.spec.group`：Simulator 只在 parameter 家族上存了 spec，
+ * `conditional` 与 `normal` 走的是别的分支，取不到就会变成空串、于是永远清不掉。
+ * 直接读解析结果的 `group` 参数最可靠——它是命令语法里那个字段，三条家族都有。
+ */
+function groupNameOf(cmd) {
+  const a = (cmd.args || []).find((x) => x.name === 'group');
+  return a ? String(a.value) : '';
+}
+
 /** 一条场景事件的运行时状态。 */
-class RunningEvent {
-  constructor(layer, event, sim) {
+class RunningEvent {  constructor(layer, event, sim) {
     this.layerId = layer.id;
     this.layerName = layer.name;
     this.color = layer.color;
@@ -104,6 +115,31 @@ export class ScenePlayer {
     if (parsed.path.join(' ') === 'particlex clear-particle') {
       this.running = [];
       this.control = 'clearParticle';
+      return;
+    }
+
+    // group remove 是**按组名**清，只丢掉那个组名里包含的仿真。
+    //
+    // 这条以前没处理，直接落到下面 createSimulation，于是被 Simulator 的
+    // 「group 子命令没有可作用对象」分支吞掉、当成一条空指令放进 running。
+    // 后果不是报错而是**预览与游戏对不上**：建筑装饰的编排里「先清掉旧的一层再
+    // 换新参数」是最常见的写法（同一个组名重新生成一次），预览里旧粒子还在，
+    // 两层叠在一起，颗数与画面都比游戏里多。
+    //
+    // 语义按模组的来（`ParticleRunner.addToGroup` 用 `split("\\|")`，一个粒子可以
+    // 同时挂在多个组名上）：只要这条指令的某个组名出现在那个仿真的组名里，就清掉。
+    // 所以 `group remove engine_all` 会连 `engine_core|engine_all` 一起清——这正是
+    // 「部件挂独立组名 + 公共组名，一键清整栋楼」那个用法成立的原因。
+    if (parsed.path.join(' ') === 'particlex group remove') {
+      const nameArg = (parsed.args || []).find((a) => a.name === 'group');
+      const target = nameArg ? String(nameArg.value) : '';
+      if (target) {
+        this.running = this.running.filter((r) => {
+          const g = r.sim && r.sim.cmd ? groupNameOf(r.sim.cmd) : '';
+          if (!g) return true;
+          return !g.split('|').includes(target);
+        });
+      }
       return;
     }
 

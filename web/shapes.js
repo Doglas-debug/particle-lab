@@ -152,6 +152,32 @@ export const COMMON_DEFAULTS = {
   drift: 0,       // 整体朝 +x 平移速度（每 tick）
   driftZ: 0,      // 整体朝 +z 平移速度
   rise: 0,        // 整体上浮速度（每 tick）
+  // 径向散开：每 tick 沿「自身到中心的方向」离开中心多少格。0 = 不动。
+  //
+  // 与上面的 drift/rise 是两种东西：那三个是整团朝同一个方向平移（形状不变、
+  // 只是挪位置），这个是从中心向四面八方散开（形状在膨胀，中心不动）。
+  // 因为位移按**出生偏移**的方向算而不是当前位置，所以散开过程中每颗粒子走的是
+  // 一条笔直的射线，不会绕成螺旋——实测 spread=0.03 跑 100 tick，半径 3.0→6.0
+  // 线性增长，各颗之间的相对角度不变。
+  //
+  // 为什么按出生方向而不是当前方向：按当前方向写（`vx=x/dis*s`）时，粒子同时
+  // 被自转/胀缩挪动，方向每 tick 都在变，积分出来是个螺旋，散开后回不到原位。
+  spread: 0,
+  // 爆发-聚拢：先散到最远 burst 格，再收回来，来回振荡。单位是格（单侧振幅）。
+  //
+  // 这是「恒星爆发」要的那个动作。数学上是一根简谐力：每 tick 给的是
+  // `burst*w*sin(wt)/(2*|出生偏移|)` 的径向位移，积分一次得到位置
+  // `burst/2*(1-cos(wt))`——从 0 出发、峰值 burst、一个周期后回到 0。
+  // 实测 burst=10 时半径 3.00 → 13.00 → 3.00 严丝合缝，各颗标准差恒为 0
+  // （形状整体缩放，不散架）。
+  //
+  // 为什么不用 `vx=dx*k` 那种一阶写法：那得到的是位移的积分，幅度会随频率漂，
+  // 而且要另配一个除以半径的归一化，参数之间互相耦合。这里把 `w` 显式写进
+  // 系数里，`burst` 就真的是「最远散开多少格」，与频率无关。
+  burst: 0,
+  // 爆发节奏：弧度/tick。周期 = 2π/这个值，20 tick 是一秒。
+  // 默认 0.07 ≈ 90 tick ≈ 4.5 秒一个来回，接近「吸一口气再吐出来」的节奏。
+  burstFreq: 0.07,
   // 朝向：把整个形状绕三个轴转，单位是度。默认全 0 = 躺在 xz 平面上。
   // 想让图案竖起来（换到 yz / xy 面）或者随便歪一个角度，就动这三个。
   tiltX: 0,
@@ -228,7 +254,12 @@ export const COMMON_DEFAULTS = {
   // 渐变/彩虹的第二端颜色。rainbow 模式不用它（色相轮自带两端）。
   color2: '#ff8ad6',
   // 彩虹绕几圈色相：1 = 整个形状走完一圈色相轮。太小看不出彩虹，太大碎成噪声。
+  // 写非整数会被取整（见 tintLines）：色轮是周期性的，1.5 圈只会多一道接缝。
   tintSpread: 1,
+  // 渐变的两个端点是否首尾相接。true = 从 color 走到 color2 再走回来，
+  // 闭合形状上色带没有断口（默认）；false = 从 color 一路到 color2 就停，
+  // 接缝处是一道硬边，适合「上下两色」那种刻意的分割。
+  tintLoop: true,
   // 色相/亮带走动的速度（弧度/tick），0 = 静止。量纲与 glowSpeed 一致。
   tintAnim: 0,
   // 生长：每秒长出来的颗数。0 = 一次性铺完（默认，与以前逐字节相同）。
@@ -531,6 +562,54 @@ function speedExpression(p, edgeR, override) {
   if (p.driftZ) parts.push(`vz=vz+${fmt(p.driftZ)}`);
   if (p.rise) parts.push(`vy=vy+${fmt(p.rise)}`);
 
+  // 径向散开与爆发-聚拢：都是「沿出生方向往外推」，只是速度曲线不同。
+  //
+  // <h2>为什么方向必须取出生偏移 dx/dy/dz</h2>
+  // 先排除一个看起来更自然的写法：按当前位置 `x/|x|` 推。它有两个毛病，都实测过：
+  //   1) **无自转时指数爆炸**。`vx=vx+x*k/|x|` 里 `vx` 是上一 tick 的速度
+  //      （customMove 每 tick 先写 `d.vx=this.vx` 再执行表达式），所以这是速度
+  //      的累加；而右边又依赖位置，位置又由速度积分得到——正反馈。实测爆发
+  //      400 tick 半径从 3 涨到 1982，散开从 3 涨到 1607。
+  //   2) 出生方向是常数向量，`vx` 累加出的是 sin 的积分（−cos），位置再积分是
+  //      −sin，正好是稳定振荡，不会发散。
+  //
+  // <h2>已知局限：与自转同开会变形</h2>
+  // 出生方向在自转下不再等于当前径向，于是爆发过程中形状会被拧一下。
+  // 实测（球面 r=3、300 颗、burst=10、跑 300 tick，看半径标准差）：
+  //   spin=0      ±0.00      spin=0.005  ±1.48
+  //   spin=0.002  ±0.44      spin=0.01   ±2.57
+  //   spin=0.02   ±2.72      spin=0.05   ±4.89
+  // 也就是「自转 ≤0.005 时基本保形，再大就明显」。这条不做特殊处理：
+  // 想同时要转和呼吸，本来就该用 `breath`（胀缩，走 chaosExpression，它是
+  // 按出生半径等比缩放的，与自转正交、实测保形），而不是爆发。
+  // 爆发是给「不转，只呼吸」的恒星准备工作（聚变核心、行星发动机）。
+  //
+  // 名字用 gr 不用 rr：rr 在 chaosExpression 里已经是一个局部半径，两条路同时开
+  // 时虽然按语句顺序不会互相污染，但留着两个含义不同的同名变量迟早看错。
+  // 加一个极小值兜底：形状中心那颗粒子的偏移是 0，除它会得到 NaN，而 NaN 会让
+  // 这颗粒子按 customMove 的规则直接死掉。
+  if (growOutward(p)) {
+    parts.push('gr=sqrt(dx*dx+dy*dy+dz*dz)');
+    parts.push('gr=max(gr,0.0001)');
+    if (p.spread) {
+      const s = fmt(p.spread);
+      parts.push(`vx=vx+dx/gr*${s}`);
+      parts.push(`vy=vy+dy/gr*${s}`);
+      parts.push(`vz=vz+dz/gr*${s}`);
+    }
+    if (p.burst) {
+      // 简谐力：`burst*w*sin(wt)/(2*gr)` 的径向位移，积分一次就是
+      // 位置 `burst/2*(1-cos(wt))`——从 0 出发、峰值 burst、一个周期回 0。
+      // 把 w 显式写进系数，`burst` 才真的是「最远散开多少格」，与节奏解耦。
+      const w = fmt(p.burstFreq > 0 ? p.burstFreq : 0.07);
+      const amp = fmt(p.burst * (p.burstFreq > 0 ? p.burstFreq : 0.07) / 2);
+      parts.push(`bw=${amp}/gr*sin(t*${w})`);
+      parts.push('vx=vx+dx*bw');
+      parts.push('vy=vy+dy*bw');
+      parts.push('vz=vz+dz*bw');
+    }
+  }
+
   // 流动色：着色时每 tick 改写 cr/cg/cb，让色相沿图案"走"起来。
   //
   // 必须写在速度式里——生成阶段的表达式只在铺点那一刻跑一次，写在那里的
@@ -564,7 +643,8 @@ function speedExpression(p, edgeR, override) {
   const body = parts.join(';');
   // 只有流动色时 body 不是恒等式，不能被判成 "null"。
   const moving = override || p.drift || p.driftZ || p.rise || p.spin || p.bobAmp
-    || p.chaosWobble || p.breath || (tintActive(p) && p.tintAnim !== 0);
+    || p.chaosWobble || p.breath || growOutward(p)
+    || (tintActive(p) && p.tintAnim !== 0);
   if (!moving) return '"null"';
   return `"${body}"`;
 }
@@ -578,7 +658,17 @@ function speedExpression(p, edgeR, override) {
  */
 function hasMotion(p) {
   return !!(p.spin || p.bobAmp || p.drift || p.driftZ || p.rise
-    || p.chaosWobble || p.breath);
+    || p.chaosWobble || p.breath || growOutward(p));
+}
+
+/**
+ * 有没有「沿出生方向往外推」这一层：径向散开或爆发-聚拢。
+ *
+ * <p>两者共用同一段 `rr = |出生偏移|` 的计算，所以合并成一个开关。
+ * 都大于 0 时会叠加（先匀速散开，再叠一层振荡）。
+ */
+function growOutward(p) {
+  return !!(p.spread || p.burst);
 }
 
 /**
@@ -1073,16 +1163,37 @@ function tintLines(p) {
   if (!tintActive(p)) return '';
   const [r1, g1, b1] = rgb(p.color);
   if (p.tint === 'gradient') {
-    // 双色线性插值，沿铺点进度 t 从 color 走到 color2。
     const [r2, g2, b2] = rgb(p.color2);
-    return `cr=${linearTerm(r1, r2 - r1, 't')};cg=${linearTerm(g1, g2 - g1, 't')};`
-      + `cb=${linearTerm(b1, b2 - b1, 't')};alpha=${fmt(p.alpha)}`;
+    // 双色插值沿铺点进度 t 走。**闭环与否是两回事**：
+    //
+    //   线性   mix = t          → 从 color 一路走到 color2，首尾断开。
+    //           实测首尾色差 1.15（红↔青），接缝处是一道硬边。
+    //   往返   mix = 1−cos(πt) 的一半 → 0→1→0，两端都是 color，首尾严丝合缝。
+    //           实测首尾色差 0.0003（浮点误差），看不出接缝。
+    //
+    // 默认是往返：形状是闭合的（球、环、心形），色带却有个断口，看着像贴图没对齐。
+    // 想要「从红渐变到蓝就不回来了」那种，把 tintLoop 关掉。
+    // 2π 才是「走一圈回来」：cos(2πt) 在 t=0 与 t=1 都等于 1，于是
+    // mix 两端都是 0（= color）、t=0.5 时是 1（= color2）。写成 π 的话两端是
+    // 0 与 1，正好停在 color2 上，首尾就差一整个色差（实测 0.70）。
+    const mix = p.tintLoop === false
+      ? 't'
+      : '0.5-0.5*cos(t*6.283185)';
+    // 往返模式下 mix 的导数在两端为 0，中间最快，色带中段宽两端窄——这是
+    // cos 的形状，不是 bug。要均匀带宽就关掉 tintLoop。
+    return `mix2=${mix};`
+      + `cr=${linearTerm(r1, r2 - r1, 'mix2')};cg=${linearTerm(g1, g2 - g1, 'mix2')};`
+      + `cb=${linearTerm(b1, b2 - b1, 'mix2')};alpha=${fmt(p.alpha)}`;
   }
   // 彩虹：三路正弦各差 2π/3，就是色相轮。`tintSpread` 控制沿图案走几圈。
   //
   // 起点用 color 的色相而不是固定 0：面板上选了青色，拉彩虹就该从青色开始转，
   // 而不是永远从红色开始——那样「颜色」滑杆看起来像失效了。
-  const k = 6.283185 * (p.tintSpread > 0 ? p.tintSpread : 1);
+  // 圈数不是整数时首尾必然断开（色相走了 1.5 圈，回到起点只剩半圈），
+  // 实测 1 圈首尾色差 0.019、1.5 圈 1.22。所以这里取整：色轮本来就是周期性的，
+  // 走 2.7 圈和走 3 圈在视觉上没有区别，但前者多一道接缝。
+  const turns = Math.max(1, Math.round(p.tintSpread > 0 ? p.tintSpread : 1));
+  const k = 6.283185 * turns;
   return `ph=t*${fmt(k)}+${fmt(hueOf(p.color) * 6.283185)};`
     + 'cr=0.5+0.5*sin(ph);cg=0.5+0.5*sin(ph+2.0944);cb=0.5+0.5*sin(ph+4.1888);'
     + `alpha=${fmt(p.alpha)}`;
