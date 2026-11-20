@@ -103,6 +103,7 @@ jar 已经装好了：`D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\mods\partic
 /particlex bench one 16384 900 3   # 16384 颗 + 900 字符纯数学表达式
 /particlex bench one 16384 0 4     # 16384 颗 + 真实造型表达式（Sphere 全开）
 /particlex bench sample            # 只量当前帧时间，不铺粒子也不清粒子（量自研引擎用）
+/particlex bench expr              # 纯 CPU 微基准：表达式批量化切分器的真实收益
 /particlex bench stop              # 中途停止
 ```
 
@@ -681,6 +682,11 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 实测（光影关，超平坦，`/particlex bench sample`）：20000 颗 270fps、50000 颗 121fps、
 100000 颗 61fps，渲染边际约 79 ns/颗。**容量天花板已经不在了**，但第一版仍是 CPU 逐顶点写，
 所以渲染成本与原版同量级——顶点展开与深度排序是下一步。
+
+另一块已落地的是**表达式批量化**（`/particlex bench expr`）：真实造型的表达式里有一半子表达式只依赖 `t`，
+对同一次 tick 的每颗粒子是同一个数。切分器（`mod/src/main/java/com/isgk/pc/expr/ExpressionSplitter.java`）
+在编译期把 AST 切成两段，批级一次求值、槽位广播给全部粒子：实测 **183.9 → 88.9 ns/颗（省 51.6%）**，
+且与原式逐字段一致。这一块不动 `CodeGen`，只给 `ParticleStruct` 加了 16 个槽位字段。
 
 ---
 
