@@ -17,7 +17,7 @@ import { SceneUI } from './scene_ui.js';
 import { ShapeUI } from './shape_ui.js';
 import { DocUI } from './doc_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
-import { emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
+import { addLayer, emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
 import { paintThumbs } from './shape_thumb.js';
 import { clearScene, loadScene, saveScene } from './scene_store.js';
 
@@ -36,6 +36,7 @@ const renderer = new PointRenderer(canvas);
 renderer.onchange = () => drawCurrent();
 
 let examplesData = null;
+let scenesData = null;   // 手写场景配方（web/scenes.json），一配方 = 一组同时存在的图层
 let sim = null;          // 单指令模式下的仿真
 let player = null;       // 场景模式下的播放器（与 sim 互斥）
 let sceneUI = null;
@@ -66,6 +67,21 @@ async function loadExamples() {
   const res = await fetch('./examples.json');
   if (!res.ok) throw new Error(`读取 examples.json 失败：${res.status}`);
   examplesData = await res.json();
+}
+
+/**
+ * 读 web/scenes.json（手写场景配方）。
+ *
+ * 与 examples.json 分开一个文件：案例来自别人的存档，是历史资料；场景配方是
+ * 我们自己生成的、要跟着形状参数一起演进。混在一个文件里改一个就会动到另一个
+ * 的 diff。
+ *
+ * 缺文件不致命——老版本没有它，页面该照常跑，只是少一块配方。
+ */
+async function loadScenes() {
+  const res = await fetch('./scenes.json');
+  if (!res.ok) throw new Error(`读取 scenes.json 失败：${res.status}`);
+  scenesData = await res.json();
 }
 
 /**
@@ -120,6 +136,50 @@ function renderRecipes() {
   // 放前面不是排版偏好：连招是**四条一组**，点任意一条只能看到其中一句，
   // 所以每组要有一个「发全部」把四条一次性铺进场景的新图层——这才是它
   // 唯一的正确用法。案例条目本身就是完整的，放后面让人先看到更实用的那块。
+  // ---- 场景配方（放最前面）----
+  //
+  // 放最前面的理由与连招放前面不同：这些是**一次就位**的成品，点一下三个图层
+  // 同时出现在 tick 0，不用调任何参数就能看见效果。用户进来第一个该试的是它。
+  if (scenesData && scenesData.scenes.length > 0) {
+    listEl.appendChild(el('div', 'group-label', '场景配方（多图层同时存在）'));
+    for (const sc of scenesData.scenes) {
+      const box = el('div', 'recipe');
+      const head = el('div', 'recipe-head');
+      head.appendChild(el('span', 'recipe-title', sc.name));
+      head.appendChild(el('span', 'recipe-count', `${sc.layers.length} 层`));
+      const send = el('button', 'recipe-send', '铺进场景');
+      send.type = 'button';
+      send.title = `把这 ${sc.layers.length} 条指令各铺一个图层，全部落在 tick 0`;
+      send.onclick = (ev) => {
+        ev.stopPropagation();
+        applySceneRecipe(sc);
+      };
+      head.appendChild(send);
+      box.appendChild(head);
+
+      if (sc.note) {
+        const note = el('div', 'recipe-note', sc.note);
+        box.appendChild(note);
+      }
+      for (const ly of sc.layers) {
+        const node = el('div', 'item');
+        const dot = el('span', 'layer-dot');
+        dot.style.background = ly.color || '#4ea1ff';
+        const text = el('div', 'item-text');
+        text.appendChild(el('div', 'name', ly.name));
+        const meta = el('div', 'meta', ly.command.slice(0, 40) + '…');
+        meta.title = ly.command;
+        text.appendChild(meta);
+        node.appendChild(dot);
+        node.appendChild(text);
+        node.dataset.cmd = ly.command;
+        node.onclick = () => selectItem(node, ly.command);
+        box.appendChild(node);
+      }
+      listEl.appendChild(box);
+    }
+  }
+
   listEl.appendChild(el('div', 'group-label', '连招（多条叠加）'));
   for (const seq of examplesData.sequences) {
     const box = el('div', 'recipe');
@@ -205,6 +265,42 @@ function sendRecipe(seq) {
   }
   const tail = (seq.commands.length - 1) * RECIPE_GAP;
   addNotice(`「${seq.label}」已进图层：${seq.commands.length} 条，0~${tail} tick`);
+}
+
+/**
+ * 把一条场景配方铺成图层：**一层一条指令，全部在 tick 0**。
+ *
+ * 与 sendRecipe（连招）的区别就在这个 0：连招是四条按 10 tick 依次上场，
+ * 所以必须错开；场景配方是「同时存在的几个部件」（核心、光晕、外爆），
+ * 错开就变成先后播放，看到的是第一个部件单独出现——完全不是设计意图。
+ *
+ * 直接操作 scene 而不走 sceneUI.newLayer()：那个方法会为每一层调一次
+ * render() + onChange()，三层就是三次全量重绘。这里在循环外只做一次。
+ */
+function applySceneRecipe(sc) {
+  if (!sceneUI) {
+    addNotice('场景还没准备好。', true);
+    return;
+  }
+  const scene = sceneUI.getScene();
+  for (const ly of sc.layers) {
+    // addLayer 按新层序号从 LAYER_COLORS 取色，但配方自己指定了颜色（核心金、
+    // 光晕青、外爆红）。取回来改掉——时间轴上层的色条是唯一能一眼看出
+    // 「这条指令是哪一层的」的线索，配色必须跟设计一致。
+    const layer = addLayer(scene, {
+      name: ly.name,
+      events: [{ tick: ly.tick || 0, command: ly.command }],
+    });
+    if (ly.color) layer.color = ly.color;
+  }
+  sceneUI.selected = null;
+  sceneUI.render();
+  // 注意：sceneUI.onChange() 是 onSceneChanged，它在非场景模式下会直接 return
+  // （那时不该重启播放器）。所以落盘要自己做，否则在配方页铺完、切到场景页
+  // 一看还在，刷新就没了。
+  const saved = saveScene(scene);
+  if (!saved.ok) addNotice(saved.error, true);
+  addNotice(`「${sc.name}」已铺成 ${sc.layers.length} 个图层，同在 tick 0`);
 }
 
 function selectItem(node, cmd) {
@@ -1037,6 +1133,13 @@ function download(name, text, mime) {
 
   try {
     await loadExamples();
+    // scenes.json 是可选的：缺了或坏了都只让配方少一块，不该让整页加载失败。
+    try {
+      await loadScenes();
+    } catch (e) {
+      console.warn('[scenes.json]', e && e.message ? e.message : e);
+      scenesData = null;
+    }
     renderList('recipe', false);
     // 造型 tab 是默认页，但 loadExamples 会把列表填好；首屏应当落在造型上。
     selectTab('shape');

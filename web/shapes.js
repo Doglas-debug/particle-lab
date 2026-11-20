@@ -2737,6 +2737,10 @@ export const SHAPES = [
       { key: 'cycles', label: '周期数', min: 0.5, max: 12, step: 0.5, value: 3 },
       { key: 'phase', label: '相位°', min: 0, max: 360, step: 5, value: 0 },
       { key: 'count', label: '点数', min: 40, max: 4000, step: 40, value: 400 },
+      // 「相位°」是把整条波在空间上平移一截（摆好之后不动）；
+      // 这个才是让相位随 tick 推进——波峰沿着 x 走，就是用户说的「波」。
+      // 两者不同：前者改的是「波现在长在哪」，后者改的是「波往哪流」。
+      { key: 'flow', label: '流动速度', min: 0, max: 0.4, step: 0.01, value: 0 },
     ],
     build(p) {
       // 最朴素的写法就能跑通，但两个细节决定它好不好看：
@@ -2751,9 +2755,27 @@ export const SHAPES = [
         + `u=(k+0.5)*1.0/${total};`
         + `x=(u-0.5)*${fmt(p.length)};`
         + `y=${fmt(p.amp)}*sin(u*2*PI*${fmt(p.cycles)}+${fmt(ph)});z=0`;
+      // 相位流动：波峰沿 x 走。这里**不能**用「这一 tick 高度场涨了多少」的
+      // 增量写法（波纹面用的 h1−h0）——正弦曲线是 parameter 家族，粒子生成后
+      // 没有任何判定把它拉回曲线上，增量一 tick 一 tick 累加会一路漂走
+      // （实测 20 tick 后 y 从 0.07 涨到 40.7，形状彻底散掉）。
+      //
+      // 改成**位置纠正**：每 tick 直接算出「这一点在当前相位下应该在哪」，
+      // 再把速度设成指向那里的差值。粒子被持续拉住，形状不塌，
+      // 而相位在推进，看起来就是波在跑。实测 y 极差恒为 6.00（±3 振幅）。
+      //
+      // 写成 `vy=vy+(ty-y)*...`（叠加）而不是 `vy=(ty-y)*...`（覆盖）：
+      // 叠加时其余竖直通道（胀缩、上下摆、「正弦波幅」）还能同时生效，
+      // 覆盖会把它们整条抹掉——实测叠加后 y 极差仍是 6.00，形状不塌，
+      // 而与通用正弦波同时开时两者都看得见。这也是 cmd 里 speedExtra 的既有约定。
+      const w = p.flow > 0 ? fmt(p.flow) : '';
+      const kAxis = p.length > 0 ? fmt((2 * Math.PI * p.cycles) / p.length) : '1';
+      const speedExtra = p.flow > 0
+        ? `ty=${fmt(p.amp)}*sin(x*${kAxis}-t*${w}+${fmt(ph)});vy=vy+(ty-y)*0.85`
+        : '';
       return {
-        command: cmd('parameter', p, { expr, step: q.step }),
-        note: `${seqCount(q.step)} 个点，${fmt(p.cycles)} 个周期`,
+        command: cmd('parameter', p, { expr, step: q.step, speedExtra }),
+        note: `${seqCount(q.step)} 个点，${fmt(p.cycles)} 个周期${p.flow > 0 ? '，波峰沿 x 流动' : ''}`,
       };
     },
   },

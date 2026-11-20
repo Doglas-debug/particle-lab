@@ -154,6 +154,24 @@ aside {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
+/* 场景配方的说明行：一句话讲清这几层是什么关系。
+ * 不放进 .item 里——它不是某个条目，是整组的前提。 */
+.recipe-note {
+  padding: 0 8px 5px;
+  color: #74869b;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+/* 场景配方每层前面的色点：与时间轴上的层色条同一个颜色，
+ * 用户能靠它把左边这一条对应到下面时间轴的哪一行。 */
+.layer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  align-self: center;
+  justify-self: center;
+}
+
 /* 组级动作按钮：比条目里的文字小一号，但要有明确的边框——
  * 它是这个块里唯一会改场景状态的东西，不能被当成装饰。 */
 .recipe-send {
@@ -170,6 +188,8 @@ aside {
 .recipe-send:hover { border-color: var(--accent); color: var(--accent); }
 .recipe-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .recipe .item { margin-left: 2px; }
+/* 场景配方的条目没有缩略图，只有色点，所以是 8px 一列 */
+.recipe .item:has(> .layer-dot) { grid-template-columns: 8px minmax(0, 1fr); gap: 7px; }
 
 .item {
   /* 两列：左边缩略图、右边名字与说明。缩略图固定 40px，文字列用 minmax(0,1fr)

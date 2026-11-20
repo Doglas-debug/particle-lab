@@ -399,6 +399,86 @@ for (const id of ['shape-panel', 'id="command"']) {
   else bad('散开变淡挂到面板', 'COMMON_DEFAULTS 加了 burstFade 却没入口，参数改不了');
 }
 
+// --- 11. 场景配方（scenes.json + 一键铺成多图层）--------------------------
+//
+// 这一节的断言都在防同一类失败：**配方看起来在、点下去没反应**。
+// 场景配方是数据文件驱动的，任何一环（文件、加载、渲染、铺层、落盘）
+// 断了，页面上都不会报错，只会安静地少一块。
+{
+  const app = readFileSync(path.join(ROOT, 'web/app.js'), 'utf8');
+  const css = readFileSync(path.join(ROOT, 'web/style.css'), 'utf8');
+
+  // 数据文件必须存在且结构完整。逐层校验比整体 JSON.parse 更有用：
+  // parse 通过但 layers 为空，界面上是一个点不动的空组。
+  let scenes = null;
+  try {
+    scenes = JSON.parse(readFileSync(path.join(ROOT, 'web/scenes.json'), 'utf8'));
+  } catch (e) {
+    bad('scenes.json 可解析', String(e && e.message ? e.message : e));
+  }
+  if (scenes) {
+    ok('scenes.json 可解析');
+    const list = Array.isArray(scenes.scenes) ? scenes.scenes : [];
+    if (list.length >= 3) ok(`scenes.json 有 ${list.length} 个配方`);
+    else bad('scenes.json 配方数', `只有 ${list.length} 个，至少要有聚变核心/行星发动机/波纹幕`);
+
+    const problems = [];
+    for (const sc of list) {
+      if (!sc.id || !sc.name) problems.push(`${sc.id || '?'}: 缺 id 或 name`);
+      if (!Array.isArray(sc.layers) || sc.layers.length === 0) {
+        problems.push(`${sc.id}: 没有 layers`);
+        continue;
+      }
+      for (const ly of sc.layers) {
+        if (!ly.command) problems.push(`${sc.id}/${ly.name}: 没有 command`);
+        // 每条都必须真的是一条 particlex 指令。空串或半截指令会让整层
+        // 静默不生成粒子——场景里看着就是「少了一个部件」。
+        else if (!/^particlex\s+\S+/.test(ly.command)) {
+          problems.push(`${sc.id}/${ly.name}: 不是 particlex 指令`);
+        }
+        if (!ly.color) problems.push(`${sc.id}/${ly.name}: 没有 color`);
+      }
+    }
+    if (problems.length === 0) ok('每个配方的图层都完整');
+    else bad('每个配方的图层都完整', problems.slice(0, 3).join(' / '));
+  }
+
+  // 加载入口：缺了 scenes.json 也不该让整页打不开。
+  if (/async function loadScenes\s*\(/.test(app)) ok('有 loadScenes');
+  else bad('有 loadScenes', 'scenes.json 不会被读');
+
+  // 铺层必须全落在 tick 0。这是与连招最本质的区别：连招错开 10 tick
+  // 依次上场，场景配方是「同时存在的几个部件」，错开就变成先后播放。
+  if (/function applySceneRecipe\s*\(/.test(app)) ok('有 applySceneRecipe');
+  else bad('有 applySceneRecipe', '点「铺进场景」没东西接着');
+
+  const sceneFn = app.slice(app.indexOf('function applySceneRecipe'));
+  const body = sceneFn.slice(0, sceneFn.indexOf('\nfunction ', 10) + 1 || 2500);
+  if (/addLayer\(/.test(body)) ok('铺层走 addLayer');
+  else bad('铺层走 addLayer', '绕开 addLayer 会漏掉 id/颜色/事件归一化');
+  if (!/RECIPE_GAP/.test(body)) {
+    ok('场景配方不错开 tick');
+  } else {
+    bad('场景配方不错开 tick', '配方是同时存在的部件，错开就变成先后播放');
+  }
+
+  // 落盘。这条是实测踩出来的：onChange() 在非场景模式下直接 return，
+  // 铺完配方刷新页面就没了。
+  if (/saveScene\(scene\)/.test(body)) ok('铺层后落盘');
+  else bad('铺层后落盘', 'onSceneChanged 在配方页不自执行，刷新就丢');
+
+  // 色点：配方自己指定颜色，但 addLayer 会按 LAYER_COLORS 取。没改回来的话
+  // 时间轴上的层色条与设计配色对不上。
+  if (/layer\.color\s*=/.test(body)) ok('图层使用配方配色');
+  else bad('图层使用配方配色', 'addLayer 按序号取色，配方指定的颜色会丢');
+
+  // 样式：没有这两条，色点是一个占满整列的黑方块、说明行贴着边缘。
+  if (/\.layer-dot\s*\{/.test(css)) ok('色点有样式');
+  else bad('色点有样式', '8px 的 span 没有尺寸会撑成整格');
+  if (/\.recipe-note\s*\{/.test(css)) ok('配方说明有样式');
+  else bad('配方说明有样式', '说明行会与条目挤在一起');
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {
