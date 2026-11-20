@@ -4,6 +4,8 @@ import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.bench.BenchRunner;
+import com.isgk.pc.client.engine.EngineParticleGroup;
+import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
 import com.isgk.pc.client.command.arg.Color4ArgumentType;
 import com.isgk.pc.client.command.arg.DefaultedArgumentType;
@@ -27,6 +29,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
 import net.minecraft.network.chat.Component;
@@ -91,7 +94,7 @@ public final class ParticleLabCommand {
                 .then(new VideoCommands(buildContext).videoMatrix())
                 .then(new VideoCommands(buildContext).customVideo())
                 .then(new VideoCommands(buildContext).customVideoMatrix())
-                .then(stats()).then(cap()).then(bench());
+                .then(stats()).then(cap()).then(bench()).then(engine());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -470,7 +473,79 @@ public final class ParticleLabCommand {
                     return 1;
                 });
 
-        return ClientCommands.literal("bench").then(sweep).then(one).then(stop);
+        LiteralArgumentBuilder<FabricClientCommandSource> sample =
+                ClientCommands.literal("sample").executes(ctx -> {
+                    BenchRunner.startSample("只采样");
+                    ClientMessages.info("开始只采样（不铺粒子、不清粒子）："
+                            + "预热 " + BenchRunner.warmupFrames() + " 帧采样 "
+                            + BenchRunner.sampleFrames() + " 帧。");
+                    return 1;
+                });
+
+        return ClientCommands.literal("bench").then(sweep).then(one).then(sample).then(stop);
+    }
+
+    /**
+     * {@code /particlex engine}：自研引擎 P2' 的验证入口。
+     *
+     * <p>它做的是「在旁边另开一条粒子通道」，不是替换原版：注册一个独立的
+     * {@code ParticleRenderType}，粒子由 {@code EngineParticleGroup} 管理（容量闸门被
+     * override 掉），渲染走 {@code EngineParticleRenderState.submit} 里自己写的顶点。
+     * 整条链只用公开 API，现有四个 mixin 一个都不用改。
+     *
+     * <p>能看出的差别（原版画不出来）：quad 不是永远正对相机的 —— 平躺的那种躺在
+     * XZ 平面上绕 Y 自转，侧面看是一条线；而且顶点格式没有 UV2，所以完全不受光照图
+     * 影响，暗处也是原色。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
+        LiteralArgumentBuilder<FabricClientCommandSource> spawn =
+                ClientCommands.literal("spawn")
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, 1000))
+                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                                        .executes(ctx -> {
+                                            int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
+                                            int mode = DefaultedArgumentType.IntArg.get(ctx, "mode", 0);
+                                            return spawnEngine(count, mode);
+                                        }))
+                                .executes(ctx -> spawnEngine(
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
+                                        EngineParticles.MODE_FLAT)));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> info =
+                ClientCommands.literal("info").executes(ctx -> {
+                    int managed = EngineParticles.countManaged();
+                    ClientMessages.info("自研引擎：在场 " + managed
+                            + " 颗 | 引擎统计 " + Minecraft.getInstance().particleEngine.countParticles()
+                            + " | cap " + ParticleCap.get());
+                    return managed;
+                });
+
+        LiteralArgumentBuilder<FabricClientCommandSource> clear =
+                ClientCommands.literal("clear").executes(ctx -> {
+                    EngineParticleGroup group = EngineParticleGroup.current();
+                    if (group == null) {
+                        ClientMessages.info("自研引擎还没有粒子组。");
+                        return 0;
+                    }
+                    // 直接 remove 让 isAlive() 为 false，tickParticles 下一轮会把它们摘掉
+                    ClientMessages.info("已清空自研引擎粒子：" + group.clearAll() + " 颗。");
+                    return 1;
+                });
+
+        return ClientCommands.literal("engine").then(spawn).then(info).then(clear);
+    }
+
+    private static int spawnEngine(int count, int mode) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+        int spawned = EngineParticles.spawnShell(mc.level, center, count, mode);
+        ClientMessages.info("自研引擎：前方 6 格铺了 " + spawned + " 颗（mode="
+                + (mode == EngineParticles.MODE_FLAT ? "平躺" : "竖立") + "）");
+        return spawned;
     }
 
     // ------------------------------------------------------------------ global-variable / user-function

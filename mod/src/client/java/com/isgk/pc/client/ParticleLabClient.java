@@ -1,6 +1,7 @@
 package com.isgk.pc.client;
 
 import com.isgk.pc.client.bench.BenchRunner;
+import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.http.DebugServer;
@@ -38,6 +39,9 @@ public final class ParticleLabClient implements ClientModInitializer {
         // 桥的客户端那半：服务端（含命令方块）转发来的指令，用它自己的指令表执行。
         CommandBridgeClient.register();
         ParticleLabCommand.register();
+        // 自研引擎 P2'：把自定义 ParticleRenderType 注册进 ParticleEngine.RENDER_ORDER。
+        // 必须在指令注册之前也没关系，ParticleGroupRegistry 内部拿的是活引用。
+        EngineParticles.register();
         BenchRunner.register();
     }
 }

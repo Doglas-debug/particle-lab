@@ -102,6 +102,7 @@ jar 已经装好了：`D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\mods\partic
 /particlex bench one 16384         # 单独测一个规模，无表达式
 /particlex bench one 16384 900 3   # 16384 颗 + 900 字符纯数学表达式
 /particlex bench one 16384 0 4     # 16384 颗 + 真实造型表达式（Sphere 全开）
+/particlex bench sample            # 只量当前帧时间，不铺粒子也不清粒子（量自研引擎用）
 /particlex bench stop              # 中途停止
 ```
 
@@ -663,9 +664,23 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 | [docs/交接文档.md](docs/交接文档.md) | **换人/换会话先看这份**：怎么跑起来、二十六个不能忘的技术事实、还没做的事、环境现状 |
 | [docs/界面重设计与基础元素-待办.md](docs/界面重设计与基础元素-待办.md) | 下一轮界面重设计的待办：现状实测、官方案例能吸收的八条思路、新增圆形/多边形/正弦的实测表达式 |
 
-另有一套**与现有实现无关**的档案：[engine/README.md](engine/README.md)——自研粒子引擎的设计
-（为什么现有实现有天花板、26.3 给了什么、新引擎长什么样、按什么顺序做）。它是并行的第三条
-通道，不改动 `web/`、`mod/`、`src/engine/` 任何一行。
+另有一套**并行的第三条通道**：[engine/README.md](engine/README.md)——自研粒子引擎的设计与实验记录
+（为什么现有实现有天花板、26.3 给了什么、新引擎长什么样、按什么顺序做、哪些已经跑起来了）。
+
+它不改动 `web/`、`src/engine/`，也不改动 `mod/` 里任何一行现有代码：新增的
+`mod/src/client/java/com/isgk/pc/client/engine/` 四个文件只用 Fabric 与 26.3 的公开接口
+（`ParticleGroupRegistry` / `ParticleGroup.add` / `ParticleGroupRenderState.submit` /
+`submitCustomGeometry`），现有四个 mixin 与 38 条指令一个都没碰。入口：
+
+```mcfunction
+/particlex engine spawn 20000 1    # 铺 20000 颗（超过原版 16384 上限），mode 1=竖立
+/particlex engine info             # 报告当前自研粒子的组与计数
+/particlex engine clear            # 清掉
+```
+
+实测（光影关，超平坦，`/particlex bench sample`）：20000 颗 270fps、50000 颗 121fps、
+100000 颗 61fps，渲染边际约 79 ns/颗。**容量天花板已经不在了**，但第一版仍是 CPU 逐顶点写，
+所以渲染成本与原版同量级——顶点展开与深度排序是下一步。
 
 ---
 

@@ -262,6 +262,17 @@ public final class BenchRunner {
         start(List.of(new Scenario(label, n, c, k)));
     }
 
+    /**
+     * {@code /particlex bench sample}：只量当前帧时间，不铺粒子、不清粒子。
+     *
+     * <p>为什么需要它：{@code startSweep}/{@code startOne} 都会先 {@code ParticleRunner.clearAll()}
+     * 再自己铺粒子，而自研引擎的粒子不归 {@code ParticleRunner} 管 —— 用它测引擎，
+     * 结果是「引擎的粒子还在、bench 又铺了一批原版粒子」，量到的是两者的和。
+     */
+    public static void startSample(String label) {
+        start(List.of(new Scenario(label, -1, 0, ExprKind.NONE)));
+    }
+
     private static void start(List<Scenario> list) {
         stop("重新开始");
         results.clear();
@@ -283,7 +294,10 @@ public final class BenchRunner {
         lastFrameEndNs = -1L;
         tickStartNs = -1L;
         if (wasRunning) {
-            ParticleRunner.clearAll();
+            // 只采样场景没铺过粒子，别顺手把引擎的粒子也清了
+            if (current == null || current.count() >= 0) {
+                ParticleRunner.clearAll();
+            }
             ClientMessages.warn("基准测试已中止（" + reason + "）。");
         }
         return;
@@ -352,6 +366,15 @@ public final class BenchRunner {
         lastFrameEndNs = -1L;
         phase = Phase.WARMUP;
         framesLeft = WARMUP_FRAMES;
+
+        // count < 0 是「只采样」场景：不动场上已有的粒子，直接量当前帧时间。
+        // 用途是量自研引擎（/particlex engine spawn）或任何外部手段铺出来的粒子 ——
+        // 那些粒子不归 ParticleRunner 管，clearAll() 清不掉，强行铺还会把它们叠在一起。
+        if (current.count() < 0) {
+            ClientMessages.info("… 场景 " + (cursor + 1) + "/" + queue.size() + "：" + current.label()
+                    + "（只采样，不动场上粒子）");
+            return;
+        }
 
         // 必须先清空再铺。不清的话上一场景的粒子会累积下来：
         // 实测不清时 managed 从 1000 一路涨到 44384，引擎却卡在 15878 ——
@@ -615,6 +638,7 @@ public final class BenchRunner {
                 frameAvg, frameP95, tickAvg, renderUpper, wallAvg, wallP95,
                 engine, ParticleRunner.countManaged(), hasIris(), frameSamples.size()));
         ClientMessages.info("[bench]   引擎=" + engine
+                + " 自研引擎=" + com.isgk.pc.client.engine.EngineParticles.countManaged()
                 + " 托管=" + ParticleRunner.countManaged()
                 + " cap=" + ParticleCap.get()
                 + " iris=" + (hasIris() ? "on" : "off")
@@ -622,12 +646,19 @@ public final class BenchRunner {
     }
 
     private static void finishAll() {
+        // 只采样场景（count < 0）没铺粒子，也不该替别人清场：
+        // 自研引擎的粒子不归 ParticleRunner 管，清不掉，清了反而会误导。
+        boolean touchedParticles = current != null && current.count() >= 0;
         phase = Phase.IDLE;
-        ClientMessages.info("[bench] 全部场景完成，清粒子。");
+        if (touchedParticles) {
+            ClientMessages.info("[bench] 全部场景完成，清粒子。");
+            ParticleRunner.clearAll();
+        } else {
+            ClientMessages.info("[bench] 只采样场景完成，未动场上粒子。");
+        }
         current = null;
         queue = List.of();
         cursor = 0;
-        ParticleRunner.clearAll();
     }
 
     private static double avg(List<Double> values) {

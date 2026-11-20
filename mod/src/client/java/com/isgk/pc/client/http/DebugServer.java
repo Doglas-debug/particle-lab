@@ -226,11 +226,17 @@ public final class DebugServer {
         int managed = ParticleRunner.countManaged();
         int groups = ParticleRunner.groupCount();
         String engine = mc.particleEngine == null ? "n/a" : mc.particleEngine.countParticles();
+        // 自研引擎的在场数单独报：它绕过了原版的容量闸门，而 `engine` 那行里的 "EG N"
+        // 只有在粒子组已经建出来之后才出现，刚 spawn 的那一 tick 看不到。
+        int engineParticles = com.isgk.pc.client.engine.EngineParticles.countManaged();
         return "{\"engine\":" + quote(engine)
+                + ",\"engineParticles\":" + engineParticles
                 + ",\"managed\":" + managed
                 + ",\"groups\":" + groups
                 + ",\"chat\":" + ChatLog.cursor()
                 + ",\"inWorld\":" + (mc.level != null)
+                + ",\"fps\":" + mc.getFps()
+                + ",\"frameMs\":" + String.format(java.util.Locale.ROOT, "%.2f", mc.getFrameTimeNs() / 1.0e6)
                 + ",\"cap\":" + com.isgk.pc.client.ParticleCap.get()
                 + "," + ParticleLabClientNet.describe()
                 + "}";

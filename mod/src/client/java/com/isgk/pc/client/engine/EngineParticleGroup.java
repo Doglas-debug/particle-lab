@@ -1,0 +1,92 @@
+package com.isgk.pc.client.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import net.minecraft.client.Camera;
+import net.minecraft.client.particle.Particle;
+import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.client.particle.ParticleGroup;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.state.level.ParticleGroupRenderState;
+
+/**
+ * 自研引擎的粒子组。
+ *
+ * <p>它做的第一件、也是唯一一件与原版不同的事，是 {@link #add(Particle)} 永远返回 true。
+ * 原版 `ParticleGroup.add` 里有三条写死的立即数（MAX_PARTICLES=16384 / RESERVOIR_START=12288 /
+ * RESERVOIR_SIZE=4096），超过 12288 之后按 f² 概率拒绝，到 16384 完全拒绝，而且拒绝之后
+ * `ParticleEngine.createParticle` 照样返回非 null，调用方看不出被丢了。
+ * 覆盖掉 add 就把这条闸门整个绕过去了 —— 而且是纯 public API，不需要任何 mixin。
+ *
+ * <p>第二件事是 {@link #extractRenderState} 返回自己的状态对象。原版返回的是
+ * `QuadParticleRenderState`，它把每颗 quad 的四个角在 CPU 上算好再交给
+ * `QuadParticleFeatureRenderer`；我们返回 {@link EngineParticleRenderState}，把粒子快照下来，
+ * 在 `submit` 里用 `submitCustomGeometry` 自己写顶点。
+ */
+public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
+
+    /** 当前实例。原版一个 render type 对应一个组，所以单例足够；只用于查询计数与清空。 */
+    private static EngineParticleGroup current;
+
+    private final EngineParticleRenderState renderState = new EngineParticleRenderState();
+
+    public EngineParticleGroup(ParticleEngine engine) {
+        super(engine);
+        current = this;
+    }
+
+    public static EngineParticleGroup current() {
+        return current;
+    }
+
+    /**
+     * 覆盖原版的容量闸门。
+     *
+     * <p>父类的 `particles` 是 `protected final Queue<P>`，可以照用。注意它只在这一处被写入，
+     * 而且 `ParticleEngine.tick()` 里是单线程逐颗 poll 进来，没有并发问题。
+     */
+    /**
+     * 清空本组粒子，返回被清的颗数。
+     *
+     * <p>调 {@code remove()} 而不是直接 {@code particles.clear()}：`remove()` 只是把
+     * {@code removed} 置 true，下一轮 `tickParticles` 会用迭代器安全地摘掉它；
+     * 而在这里直接 clear 队列，等于在别人迭代到一半时抽走元素。
+     */
+    public int clearAll() {
+        int n = this.particles.size();
+        for (EngineParticle particle : this.particles) {
+            particle.remove();
+        }
+        return n;
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public boolean add(Particle particle) {
+        if (particle instanceof EngineParticle) {
+            return ((Queue<EngineParticle>) this.particles).add((EngineParticle) particle);
+        }
+        return false;
+    }
+
+    @Override
+    public ParticleGroupRenderState extractRenderState(Frustum frustum, Camera camera, float partialTickTime) {
+        // 原版 QuadParticleGroup 在这里逐颗 frustum.pointInFrustum 之后调 particle.extract()。
+        // 我们保留视锥剔除（省的是顶点写入的开销），但剔除完只是把快照放进自己的缓冲区，
+        // 顶点展开推迟到 submit 里做。
+        this.renderState.clear();
+        if (this.particles.isEmpty()) {
+            return this.renderState;
+        }
+        List<EngineParticle> visible = new ArrayList<>(this.particles.size());
+        for (EngineParticle particle : this.particles) {
+            if (!frustum.pointInFrustum(particle.xPos(), particle.yPos(), particle.zPos())) {
+                continue;
+            }
+            visible.add(particle);
+        }
+        this.renderState.capture(visible, camera, partialTickTime);
+        return this.renderState;
+    }
+}
