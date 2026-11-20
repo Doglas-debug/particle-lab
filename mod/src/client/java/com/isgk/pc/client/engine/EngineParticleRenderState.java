@@ -41,6 +41,25 @@ import org.joml.Quaternionf;
 public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     /** 平躺时绕 X 轴转 90°：把基础 quad 所在的 XY 平面转到 XZ 平面。 */
+    /** 每次 capture 都会重排粒子列表；超过这个数量排序本身比画面收益更贵。 */
+    private static final int MAX_SORTED_PARTICLES = 20000;
+
+    private static boolean depthSort = true;
+
+    /** 近处淡出的起止距离（格）：比 START 更近的完全透明，超过 END 完全不淡。 */
+    private static final float NEAR_FADE_START = 0.4f;
+
+    private static final float NEAR_FADE_END = 1.6f;
+
+    /** 深度排序开关：关掉可以对照「原版的提交顺序」长什么样。 */
+    public static void setDepthSort(boolean value) {
+        depthSort = value;
+    }
+
+    public static boolean depthSort() {
+        return depthSort;
+    }
+
     private static final float HALF_PI = (float) (Math.PI / 2.0);
 
     /**
@@ -78,7 +97,7 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      */
     // 观感参数（运行时可用 /particlex engine look 调，便于同一场景下逐组对比）
     private static float lookSizeMul = 2.5f;    // 粒子尺寸倍率：13 格外约 25 像素，梯度看得清
-    private static float lookAlpha = 0.85f;     // <0 表示用粒子自身 alpha
+    private static float lookAlpha = 0.60f;     // <0 表示用粒子自身 alpha
     private static float lookWhiten = 0.10f;    // 向白靠多少：越高越亮，但颜色越淡
 
     public static void setLook(float sizeMul, float alpha, float whiten) {
@@ -141,6 +160,12 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             return;
         }
         Vec3 cam = camera.position();
+        // 深度排序：alpha 混合是「后画的盖住先画的」，原版不排序，于是密集重叠时
+        // 谁盖谁看提交顺序，出现一块块随视角跳变的色斑。从远到近提交能让
+        // 半透明叠加符合直觉；代价是 n log n 一次排序，超过上限就跳过（那时已经糊成一片）。
+        if (depthSort && n <= MAX_SORTED_PARTICLES) {
+            particles.sort((a, b) -> Double.compare(b.squaredDistanceTo(cam), a.squaredDistanceTo(cam)));
+        }
         float centerDistance = this.centerDistance(particles, cam);
         for (int i = 0; i < n; i++) {
             EngineParticle p = particles.get(i);
@@ -190,6 +215,13 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float g = p.green();
         float b = p.blue();
         float a = lookAlpha >= 0.0f ? lookAlpha : p.alphaValue();
+        // 近处淡出：站进光云内部时，贴着相机的那几颗会摊成整屏的圆盘，
+        // 把后面的东西全糊住。按距离把 0.4~1.6 格内的 alpha 线性压到 0，
+        // 走进去就是「穿过一层光」，而不是「撞上一堵盘子墙」。
+        float nearFade = Math.min(1.0f, Math.max(0.0f,
+                (float) Math.sqrt(x * x + y * y + z * z) - NEAR_FADE_START)
+                / (NEAR_FADE_END - NEAR_FADE_START));
+        a *= nearFade;
         if (glowLayers >= 3) {
             // 三层的意思不是"叠亮度"，是拆开一件东西的两个职责：
             // 核心负责「亮」（小而实，撑住 bloom 需要的亮源尺寸），

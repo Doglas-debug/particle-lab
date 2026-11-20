@@ -652,8 +652,19 @@ public final class ParticleLabCommand {
                                     return percent;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> sort =
+                ClientCommands.literal("sort")
+                        .then(ClientCommands.argument("on",
+                                        DefaultedArgumentType.IntArg.of(0, 1, 1))
+                                .executes(ctx -> {
+                                    int on = DefaultedArgumentType.IntArg.get(ctx, "on", 1);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setDepthSort(on != 0);
+                                    ClientMessages.info("深度排序：" + (on != 0 ? "开（远→近提交）" : "关（按生成顺序）"));
+                                    return on;
+                                }));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort);
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {

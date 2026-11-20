@@ -274,4 +274,12 @@ public class EngineParticle extends Particle {
     public double lerpZ(float partialTickTime) {
         return this.zo + (this.z - this.zo) * partialTickTime;
     }
+
+    /** 到某点的距离平方。深度排序只比大小，省一次开方。 */
+    public double squaredDistanceTo(net.minecraft.world.phys.Vec3 point) {
+        double dx = this.x - point.x;
+        double dy = this.y - point.y;
+        double dz = this.z - point.z;
+        return dx * dx + dy * dy + dz * dz;
+    }
 }
