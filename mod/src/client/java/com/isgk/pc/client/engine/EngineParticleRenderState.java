@@ -126,10 +126,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             return;
         }
         Vec3 cam = camera.position();
+        float centerDistance = this.centerDistance(particles, cam);
         for (int i = 0; i < n; i++) {
             EngineParticle p = particles.get(i);
             this.rotationFor(p, camera);
-            this.addGlow(p, cam, partialTickTime);
+            this.addGlow(p, cam, partialTickTime, centerDistance);
         }
         if (channel == CHANNEL_CUSTOM) {
             this.snapshotRaw(particles, cam, partialTickTime);
@@ -147,7 +148,7 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * <p>三层共用一个朝向四元数，三层同心，所以不会出现错位。
      * 渲染量变成三倍，但粒子数不变 —— 五千颗仍然是五千颗的数据。
      */
-    private void addGlow(EngineParticle p, Vec3 cam, float partialTickTime) {
+    private void addGlow(EngineParticle p, Vec3 cam, float partialTickTime, float centerDistance) {
         float x = (float) (p.lerpX(partialTickTime) - cam.x);
         float y = (float) (p.lerpY(partialTickTime) - cam.y);
         float z = (float) (p.lerpZ(partialTickTime) - cam.z);
@@ -160,23 +161,34 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float v0 = p.v0();
         float v1 = p.v1();
         int light = p.getLightCoords(partialTickTime);
-        float base = p.size();          // 半边长；quad.add 的 scale 是全边长
+        // 深度补偿用的是「相对形状中心」的比例，不是绝对距离：球正面离相机近、背面远，
+        // 不做补偿时正面粒子在屏幕上比背面大一倍多，看着就是"凹凸不平、密度不均"。
+        // 补偿后屏幕大小一致；而人整体走远时中心距离一起变大，整体照常按透视缩小。
+        float base = p.size();                          // 半边长；quad.add 的 scale 是全边长
+        if (centerDistance > 0.01f) {
+            float depth = (float) Math.sqrt(x * x + y * y + z * z);
+            base *= Math.max(0.55f, Math.min(1.80f, depth / centerDistance));
+        }
         float r = p.red();
         float g = p.green();
         float b = p.blue();
         float a = p.alphaValue();
         if (glowLayers >= 3) {
-            // 外晕：大而极淡，负责把贴图的硬边揉开
+            // 三层的意思不是"叠亮度"，是拆开一件东西的两个职责：
+            // 核心负责「亮」（小而实，撑住 bloom 需要的亮源尺寸），
+            // 外两层负责「透」（大而极淡，背景能透过来，边界是渐隐的不是一圈硬边）。
+            // 只用一层时这两个职责必然打架 —— 要么不透，要么不亮。
+            // 外晕：4.6 倍大小、10% 不透明度，把核心那一圈边界化开
             this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                    base * 9.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.22f), light);
-            // 内晕：中等大小，颜色最饱和的一层，是「光晕」的主体
+                    base * 3.8f, u0, u1, v0, v1, pack(r, g, b, a * 0.05f), light);
+            // 内晕：2.4 倍、26%，颜色最饱和的一层，光晕的主体
             this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                    base * 2.6f, u0, u1, v0, v1, pack(r, g, b, a * 0.55f), light);
-            // 核心：小而近白，负责"自发光"的那一点亮
+                    base * 2.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.13f), light);
+            // 核心：只比粒子本体大一点，近白，负责亮
             this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                    base * 1.2f, u0, u1, v0, v1,
-                    pack(lerp(r, 1.0f, 0.62f), lerp(g, 1.0f, 0.62f), lerp(b, 1.0f, 0.62f),
-                            Math.min(1.0f, a * 1.25f)), light);
+                    base * 1.1f, u0, u1, v0, v1,
+                    pack(lerp(r, 1.0f, 0.55f), lerp(g, 1.0f, 0.55f), lerp(b, 1.0f, 0.55f),
+                            Math.min(1.0f, a * 1.05f)), light);
         } else {
             // 单层：只有一张 quad，光晕交给光影的 bloom —— 这正是原版 end_rod 的做法。
             // 半透明白叠在暗背景上只会得到灰，叠三层也一样灰，所以"多叠几层"当不了光晕。
@@ -247,6 +259,25 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * 原版只给两档（{@code LOOKAT_XYZ} 正对相机 / {@code LOOKAT_Y} 只保留偏航），
      * 这里能表达任意朝向 —— 这正是 P2″ 相对原版粒子类的增益。
      */
+    /**
+     * 相机到形状中心的距离。用它做深度补偿的基准：每颗按「自己到相机的距离 / 中心距离」
+     * 反向缩放，屏幕上的大小就和中心处的粒子一致 —— 近侧不再撑大、远侧不再缩没。
+     * 基准是相对量，所以整个人走远时中心距离一起变大，整体照常按透视缩小。
+     */
+    private float centerDistance(List<EngineParticle> particles, Vec3 cam) {
+        for (int i = 0; i < particles.size(); i++) {
+            EngineParticle p = particles.get(i);
+            if (!p.hasOrbit()) {
+                continue;
+            }
+            double dx = p.orbitCenterX() - cam.x;
+            double dy = p.orbitCenterY() - cam.y;
+            double dz = p.orbitCenterZ() - cam.z;
+            return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        return 0.0f;
+    }
+
     private void rotationFor(EngineParticle particle, Camera camera) {
         switch (particle.mode()) {
             case EngineParticles.MODE_BILLBOARD ->

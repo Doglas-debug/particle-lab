@@ -514,9 +514,14 @@ public final class ParticleLabCommand {
      * <p>size 2.5 不是随手写的：1.0 时每颗在屏幕上只有 2~3 像素，bloom 降采样后摊平，
      * 一点光晕都没有；2.5 左右亮核才够到 bloom 的采集尺度，和原版 end_rod 观感接近。
      */
-    private static final int SPAWN_COUNT = 1000;
+    private static final int SPAWN_COUNT = 200;
     private static final int SPAWN_MODE = EngineParticles.MODE_BILLBOARD;
-    private static final double SPAWN_SIZE = 2.5;
+    /**
+     * 3.0 是"整张径向渐变能在屏幕上铺开"的下限：粒子在屏幕上约 18 像素宽，
+     * 中心的亮核够 bloom 采集，边缘那段渐变也还看得出柔和；
+     * 再小就缩成一个硬点（1.0 时只有 2~3 像素），再大就开始互相压叠。
+     */
+    private static final double SPAWN_SIZE = 3.0;
     private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
@@ -542,7 +547,8 @@ public final class ParticleLabCommand {
                                                 SPAWN_SIZE, SPAWN_LIGHT)))
                                 .executes(ctx -> spawnEngine(
                                         DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
-                                        SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT)));
+                                        SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT))
+                        .executes(ctx -> spawnEngine(SPAWN_COUNT, SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT)));
 
         LiteralArgumentBuilder<FabricClientCommandSource> info =
                 ClientCommands.literal("info").executes(ctx -> {
@@ -612,11 +618,12 @@ public final class ParticleLabCommand {
             return 0;
         }
         // 球心放到球外面：站在球心只能看到一小块内壁，看不出球形。
-        // 距离取 radius * 1.8，球占屏幕约 58° 视角 —— 再近会撑满屏幕看不出球形。
+        // 距离取 radius * 3.2：站得越近，近侧粒子和远侧粒子的距离差越大，
+        // 投影出来就是"近处大、远处小"的凹凸感。拉到 3.2 倍，前后距离差从 3.5 倍降到 1.5 倍以内。
         // 粒子放大后要同步放大半径，否则它们会挤成一片糊掉 ——
         // 按面积的平方根缩放正好保持壳面覆盖率不变。
         double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale);
-        double distance = radius * 1.8;
+        double distance = radius * 3.2;
         Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
         int spawned = EngineParticles.spawnShell(mc.level, center, radius, count, mode, sizeScale, lightMode);
         ClientMessages.info("自研引擎：前方 " + String.format("%.1f", distance) + " 格铺了 " + spawned

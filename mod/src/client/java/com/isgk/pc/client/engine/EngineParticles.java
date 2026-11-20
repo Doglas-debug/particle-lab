@@ -111,8 +111,9 @@ public final class EngineParticles {
             double cosPhi = 1.0 - 2.0 * k;
             double sinPhi = Math.sqrt(Math.max(0.0, 1.0 - cosPhi * cosPhi));
             double theta = golden * i;
-            // 壳层抖动：纯球壳在几百颗以上会糊成一片实心圆，抖出一层厚度才看得出颗粒。
-            double shell = radius * (0.90 + 0.20 * noise(i, 1));
+            // 壳层不加抖动：抖出来的厚度在投影下就是一层凹凸不平的麻点，
+            // 颗粒感没增加多少，整齐度先毁了。要厚度应该显式给两层不同半径的壳。
+            double shell = radius;
             double x = center.x + shell * sinPhi * Math.cos(theta);
             double y = center.y + shell * cosPhi;
             double z = center.z + shell * sinPhi * Math.sin(theta);
@@ -121,9 +122,9 @@ public final class EngineParticles {
             p.setRollSpeed((float) ((i % 17) * 0.004 + 0.002));
             // 赤道附近大而实、两极小而虚：只看一颗球壳也要有前后层次，
             // 否则两万颗等大等亮的粒子会叠成一块均匀的色斑。
-            float polar = (float) Math.abs(cosPhi);          // 1 = 极点，0 = 赤道
-            float grain = 0.80f + 0.40f * noise(i, 2);       // 每颗的大小扰动
-            p.setSize((0.062f - 0.022f * polar) * grain * (float) sizeScale);
+            // 全壳同尺寸同亮度。之前让赤道大而实、两极小而虚，想做出层次，
+            // 实际看着就是"密度不均、有地方凸出来" —— 层次交给颜色和光晕，尺寸一律对齐。
+            p.setSize(0.062f * (float) sizeScale);
             p.setLightMode(lightMode);
             p.setUv(u0, u1, v0, v1);
             // 呼吸：每颗粒子沿自己那条半径缓慢进出，相位各不相同。
@@ -137,8 +138,7 @@ public final class EngineParticles {
             // 色相沿南北极走（k 从 0 到 1），不是沿 |cosPhi| —— 球面上 |cosPhi| 大部分区域都接近 1，
             // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
             float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
-            p.setColor(rampColor((float) k + hueJitter, 0.80f + 0.20f * (float) sinPhi,
-                    0.06f + 0.10f * (float) sinPhi));
+            p.setColor(rampColor((float) k + hueJitter, 0.95f, 0.10f));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;
@@ -182,7 +182,7 @@ public final class EngineParticles {
         // flash 是粒子图集里唯一一张柔和的圆形光晕（32x32），最适合当通用粒子 ——
         // 其余候选都有各自的形状特征：glow 是十字、spark_0/critical_hit 是 X、generic_0 是 2x2 小方块。
         // 排在后面的只是图集换版本时的兜底。
-        for (String key : new String[] { "flash", "glitter_7", "glow", "spark_0" }) {
+        for (String key : SPRITE_CANDIDATES) {
             TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace(key));
             if (candidate.contents() != missing.contents()) {
                 sprite = candidate;
@@ -208,6 +208,18 @@ public final class EngineParticles {
      * <p>用 RGB 插值而不是 HSV 绕圈 —— HSV 的色相环首尾都是红，贴在球面上就是一道接缝，
      * 而那道接缝在球壳正对相机时正好落在画面中央。
      */
+    /** 每颗粒子拉到的感知亮度。整颗球要"整齐"，第一件事就是亮度一致。 */
+    private static final float TARGET_LUMINANCE = 0.80f;
+
+    /**
+     * 按顺序找第一张存在的粒子图集贴图。
+     *
+     * <p>{@code glitter_7} 是原版 end_rod 用的那一帧：5×5 的实心方块（alpha 全 255），
+     * 亮核占满整张图，泛光能抓到足够的亮源；{@code flash} 则是径向渐变，只有中心
+     * 四分之一是全亮的，放大后亮核太小，容易被 bloom 摊平。
+     */
+    private static String[] SPRITE_CANDIDATES = { "flash", "glitter_7", "glow", "spark_0" };
+
     private static int rampColor(float polar, float alpha, float whiten) {
         float t = Math.max(0.0f, Math.min(1.0f, polar));
         float r;
@@ -232,6 +244,16 @@ public final class EngineParticles {
         r = lerp(r, 1.0f, w);
         g = lerp(g, 1.0f, w);
         b = lerp(b, 1.0f, w);
+        // 亮度归一：渐变三色的亮度差很多（品红 0.47、金橙 0.73），
+        // 直接按色相铺到球面上，看着就是"有的地方亮有的地方暗、密度不均"。
+        // 所以按感知亮度把每颗拉回同一档，整颗球才是均匀的，只留色相差。
+        float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+        if (lum > 0.01f) {
+            float k = TARGET_LUMINANCE / lum;
+            r = Math.min(1.0f, r * k);
+            g = Math.min(1.0f, g * k);
+            b = Math.min(1.0f, b * k);
+        }
         int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
         return (a << 24)
                 | (Math.round(r * 255.0f) << 16)

@@ -149,6 +149,26 @@ public class EngineParticle extends Particle {
         return this.mode;
     }
 
+    /**
+     * 是否设过绕心轨道（{@link #setOrbit}）。渲染端用它判断能不能拿到"形状中心"，
+     * 拿不到就不做深度补偿。
+     */
+    public boolean hasOrbit() {
+        return this.shellRadius > 0.0;
+    }
+
+    public double orbitCenterX() {
+        return this.orbitCenterX;
+    }
+
+    public double orbitCenterY() {
+        return this.orbitCenterY;
+    }
+
+    public double orbitCenterZ() {
+        return this.orbitCenterZ;
+    }
+
     public float roll() {
         return this.roll;
     }

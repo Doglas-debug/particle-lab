@@ -16,17 +16,23 @@ def grab():
 
 
 def ui_open(img):
-    """暂停菜单/背包的特征：画面中间有一大片整齐的灰色按钮条。"""
+    """背包或暂停菜单开着时，画面中央总有一大片不透明的浅灰面板。
+
+    只看整块区域而不是某几行：创造模式背包的面板比暂停菜单高得多，
+    按行取样会漏检，漏检就会截到菜单。
+    """
     w, h = img.size
     px = img.load()
-    for y in (150, 250, 300, 350):
-        if y >= h:
-            continue
-        row = [px[x, y] for x in range(int(w * 0.30), int(w * 0.70), 7)]
-        grey = sum(1 for r, g, b in row if abs(r - g) < 12 and abs(g - b) < 12 and 100 < r < 190)
-        if grey > len(row) * 0.75:
-            return True
-    return False
+    grey = 0
+    total = 0
+    for y in range(int(h * 0.18), int(h * 0.80), 5):
+        for x in range(int(w * 0.28), int(w * 0.72), 5):
+            r, g, b = px[x, y]
+            total += 1
+            # 面板底色是 #C6C6C6 附近的低饱和浅灰；场景里很少有这样的连续区域
+            if abs(r - g) < 10 and abs(g - b) < 10 and 150 < r < 225:
+                grey += 1
+    return total > 0 and grey > total * 0.45
 
 
 for attempt in range(6):
