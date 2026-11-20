@@ -607,8 +607,53 @@ public final class ParticleLabCommand {
                                     return percent;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> look =
+                ClientCommands.literal("look")
+                        .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
+                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(2, 100, 0))
+                                        .then(ClientCommands.argument("whiten",
+                                                        DefaultedArgumentType.IntArg.of(0, 100, 12))
+                                                .executes(ctx -> {
+                                                    int size = DefaultedArgumentType.IntArg.get(ctx, "size", 100);
+                                                    int alpha = DefaultedArgumentType.IntArg.get(ctx, "alpha", 0);
+                                                    int whiten = DefaultedArgumentType.IntArg.get(ctx, "whiten", 12);
+                                                    com.isgk.pc.client.engine.EngineParticleRenderState.setLook(
+                                                            size / 100.0f,
+                                                            alpha <= 0 ? -1.0f : alpha / 100.0f,
+                                                            whiten / 100.0f);
+                                                    ClientMessages.info("观感：尺寸 ×" + (size / 100.0)
+                                                            + " | alpha " + (alpha <= 0 ? "跟随粒子" : alpha + "%")
+                                                            + " | 白化 " + whiten + "%");
+                                                    return size;
+                                                }))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> sprite =
+                ClientCommands.literal("sprite")
+                        .then(ClientCommands.argument("profile", DefaultedArgumentType.IntArg.of(
+                                        0, com.isgk.pc.client.engine.EngineSprite.profileCount() - 1,
+                                        com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))
+                                .executes(ctx -> {
+                                    int profile = DefaultedArgumentType.IntArg.get(ctx, "profile",
+                                            com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU);
+                                    com.isgk.pc.client.engine.EngineSprite.setProfile(profile);
+                                    ClientMessages.info("粒子贴图 " + profile + "："
+                                            + com.isgk.pc.client.engine.EngineSprite.profileName(profile));
+                                    return profile;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> lum =
+                ClientCommands.literal("lum")
+                        .then(ClientCommands.argument("percent",
+                                        DefaultedArgumentType.IntArg.of(10, 120, 80))
+                                .executes(ctx -> {
+                                    int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 80);
+                                    com.isgk.pc.client.engine.EngineParticles.setTargetLuminance(percent / 100.0f);
+                                    ClientMessages.info("配色亮度：" + percent + "%（100 = 满亮度，越低越不容易被色调映射洗白）");
+                                    return percent;
+                                }));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum);
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {

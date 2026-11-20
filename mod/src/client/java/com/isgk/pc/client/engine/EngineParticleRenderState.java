@@ -76,6 +76,21 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * <p>默认单层，因为原版 end_rod 本身就是单层 —— 它的光晕是 bloom 加的。
      * 三层那种"半透明大圈"在暗背景上只会变成灰，达不到发光的效果。
      */
+    // 观感参数（运行时可用 /particlex engine look 调，便于同一场景下逐组对比）
+    private static float lookSizeMul = 2.5f;    // 粒子尺寸倍率：13 格外约 25 像素，梯度看得清
+    private static float lookAlpha = 0.85f;     // <0 表示用粒子自身 alpha
+    private static float lookWhiten = 0.10f;    // 向白靠多少：越高越亮，但颜色越淡
+
+    public static void setLook(float sizeMul, float alpha, float whiten) {
+        lookSizeMul = Math.max(0.05f, Math.min(8.0f, sizeMul));
+        lookAlpha = alpha < 0.0f ? -1.0f : Math.max(0.02f, Math.min(1.0f, alpha));
+        lookWhiten = Math.max(0.0f, Math.min(1.0f, whiten));
+    }
+
+    public static float lookSizeMul() { return lookSizeMul; }
+    public static float lookAlpha() { return lookAlpha; }
+    public static float lookWhiten() { return lookWhiten; }
+
     private static int glowLayers = 1;
 
     public static void setGlowLayers(int layers) {
@@ -156,15 +171,17 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float qy = this.rotation.y;
         float qz = this.rotation.z;
         float qw = this.rotation.w;
-        float u0 = p.u0();
-        float u1 = p.u1();
-        float v0 = p.v0();
-        float v1 = p.v1();
+        // 用自建贴图（整张图就是一个圆盘），所以 UV 固定铺满
+        SingleQuadParticle.Layer layer = EngineSprite.layer();
+        float u0 = 0.0f;
+        float u1 = 1.0f;
+        float v0 = 0.0f;
+        float v1 = 1.0f;
         int light = p.getLightCoords(partialTickTime);
         // 深度补偿用的是「相对形状中心」的比例，不是绝对距离：球正面离相机近、背面远，
         // 不做补偿时正面粒子在屏幕上比背面大一倍多，看着就是"凹凸不平、密度不均"。
         // 补偿后屏幕大小一致；而人整体走远时中心距离一起变大，整体照常按透视缩小。
-        float base = p.size();                          // 半边长；quad.add 的 scale 是全边长
+        float base = p.size() * lookSizeMul;            // 半边长；quad.add 的 scale 是全边长
         if (centerDistance > 0.01f) {
             float depth = (float) Math.sqrt(x * x + y * y + z * z);
             base *= Math.max(0.55f, Math.min(1.80f, depth / centerDistance));
@@ -172,30 +189,30 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float r = p.red();
         float g = p.green();
         float b = p.blue();
-        float a = p.alphaValue();
+        float a = lookAlpha >= 0.0f ? lookAlpha : p.alphaValue();
         if (glowLayers >= 3) {
             // 三层的意思不是"叠亮度"，是拆开一件东西的两个职责：
             // 核心负责「亮」（小而实，撑住 bloom 需要的亮源尺寸），
             // 外两层负责「透」（大而极淡，背景能透过来，边界是渐隐的不是一圈硬边）。
             // 只用一层时这两个职责必然打架 —— 要么不透，要么不亮。
             // 外晕：4.6 倍大小、10% 不透明度，把核心那一圈边界化开
-            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+            this.quad.add(layer, x, y, z, qx, qy, qz, qw,
                     base * 3.8f, u0, u1, v0, v1, pack(r, g, b, a * 0.05f), light);
             // 内晕：2.4 倍、26%，颜色最饱和的一层，光晕的主体
-            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+            this.quad.add(layer, x, y, z, qx, qy, qz, qw,
                     base * 2.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.13f), light);
             // 核心：只比粒子本体大一点，近白，负责亮
-            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+            this.quad.add(layer, x, y, z, qx, qy, qz, qw,
                     base * 1.1f, u0, u1, v0, v1,
                     pack(lerp(r, 1.0f, 0.55f), lerp(g, 1.0f, 0.55f), lerp(b, 1.0f, 0.55f),
                             Math.min(1.0f, a * 1.05f)), light);
         } else {
             // 单层：只有一张 quad，光晕交给光影的 bloom —— 这正是原版 end_rod 的做法。
             // 半透明白叠在暗背景上只会得到灰，叠三层也一样灰，所以"多叠几层"当不了光晕。
-            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+            this.quad.add(layer, x, y, z, qx, qy, qz, qw,
                     base * 2.0f, u0, u1, v0, v1,
-                    pack(lerp(r, 1.0f, 0.12f), lerp(g, 1.0f, 0.12f), lerp(b, 1.0f, 0.12f),
-                            Math.min(1.0f, a * 1.10f)), light);
+                    pack(lerp(r, 1.0f, lookWhiten), lerp(g, 1.0f, lookWhiten), lerp(b, 1.0f, lookWhiten),
+                            Math.min(1.0f, a)), light);
         }
     }
 

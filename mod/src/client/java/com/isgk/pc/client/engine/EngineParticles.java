@@ -209,7 +209,11 @@ public final class EngineParticles {
      * 而那道接缝在球壳正对相机时正好落在画面中央。
      */
     /** 每颗粒子拉到的感知亮度。整颗球要"整齐"，第一件事就是亮度一致。 */
-    private static final float TARGET_LUMINANCE = 0.80f;
+    private static float targetLuminance = 0.80f;
+
+    public static void setTargetLuminance(float value) { targetLuminance = Math.max(0.10f, Math.min(1.20f, value)); }
+
+    public static float targetLuminance() { return targetLuminance; }
 
     /**
      * 按顺序找第一张存在的粒子图集贴图。
@@ -249,7 +253,7 @@ public final class EngineParticles {
         // 所以按感知亮度把每颗拉回同一档，整颗球才是均匀的，只留色相差。
         float lum = 0.299f * r + 0.587f * g + 0.114f * b;
         if (lum > 0.01f) {
-            float k = TARGET_LUMINANCE / lum;
+            float k = targetLuminance / lum;
             r = Math.min(1.0f, r * k);
             g = Math.min(1.0f, g * k);
             b = Math.min(1.0f, b * k);
