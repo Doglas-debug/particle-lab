@@ -751,8 +751,8 @@ public final class ParticleLabCommand {
             case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 2, Math.max(1, turns),
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
             // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾
-            default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 3,
-                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.30, EngineParticle.LIGHT_FULL, 0.012);
+            default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 8,
+                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.20, EngineParticle.LIGHT_FULL, 0.012);
         };
         ClientMessages.info("自研引擎：" + switch (kind) {
                     case "ring" -> "环带";

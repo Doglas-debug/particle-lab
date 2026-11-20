@@ -244,15 +244,15 @@ public final class EngineParticles {
                                   double sizeScale, int lightMode, double speed) {
         int n = Math.max(1, count);
         for (int i = 0; i < n; i++) {
-            double rr = Math.abs(gauss(i, 31)) * radius * 0.78;
-            rr = Math.min(rr, radius * 1.05);
+            double rr = Math.abs(gauss(i, 31)) * radius * 0.66;
+            rr = Math.min(rr, radius * 1.00);
             double height = gauss(i, 41) * radius * 0.34;
             double angle = noise(i, 51) * Math.PI * 2.0;
             double fraction = rr / Math.max(0.001, radius);
             double localSpeed = speed * (1.6 - 1.2 * fraction);
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             // 中心亮、外缘淡：没有这个梯度时整团是一块均匀的亮斑，看着像一坨而不是星云
-            float alpha = 0.10f + 0.62f * (1.0f - (float) fraction);
+            float alpha = 0.16f + 0.80f * (1.0f - (float) fraction);
             p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
