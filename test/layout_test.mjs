@@ -332,6 +332,73 @@ for (const id of ['shape-panel', 'id="command"']) {
   else bad('组名输入框挂到面板', '组名参数必须真的渲染出来');
 }
 
+// --- 正弦波与球面填充 ------------------------------------------------------
+
+{
+  // 这两样是用户 m03091 直接点出来的缺口（「添加正弦波的运动方式，这是波，不
+  // 适用自转，可以通过改变相位实现波的运动形式」/「我没找到一团的设置在哪」）。
+  //
+  // 断言的重点不是「代码里有这个词」，而是**默认不启用**：waveAmp 默认 0、
+  // fill 默认 surface，只要有一个默认值被改掉，18 个形状的默认指令就全变了，
+  // 之前存的场景与文档例子全部对不上——而那种改动不会让任何测试报错。
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const code = shapes.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+
+  for (const [key, want] of [
+    ['waveAmp', '0'],
+    ['waveLen', '6'],
+    ['waveSpeed', '0.12'],
+  ]) {
+    const re = new RegExp(`^\\s*${key}:\\s*${want.replace('.', '\\.')},`, 'm');
+    if (re.test(code)) ok(`${key} 默认 ${want}`);
+    else bad(`${key} 默认 ${want}`, '默认值一变，18 个形状的默认指令全变');
+  }
+  if (/waveAxis:\s*'x'/.test(code)) ok("waveAxis 默认 'x'");
+  else bad("waveAxis 默认 'x'", '非法值要能回落到 x');
+  if (/waveDir:\s*'y'/.test(code)) ok("waveDir 默认 'y'");
+  else bad("waveDir 默认 'y'", '非法值要能回落到 y');
+
+  // 差分式：赋值式（`vy=A*sin(wp)`）每 tick 被覆盖，粒子只原地抖不传播。
+  if (/wv=\$\{fmt\(amp \/ 2\)\}\*\(sin\(wp\)-sin\(wp-/.test(code)) ok('波用差分式推进');
+  else bad('波用差分式推进', '写成 vy=A*sin(wp) 会让粒子原地抖，不是波');
+
+  // 波必须接进速度表达式的 enabled 判据，否则表达式整体被判成 "null"、不接管速度。
+  if (/waveActive\(p\)/.test(code)) ok('waveActive 接进判据');
+  else bad('waveActive 接进判据', 'hasMotion 与 moving 都要认波，否则速度式变成 "null"');
+
+  // 波的五项控件的挂载：只有 waveAmp 常显，其余在自己非 0 时出现。
+  const ui = readFileSync(path.join(ROOT, 'web/shape_ui.js'), 'utf8');
+  const uiCode = ui.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  if (/_slider\('waveAmp'/.test(uiCode)) ok('正弦波幅挂到面板');
+  else bad('正弦波幅挂到面板', 'COMMON_DEFAULTS 加了 waveAmp 却没入口，参数改不了');
+  if (/_slider\('waveLen'/.test(uiCode) && /_select\('waveDir'/.test(uiCode)) ok('波的四项伴随控件存在');
+  else bad('波的四项伴随控件存在', '波长/波速/传播方向/位移方向 缺一个，用户就无法指定波');
+
+  // 球面填充：fill 参数必须在 sphere.params 里，且默认 surface（= 老指令不变）。
+  if (/key:\s*'fill',\s*\n?\s*label:\s*'填充'/.test(code)) ok('球面有填充参数');
+  else bad('球面有填充参数', '「一团的设置在哪」——填充入口必须在球面的参数里');
+  if (/value:\s*'surface'/.test(code)) ok('填充默认表面');
+  else bad('填充默认表面', '默认改成实心会让球面默认指令全变');
+  // 半径因子：体积均匀要 pow(h,1/3)，不是线性。
+  if (/pow\(a,\s*0\.333333\)/.test(code)) ok('体积填充用 pow(1/3)');
+  else bad('体积填充用 pow(1/3)', '线性半径会让外圈点数按 r² 堆积，不是体积均匀');
+
+  // 哈希必须用 t 不能用 k：只有 fibonacci 分支有 k。
+  if (/a=sin\(t\*127\.1\+3\.7\)/.test(code)) ok('填充哈希用 t');
+  else bad('填充哈希用 t', 'grid/random/spiral 三支没有 k，用 k 会生成引用未定义变量的指令');
+
+  // 散开变淡：默认 0（老指令不变），且必须按出生半径做基准。
+  // 直接按当前半径算会把整个形状压暗，而不是只压散出去的那批。
+  if (/^\s*burstFade:\s*0,/m.test(code)) ok('burstFade 默认 0');
+  else bad('burstFade 默认 0', '默认非 0 会让 18 个形状的默认指令全变');
+  if (/rr\/br-1/.test(code)) ok('变淡按出生半径做基准');
+  else bad('变淡按出生半径做基准', '按当前半径算会把整个形状压暗，不是只压散出去的那批');
+  if (/add\(['"]motion['"],\s*this\._slider\('burstFade'/.test(uiCode)) ok('散开变淡挂到面板');
+  else bad('散开变淡挂到面板', 'COMMON_DEFAULTS 加了 burstFade 却没入口，参数改不了');
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {

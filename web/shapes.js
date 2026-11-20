@@ -178,6 +178,38 @@ export const COMMON_DEFAULTS = {
   // 爆发节奏：弧度/tick。周期 = 2π/这个值，20 tick 是一秒。
   // 默认 0.07 ≈ 90 tick ≈ 4.5 秒一个来回，接近「吸一口气再吐出来」的节奏。
   burstFreq: 0.07,
+  // 爆发时散出去的那层要不要变淡：0 = 不变，1 = 散到最远时几乎全暗。
+  //
+  // 这是「要看到爆发，球心看不见」的另一半答案（用户 m03091 第三条）。
+  // 只缩小幅度不够：一团均匀亮度的粒子扩到 4 格，屏幕上就是一层糊住的亮壳，
+  // 中间那个核被盖住。让散出去的部分随半径变暗之后，最亮的永远是靠中心的那批，
+  // 爆发就成了「向外扩散的一圈」，核始终看得见。
+  //
+  // 实现放在速度式里按**当前半径比**算：`alpha = max(1 - burstFade*(rr/br-1), 0.15)`。
+  // br 用出生半径（dx/dy/dz 的模长），所以「没散开时 alpha 正好是 1」，
+  // 不会像直接按 rr 算那样把整个形状压暗。
+  burstFade: 0,
+  // 正弦波：整团沿一个方向起波（不是每颗各自上下，是相位沿某个轴传播）。
+  //
+  // <h2>为什么这是一个通用通道，而不是「自转的另一种参数」</h2>
+  // 自转是刚体旋转：每个粒子的位移方向是它自己的切向，整团一起转。
+  // 波是相位场：位移方向**都相同**（默认世界 y），但幅度由位置与时间共同决定，
+  // 于是同一时刻不同位置的点高度不同——看到的是「一列波在传播」，不是「一个
+  // 刚体在摆」。两者可以同时开（波叠加在旋转之上），所以不做成互斥开关。
+  //
+  // <h2>写法</h2>
+  // 位移 = A*(sin(φ) − sin(φ−ω))，φ = K·(轴投影) − t·ω。
+  // 取差分而不是直接写 `vy=A*sin(φ)`：直接写是**赋值**，每 tick 都被覆盖成
+  // 同一个正弦值，粒子只会原地抖（实测幅度只有设定值的 1/20）。差分式的累加
+  // 在 t 上正好积分出 −cos，且不读 y，所以与任何其它运动正交。
+  // 这一点与 bob 的「差分式」是同一个道理（见 speedExpression 里 bob 的注释）。
+  waveAmp: 0,       // 波幅（格），0 = 不启用
+  waveLen: 6,       // 波长（格）
+  waveSpeed: 0.12,  // 相位速度（弧度/tick），正负决定传播方向
+  // 波的传播轴：'x' 默认（水平铺开的形状像水面波），'z' 或 'y' 见选项表。
+  waveAxis: 'x',
+  // 波的方向（位移沿哪一根轴）：默认 'y'（上下起伏，最像水面/声波）。
+  waveDir: 'y',
   // 朝向：把整个形状绕三个轴转，单位是度。默认全 0 = 躺在 xz 平面上。
   // 想让图案竖起来（换到 yz / xy 面）或者随便歪一个角度，就动这三个。
   tiltX: 0,
@@ -607,8 +639,22 @@ function speedExpression(p, edgeR, override) {
       parts.push('vx=vx+dx*bw');
       parts.push('vy=vy+dy*bw');
       parts.push('vz=vz+dz*bw');
+      // 散开时变淡：按「当前半径 / 出生半径」的比值压 alpha。
+      // 用 br 做基准而不是直接按 rr 算——基准统一了，「没散开」才对应 alpha=1。
+      // 下限 0.15 不是防负数（比值本来就 ≥0），是别让它暗到完全看不见：
+      // 完全没有粒子在远处，也看不出「散出去过」。
+      if (p.burstFade > 0) {
+        const f = fmt(Math.min(p.burstFade, 1) * 0.85);
+        parts.push('rr=sqrt(x*x+y*y+z*z)');
+        parts.push('br=max(sqrt(dx*dx+dy*dy+dz*dz),0.0001)');
+        parts.push(`alpha=max(1-${f}*(rr/br-1),0.15)`);
+      }
     }
   }
+
+  // 正弦波：相位沿一根轴传播、位移沿另一根轴，是「波」不是「刚体摆」。
+  // 放在径向段之后、流动色之前：它只做位移叠加（vx=vx+...），与上面两段正交。
+  for (const line of waveLines(p)) parts.push(line);
 
   // 流动色：着色时每 tick 改写 cr/cg/cb，让色相沿图案"走"起来。
   //
@@ -643,7 +689,7 @@ function speedExpression(p, edgeR, override) {
   const body = parts.join(';');
   // 只有流动色时 body 不是恒等式，不能被判成 "null"。
   const moving = override || p.drift || p.driftZ || p.rise || p.spin || p.bobAmp
-    || p.chaosWobble || p.breath || growOutward(p)
+    || p.chaosWobble || p.breath || growOutward(p) || waveActive(p)
     || (tintActive(p) && p.tintAnim !== 0);
   if (!moving) return '"null"';
   return `"${body}"`;
@@ -658,7 +704,7 @@ function speedExpression(p, edgeR, override) {
  */
 function hasMotion(p) {
   return !!(p.spin || p.bobAmp || p.drift || p.driftZ || p.rise
-    || p.chaosWobble || p.breath || growOutward(p));
+    || p.chaosWobble || p.breath || growOutward(p) || waveActive(p));
 }
 
 /**
@@ -669,6 +715,49 @@ function hasMotion(p) {
  */
 function growOutward(p) {
   return !!(p.spread || p.burst);
+}
+
+/** 有没有开正弦波。 */
+function waveActive(p) {
+  return !!p.waveAmp;
+}
+
+/**
+ * 正弦波那一段的表达式。
+ *
+ * <p>位移沿 {@code waveDir}，相位沿 {@code waveAxis} 传播。用差分式
+ * （本 tick 相位减上一 tick 相位）而不是直接赋值，理由见 COMMON_DEFAULTS 里
+ * waveAmp 的注释：赋值式每 tick 被覆盖，粒子只会原地抖。
+ *
+ * <p>波幅要按「同一相位下各 tick 的位移之和」算，不能用 waveAmp 直接当速度：
+ * 表达式里写的是每 tick 的**位移**（customMove 是 pos += v），一整个周期累积
+ * 下来的峰值才是波幅。一阶近似下 A·ω 才是速度峰值，所以这里写成
+ * A·(sinφ − sin(φ−ω)) 而不是 A·ω·cosφ——前者在一周期上精确收敛到 A。
+ *
+ * <p>轴名到变量名的映射在这里做，而不是让用户写表达式：面板上是下拉框，
+ * 存的是 'x'/'y'/'z'，指令里要变成 `x`、`z`、`y` 这样的字段名。
+ *
+ * @returns 要 push 进 parts 的语句数组（可能为空）
+ */
+function waveLines(p) {
+  if (!waveActive(p)) return [];
+  const amp = Number(p.waveAmp);
+  if (!Number.isFinite(amp) || amp === 0) return [];
+  const len = Number(p.waveLen) > 0 ? Number(p.waveLen) : 6;
+  const spd = Number.isFinite(Number(p.waveSpeed)) ? Number(p.waveSpeed) : 0.12;
+  const k = (2 * Math.PI) / len;
+  const axis = ['x', 'y', 'z'].includes(p.waveAxis) ? p.waveAxis : 'x';
+  const dir = ['x', 'y', 'z'].includes(p.waveDir) ? p.waveDir : 'y';
+  const lines = [
+    // 相位：空间项减时间项。符号是减号时波朝 +轴 方向走，改成加号就朝反向。
+    `wp=${fmt(k)}*${axis}-t*${fmt(spd)}`,
+    // 差分式：本 tick 相位与上一 tick 相位的正弦差，累加后正好是 −cos 型波。
+    // t-1 而不是 t-dt：t 每 tick 加 1（见 simulator 的 customMove）。
+    `wv=${fmt(amp / 2)}*(sin(wp)-sin(wp-${fmt(spd)}))`,
+    // 用 += 而不是 =：波要叠在自转/漂移/爆发之上，不能把它们覆盖掉。
+    `v${dir}=v${dir}+wv`,
+  ];
+  return lines;
 }
 
 /**
@@ -1455,6 +1544,17 @@ export const SHAPES = [
       },
       { key: 'turns', label: '螺线圈数', min: 1, max: 60, step: 1, value: 24 },
       { key: 'count', label: '点数', min: 100, max: 6000, step: 100, value: 2000 },
+      {
+        key: 'fill',
+        label: '填充',
+        value: 'surface',
+        options: [
+          ['surface', '表面（默认）'],
+          ['volume', '实心一团'],
+          ['dense', '实心（中心更密）'],
+          ['shell', '空心（外圈更密）'],
+        ],
+      },
     ],
     build(p) {
       // u∈[0,1]：s2 从 -π/2 扫到 +π/2（纬度，s2 是仰角，dy = dis*sin(s2)），
@@ -1475,6 +1575,47 @@ export const SHAPES = [
       //   random    位置哈希当随机数，两维都不均匀（真的随机会有结团），
       //             但它每次刷新都长一样（哈希确定）
       const R = fmt(p.radius);
+      // 实心填充：把 `dis=R` 换成 `dis=R*半径因子`。
+      //
+      // <h2>半径因子为什么用 pow(h,1/3)</h2>
+      // 球体积 ∝ r³，所以「体积内均匀」要求 r 的累积分布是 r³/R³，
+      // 反解就是 r = R·h^(1/3)。写成线性 h 会让外圈点数正比于 r² 而堆积；
+      // 写成 sqrt(h) 则中心偏密（两者都有用，所以保留为独立选项）。
+      // 实测（R=4、400 点，看半径中位数）：
+      //   表面 4.00 / 体积 pow 3.18（内半区 10%）/ sqrt 2.83（23%）/ 线性 2.01（50%）
+      //
+      // <h2>随机数用哈希不用 random()</h2>
+      // `random()` 在同一次构造里逐颗不同，但**两次构造结果不一样**——缩略图会
+      // 每次刷新都变样，测试也没法断言。位置哈希（sin(k*C+φ)*43758.5453 取小数）
+      // 是确定性的：同一个 k 永远得到同一个值。代价是它不算真随机（有轻微
+      // 相关性），但球面布点本来就要低差异序列，这个方向是对的。
+      //
+      // 三种分布的差别只是「半径因子」：
+      //   volume  h^(1/3)  体积均匀（实心球最自然的那种）
+      //   dense   sqrt(h)  中心更密（像星云核心）
+      //   shell   0.7+0.3h 外圈更密（空心，但不像 surface 那样全贴表面）
+      let fillExpr = '',
+        fillNote = '';
+      if (p.fill === 'volume' || p.fill === 'dense' || p.fill === 'shell') {
+        // 哈希必须用 `t` 不能用 `k`：只有 fibonacci 分支经由 seqIndex 定义过 k，
+        // grid / random / spiral 三支根本没有 k，用了会生成引用未定义变量的指令，
+        // 而表达式引擎对未定义变量不报错、直接当 0 —— 那种 bug 查起来最费劲。
+        // `t` 是铺点进度，四个分支里都是 0→1、逐颗不同，当径向随机种子正合适。
+        const key = 'a=sin(t*127.1+3.7)*43758.5453;a=a-floor(a);';
+        if (p.fill === 'volume') {
+          fillExpr = key + `dis=${R}*pow(a,0.333333)`;
+          fillNote = '实心 · 体积均匀';
+        } else if (p.fill === 'dense') {
+          fillExpr = key + `dis=${R}*sqrt(a)`;
+          fillNote = '实心 · 中心更密';
+        } else {
+          fillExpr = key + `dis=${R}*(0.7+0.3*a)`;
+          fillNote = '空心 · 外圈更密';
+        }
+      }
+      // 有 fill 时把 `dis=R` 换成带半径因子的版本，四个 dist 分支共用这一处判断，
+      // 避免改漏某个分支（漏一个就会出现「选了实心但那一支还是空心」）。
+      const DIS = fillExpr || `dis=${R}`;
       let expr;
       if (p.dist === 'fibonacci') {
         // 黄金角 2.399963229728653 = π(3−√5)：相邻两点的经度差永远不是 2π 的约数，
@@ -1490,10 +1631,15 @@ export const SHAPES = [
         const q = quantizedPoints(p.count);
         expr = seqIndex(q.intervals)
           + `s2=asin(1-2*(k+0.5)*1.0/${q.intervals + 1});`
-          + `s1=k*2*PI*0.3819660112501051;dis=${R}`;
+          + `s1=k*2*PI*0.3819660112501051;${DIS}`;
         return {
           command: cmd('polar-parameter', p, { expr, step: q.step }),
-          note: `${q.intervals + 1} 个点，斐波那契 · 无接缝`,
+          // 斐波那契这一支提前 return，走不到下面统一起草 note 的那段，
+          // 所以 fillNote 必须在这里也拼一次——否则选了实心、面板上还是写「无接缝」，
+          // 看不出填充生效了没有。
+          note: fillNote
+            ? `${q.intervals + 1} 个点，斐波那契 · ${fillNote}`
+            : `${q.intervals + 1} 个点，斐波那契 · 无接缝`,
         };
       } else if (p.dist === 'grid') {
         // 把 t 拆成两维：整数部分当纬线圈号、小数部分当经度进度。
@@ -1503,7 +1649,7 @@ export const SHAPES = [
         // asin(2*(rows+0.5)/rows−1) 的括号里是 1.03 > 1，asin 返回 NaN，
         // 那一颗粒子直接飞掉（实测 2001 点里最后一颗位置是 NaN）。
         expr = `u=t;row=floor(min(u*${rows},${rows - 1}));f=u*${rows}-row;`
-          + `s2=asin(2*(row+0.5)/${rows}-1);s1=f*2*PI;dis=${R}`;
+          + `s2=asin(2*(row+0.5)/${rows}-1);s1=f*2*PI;${DIS}`;
       } else if (p.dist === 'random') {
         // 两个位置哈希拆成独立的伪随机数，纬度走 asin(2h−1) 覆盖整球。
         //
@@ -1513,9 +1659,9 @@ export const SHAPES = [
         // 在 [−1,1] 上均匀，既覆盖整球又是等面积的——与 spiral/fibonacci 同一口径。
         expr = `u=t;h1=sin(u*127.1+3.7)*43758.5453;a1=h1-floor(h1);`
           + `h2=sin(u*311.7+9.1)*43758.5453;a2=h2-floor(h2);`
-          + `s2=asin(2*a1-1);s1=a2*2*PI;dis=${R}`;
+          + `s2=asin(2*a1-1);s1=a2*2*PI;${DIS}`;
       } else {
-        expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};dis=${R}`;
+        expr = `u=t;s2=asin(2*u-1);s1=u*2*PI*${fmt(p.turns)};${DIS}`;
       }
       // step 走 quantizedPoints：1/p.count 经六位小数截断后实际走的步数与设计值
       // 差一两颗（1/2000=0.0005 恰好精确，1/3000=0.000333 就有余量），note 里
@@ -1530,8 +1676,12 @@ export const SHAPES = [
       // 所以判语必须两个一起看，否则会把经纬网夸成「均匀」。
       const crowd = q.minRatio < 0.35 ? '两极有堆积' : '';
       const uni = q.cv < 0.25 ? '均匀' : q.cv < 0.45 ? '较均匀' : q.cv < 0.7 ? '有疏密' : '结团';
-      const parts = [`${qp.intervals + 1} 个点，${label}`, `${uni}（间距起伏 ${(q.cv * 100).toFixed(0)}%）`];
-      if (crowd) parts.push(crowd);
+      // 实心填充时 sphereQuality 那套「最近邻角距」指标只在表面上成立，
+      // 内层点的邻居换成里外都有，cv 会虚高，所以实心时只说填充形态、不提均匀度。
+      const parts = fillNote
+        ? [`${qp.intervals + 1} 个点，${label}`, fillNote]
+        : [`${qp.intervals + 1} 个点，${label}`, `${uni}（间距起伏 ${(q.cv * 100).toFixed(0)}%）`];
+      if (!fillNote && crowd) parts.push(crowd);
       parts.push(q.seam ? '有一条接缝' : '无接缝');
       return {
         command: cmd('polar-parameter', p, { expr, step: qp.step }),

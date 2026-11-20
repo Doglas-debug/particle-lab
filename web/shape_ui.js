@@ -84,6 +84,8 @@ const KEY_GROUP = {
   bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
   glow: 'motion', glowSpeed: 'motion',
   tint: 'look', color2: 'look', tintSpread: 'look', tintAnim: 'look', growRate: 'look',
+  spread: 'motion', burst: 'motion', burstFreq: 'motion', burstFade: 'motion',
+  waveAmp: 'motion', waveLen: 'motion', waveSpeed: 'motion', waveAxis: 'motion', waveDir: 'motion',
   group: 'look',
 };
 
@@ -445,6 +447,11 @@ export class ShapeUI {
       counts[group].n += 1;
     };
 
+    // 波的四个伴随控件只在波幅非 0 时出现，所以要提前读一次当前值。
+    // 用 `> 0` 判断而不是真值判断：waveAmp 是滑杆，理论上不会为负，
+    // 但 `-0` 和字符串 '0' 都能被 `!!` 判成真，写清楚比省一个比较安全。
+    const waveAmp = Number(this.values.waveAmp) > 0;
+
     // 形状自己的参数
     for (const spec of shape.params) {
       add('shape', spec.options ? this._select(spec.key, spec) : this._slider(spec.key, spec));
@@ -645,8 +652,48 @@ export class ShapeUI {
     // 单位都写成**格**：spread 是每 tick 多少格，burst 是最远散开多少格。
     // 用户看到的是「散开速度」和「爆发幅度」，不该让他自己换算弧度。
     add('motion', this._slider('spread', { label: '径向散开', min: 0, max: 0.2, step: 0.005 }));
-    add('motion', this._slider('burst', { label: '爆发幅度', min: 0, max: 30, step: 1 }));
+    const burstWrap = this._slider('burst', { label: '爆发幅度', min: 0, max: 30, step: 1 });
+    add('motion', burstWrap);
+    // 「散开变淡」只在爆发非 0 时出现，所以拉起来之后要重绘面板——
+    // 与波幅那组同一个做法（change 而不是 input，拖动中重建会打断拖动）。
+    burstWrap.querySelector('input[type=range]')?.addEventListener('change', () => {
+      queueMicrotask(() => this._renderPanel());
+    });
     add('motion', this._slider('burstFreq', { label: '爆发节奏', min: 0.02, max: 0.2, step: 0.01 }));
+    // 散开时变淡：只有开了爆发才出现（散开是单向匀速，没有「最远」这个概念，
+    // 它只会一直往外，按半径压 alpha 会直接压到下限、把整团变透明）。
+    if (Number(this.values.burst) > 0) {
+      add('motion', this._slider('burstFade', { label: '散开变淡', min: 0, max: 1, step: 0.1 }));
+    }
+
+    // ---- 正弦波 ----
+    //
+    // 这是**相位场**，不是刚体旋转：每个粒子按自己的位置算相位，
+    // 位移沿 waveDir、相位沿 waveAxis 传播。所以它跟自转是两回事（用户 m03091
+    // 第四条原话：「这是波，不适用自转，可以通过改变相位实现波的运动形式」）。
+    //
+    // 只有波幅常显：其余四个控件在波幅为 0 时没有意义，占着位置反而让人
+    // 找不到东西（用户同一条消息第二条抱怨「我没找到一团的设置在哪」，
+    // 就是因为控件太多没分组）。波幅一拉起来，四个参数原地出现。
+    const waveAmpWrap = this._slider('waveAmp', { label: '正弦波幅', min: 0, max: 6, step: 0.25 });
+    add('motion', waveAmpWrap);
+    if (waveAmp) {
+      add('motion', this._slider('waveLen', { label: '波长', min: 1, max: 30, step: 0.5 }));
+      add('motion', this._slider('waveSpeed', { label: '波速', min: 0, max: 0.4, step: 0.01 }));
+      add('motion', this._select('waveAxis', {
+        label: '传播方向',
+        options: [['x', '沿 X'], ['y', '沿 Y'], ['z', '沿 Z']],
+      }));
+      add('motion', this._select('waveDir', {
+        label: '位移方向',
+        options: [['x', '沿 X'], ['y', '上下'], ['z', '沿 Z']],
+      }));
+    }
+    // 用 change（松手）不用 input（拖动中）：每拖一格就重建面板会把拖动打断，
+    // 而波的四个伴随控件只有「从 0 变非 0」那一刻才需要出现，松手重绘正合适。
+    waveAmpWrap.querySelector('input[type=range]')?.addEventListener('change', () => {
+      queueMicrotask(() => this._renderPanel());
+    });
 
     // 流光：把「光的旋臂」那套搬成通用能力——不改几何，每 tick 改 alpha/size，
     // 让一圈亮带沿图案走起来。默认 0 = 完全不动，老指令一个字节都不变。
