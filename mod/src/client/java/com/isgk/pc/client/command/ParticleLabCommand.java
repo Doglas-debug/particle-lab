@@ -621,6 +621,18 @@ public final class ParticleLabCommand {
                                             return percent;
                                         })));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> pulsewave =
+                ClientCommands.literal("pulsewave")
+                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                                .executes(ctx -> {
+                                    int on = DefaultedArgumentType.IntArg.get(ctx, "on", 0);
+                                    com.isgk.pc.client.engine.EngineParticles.setPulseWave(on == 1);
+                                    ClientMessages.info(on == 1
+                                            ? "脉动模式：波纹（相位沿角度错开）"
+                                            : "脉动模式：整体呼吸（相位一致）");
+                                    return on;
+                                }));
+
         LiteralArgumentBuilder<FabricClientCommandSource> look =
                 ClientCommands.literal("look")
                         .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
@@ -725,7 +737,7 @@ public final class ParticleLabCommand {
 
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx)
-                .then(ring).then(spiral).then(nebula).then(pulse);
+                .then(ring).then(spiral).then(nebula).then(pulse).then(pulsewave);
     }
 
     /**

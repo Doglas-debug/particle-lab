@@ -102,9 +102,25 @@ public final class EngineParticles {
         return pulseAmplitude;
     }
 
-    /** 每颗粒子的脉动相位：按角度错开，让波纹沿形状跑而不是整体一起胀缩。 */
+    /**
+     * 脉动是「整体一起胀缩」还是「波纹沿形状跑」。
+     *
+     * <p>实测：波纹模式（相位 = 角度）在幅度 12% 时就把环带拉成一段段波浪，看着是坏了，
+     * 不是在呼吸。所以默认走整体呼吸，波纹只作为可选。
+     */
+    private static boolean pulseWave = false;
+
+    public static void setPulseWave(boolean wave) {
+        pulseWave = wave;
+    }
+
+    public static boolean pulseWave() {
+        return pulseWave;
+    }
+
+    /** 每颗粒子的脉动相位。整体呼吸时全为 0；波纹模式才按角度错开。 */
     private static float pulsePhaseFor(double angle) {
-        return (float) (angle * 1.0);
+        return pulseWave ? (float) angle : 0.0f;
     }
 
     public static double shellRadius(int count) {
