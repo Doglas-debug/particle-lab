@@ -119,6 +119,9 @@ public class EngineParticle extends Particle {
     private double spinAngle;
     private double spinSpeed;
     private double spinHeight;
+    private float pulseAmp;
+    private float pulseSpeed;
+    private float pulsePhase;
 
     /**
      * 让粒子绕 {@code center} 以恒定角速度公转，竖直偏移固定。
@@ -141,9 +144,22 @@ public class EngineParticle extends Particle {
     }
 
     private void applySpin() {
-        this.setPos(this.spinCenterX + Math.cos(this.spinAngle) * this.spinRadius,
+        double radius = this.spinRadius;
+        if (this.pulseAmp > 0.0f) {
+            // 相位沿角度错开 = 一圈波纹在形状上跑，而不是整个形状一起胀缩
+            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
+            radius *= 1.0 + (double) this.pulseAmp * wave;
+        }
+        this.setPos(this.spinCenterX + Math.cos(this.spinAngle) * radius,
                 this.spinCenterY + this.spinHeight,
-                this.spinCenterZ + Math.sin(this.spinAngle) * this.spinRadius);
+                this.spinCenterZ + Math.sin(this.spinAngle) * radius);
+    }
+
+    /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */
+    public void setPulse(float amplitude, float speed, float phase) {
+        this.pulseAmp = amplitude;
+        this.pulseSpeed = speed;
+        this.pulsePhase = phase;
     }
 
     /** 公转是否启用，渲染端据此判断形状中心。 */

@@ -89,6 +89,24 @@ public final class EngineParticles {
         return breatheAmplitude;
     }
 
+    /** 形状级脉动：半径按正弦起伏。0 = 关。 */
+    private static float pulseAmplitude = 0.0f;
+    private static float pulseSpeed = 0.05f;
+
+    public static void setPulse(float amplitude, float speed) {
+        pulseAmplitude = Math.max(0.0f, Math.min(0.60f, amplitude));
+        pulseSpeed = Math.max(0.005f, Math.min(0.40f, speed));
+    }
+
+    public static float pulseAmplitude() {
+        return pulseAmplitude;
+    }
+
+    /** 每颗粒子的脉动相位：按角度错开，让波纹沿形状跑而不是整体一起胀缩。 */
+    private static float pulsePhaseFor(double angle) {
+        return (float) (angle * 1.0);
+    }
+
     public static double shellRadius(int count) {
         return 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500.0);
     }
@@ -182,6 +200,7 @@ public final class EngineParticles {
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(rampColor((float) base + (noise(i, 14) - 0.5f) * 0.05f, 0.95f, 0.10f));
             p.setSpin(center.x, center.y, center.z, r, angle, speed * (0.85 + 0.30 * noise(i, 15)), height);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;
@@ -202,11 +221,14 @@ public final class EngineParticles {
             int arm = i % armCount;
             double angle = t * turns * Math.PI * 2.0 + arm * (Math.PI * 2.0 / armCount)
                     + (noise(i, 21) - 0.5) * 0.05;
-            double r = radius * (0.10 + 0.90 * t) * (1.0 + (noise(i, 22) - 0.5) * 0.08);
-            double height = (t - 0.5) * radius * 1.8 + (noise(i, 23) - 0.5) * radius * 0.06;
+            // 半径只轻微外扩（0.42R→0.72R）：第一版从 0.10R 长到 1.00R，投影出来是个实心圆锥，
+            // 看着像"叠了一圈圈环"，没有螺旋的斜线感。
+            double r = radius * (0.42 + 0.30 * t) * (1.0 + (noise(i, 22) - 0.5) * 0.05);
+            double height = (t - 0.5) * radius * 1.7 + (noise(i, 23) - 0.5) * radius * 0.03;
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(rampColor((float) t + (noise(i, 24) - 0.5f) * 0.05f, 0.95f, 0.10f));
             p.setSpin(center.x, center.y, center.z, r, angle, speed, height);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;
@@ -222,15 +244,18 @@ public final class EngineParticles {
                                   double sizeScale, int lightMode, double speed) {
         int n = Math.max(1, count);
         for (int i = 0; i < n; i++) {
-            double rr = Math.abs(gauss(i, 31)) * radius * 0.42;
-            rr = Math.min(rr, radius);
-            double height = gauss(i, 41) * radius * 0.22;
+            double rr = Math.abs(gauss(i, 31)) * radius * 0.78;
+            rr = Math.min(rr, radius * 1.05);
+            double height = gauss(i, 41) * radius * 0.34;
             double angle = noise(i, 51) * Math.PI * 2.0;
             double fraction = rr / Math.max(0.001, radius);
             double localSpeed = speed * (1.6 - 1.2 * fraction);
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
-            p.setColor(rampColor((float) fraction + (noise(i, 61) - 0.5f) * 0.10f, 0.95f, 0.10f));
+            // 中心亮、外缘淡：没有这个梯度时整团是一块均匀的亮斑，看着像一坨而不是星云
+            float alpha = 0.10f + 0.62f * (1.0f - (float) fraction);
+            p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;

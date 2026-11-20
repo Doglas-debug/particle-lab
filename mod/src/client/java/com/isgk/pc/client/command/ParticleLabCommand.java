@@ -607,6 +607,20 @@ public final class ParticleLabCommand {
                                     return percent;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> pulse =
+                ClientCommands.literal("pulse")
+                        .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 60, 0))
+                                .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(1, 40, 5))
+                                        .executes(ctx -> {
+                                            int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
+                                            int speed = DefaultedArgumentType.IntArg.get(ctx, "speed", 5);
+                                            com.isgk.pc.client.engine.EngineParticles.setPulse(
+                                                    percent / 100.0f, speed / 100.0f);
+                                            ClientMessages.info("脉动：" + percent + "% ，速度 " + speed
+                                                    + "（0 = 静止；对之后生成的环带/螺旋/星云生效）");
+                                            return percent;
+                                        })));
+
         LiteralArgumentBuilder<FabricClientCommandSource> look =
                 ClientCommands.literal("look")
                         .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
@@ -700,18 +714,18 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> nebula =
                 ClientCommands.literal("nebula")
-                        .executes(ctx -> spawnShape("nebula", 800, 3.0, 1))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 800))
+                        .executes(ctx -> spawnShape("nebula", 700, 3.0, 1))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
                                         .executes(ctx -> spawnShape("nebula",
-                                                DefaultedArgumentType.IntArg.get(ctx, "count", 800),
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
                                                 1))));
 
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx)
-                .then(ring).then(spiral).then(nebula);
+                .then(ring).then(spiral).then(nebula).then(pulse);
     }
 
     /**
@@ -734,10 +748,11 @@ public final class ParticleLabCommand {
         int spawned = switch (kind) {
             case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.030);
-            case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 3, Math.max(1, turns),
+            case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 2, Math.max(1, turns),
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
-            default -> EngineParticles.spawnNebula(mc.level, center, radius, count,
-                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.012);
+            // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾
+            default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 3,
+                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.30, EngineParticle.LIGHT_FULL, 0.012);
         };
         ClientMessages.info("自研引擎：" + switch (kind) {
                     case "ring" -> "环带";

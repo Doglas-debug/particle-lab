@@ -250,7 +250,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float r = p.red();
         float g = p.green();
         float b = p.blue();
-        float a = lookAlpha >= 0.0f ? lookAlpha : p.alphaValue();
+        // 乘上粒子自己的 alpha 而不是整个替换：形状层会给外缘粒子调低 alpha 做「中心亮边缘淡」，
+        // 一刀切成常量的话那层梯度就没了。
+        float a = lookAlpha >= 0.0f
+                ? lookAlpha * clamp01(p.alphaValue())
+                : p.alphaValue();
         // 近处淡出：站进光云内部时，贴着相机的那几颗会摊成整屏的圆盘，
         // 把后面的东西全糊住。按距离把 0.4~1.6 格内的 alpha 线性压到 0，
         // 走进去就是「穿过一层光」，而不是「撞上一堵盘子墙」。
