@@ -674,8 +674,79 @@ public final class ParticleLabCommand {
                                     return pixels;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> ring =
+                ClientCommands.literal("ring")
+                        .executes(ctx -> spawnShape("ring", 400, 3.0, 1))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 400))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                        .executes(ctx -> spawnShape("ring",
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 400),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                1))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> spiral =
+                ClientCommands.literal("spiral")
+                        .executes(ctx -> spawnShape("spiral", 600, 3.0, 3))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 600))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                        .then(ClientCommands.argument("turns",
+                                                        DefaultedArgumentType.IntArg.of(1, 12, 3))
+                                                .executes(ctx -> spawnShape("spiral",
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 600),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "turns", 3))))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> nebula =
+                ClientCommands.literal("nebula")
+                        .executes(ctx -> spawnShape("nebula", 800, 3.0, 1))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 800))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                        .executes(ctx -> spawnShape("nebula",
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 800),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                1))));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx)
+                .then(ring).then(spiral).then(nebula);
+    }
+
+    /**
+     * 生成有运动的形状：环带 / 螺旋 / 星云。
+     *
+     * <p>半径按「球壳半径 × 1.6」取，因为环和螺旋横着铺开，用球壳半径会显得挤；
+     * 距离取 2.6 倍半径，比球壳的 3.2 倍近一点 —— 这些形状本身有纵深，不需要站那么远。
+     * 角速度经实测取 0.012~0.030 弧度/tick（约 10~17 秒一圈）。第一版给的是 0.0035~0.008，
+     * 两帧差只有千分之一个像素在变 —— 太慢等于没动。
+     */
+    private static int spawnShape(String kind, int count, double sizeScale, int turns) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
+        double distance = radius * 2.6;
+        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
+        int spawned = switch (kind) {
+            case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.030);
+            case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 3, Math.max(1, turns),
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
+            default -> EngineParticles.spawnNebula(mc.level, center, radius, count,
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.012);
+        };
+        ClientMessages.info("自研引擎：" + switch (kind) {
+                    case "ring" -> "环带";
+                    case "spiral" -> "螺旋（" + Math.max(1, turns) + " 圈，3 条臂）";
+                    default -> "星云";
+                } + " 前方 " + String.format("%.1f", distance) + " 格 " + spawned
+                + " 颗，半径 " + String.format("%.1f", radius)
+                + "，大小 x" + sizeScale + "，图集 " + EngineParticles.spriteKey());
+        return spawned;
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {

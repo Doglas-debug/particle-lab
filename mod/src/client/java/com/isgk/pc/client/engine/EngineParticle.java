@@ -110,13 +110,68 @@ public class EngineParticle extends Particle {
     private double orbitCenterY;
     private double orbitCenterZ;
 
+    /** 绕 Y 轴公转：位置 = center + (cos(angle)*radius, height, sin(angle)*radius)。 */
+    private boolean spinning;
+    private double spinCenterX;
+    private double spinCenterY;
+    private double spinCenterZ;
+    private double spinRadius;
+    private double spinAngle;
+    private double spinSpeed;
+    private double spinHeight;
+
+    /**
+     * 让粒子绕 {@code center} 以恒定角速度公转，竖直偏移固定。
+     *
+     * <p>这是原版给不了的第二件事：原版粒子只有一条直线速度，做圆周运动得每 tick 在表达式里
+     * 自己算 sine/cosine。这里把「半径 + 相位 + 角速度 + 高度」存成四个数，每 tick 只做一次
+     * 旋转，环带、星云、螺旋臂全都由它搭出来。
+     */
+    public void setSpin(double centerX, double centerY, double centerZ,
+                        double radius, double angle, double speed, double height) {
+        this.spinning = true;
+        this.spinCenterX = centerX;
+        this.spinCenterY = centerY;
+        this.spinCenterZ = centerZ;
+        this.spinRadius = radius;
+        this.spinAngle = angle;
+        this.spinSpeed = speed;
+        this.spinHeight = height;
+        this.applySpin();
+    }
+
+    private void applySpin() {
+        this.setPos(this.spinCenterX + Math.cos(this.spinAngle) * this.spinRadius,
+                this.spinCenterY + this.spinHeight,
+                this.spinCenterZ + Math.sin(this.spinAngle) * this.spinRadius);
+    }
+
+    /** 公转是否启用，渲染端据此判断形状中心。 */
+    public boolean isSpinning() {
+        return this.spinning;
+    }
+
+    /**
+     * 原版在这个类上是走不通的：{@code ParticleGroupMixin} 把
+     * {@code ParticleGroup.tickParticle} 里那次 {@code Particle.tick()} 换成了
+     * {@code IParticle.customTick()}，而所有粒子都被 {@code ParticleMixin} 补上了这个接口。
+     * 于是 {@link #tick()} 对自研粒子<b>根本不会被调用</b> —— 运动逻辑写在那里等于没写。
+     * 这里转一手，保证每 tick 走的还是本类的那套位置更新。
+     */
+    public void customTick() {
+        this.tick();
+    }
+
     @Override
     public void tick() {
         // 先让原版 tick 跑（它会 xo=x、age++、按 gravity/friction 动位置、判寿命），
         // 但我们把速度全置 0 且 lifetime 顶到 MAX_VALUE，所以它实际上什么都不做。
         super.tick();
         this.roll += this.rollSpeed;
-        if (this.breatheAmplitude > 0.0f) {
+        if (this.spinning) {
+            this.spinAngle += this.spinSpeed;
+            this.applySpin();
+        } else if (this.breatheAmplitude > 0.0f) {
             double wave = Math.sin(this.age * (double) this.breatheSpeed + (double) this.phase);
             double r = this.shellRadius * (1.0 + (double) this.breatheAmplitude * wave);
             this.setPos(this.orbitCenterX + this.dirX * r,

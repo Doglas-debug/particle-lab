@@ -144,6 +144,98 @@ public final class EngineParticles {
         return count;
     }
 
+    /** 新粒子的公共初始化：朝向、尺寸、光照、UV、贴图自转。位置由调用方（或 setSpin）决定。 */
+    private static EngineParticle create(ClientLevel level, double x, double y, double z, int mode,
+                                         double sizeScale, int lightMode, int index) {
+        EngineParticle p = new EngineParticle(level, x, y, z, mode);
+        p.setRollSpeed((float) ((index % 17) * 0.004 + 0.002));
+        p.setSize(0.062f * (float) sizeScale);
+        p.setLightMode(lightMode);
+        TextureAtlasSprite tex = sprite();
+        if (tex != null) {
+            p.setUv(tex.getU0(), tex.getU1(), tex.getV0(), tex.getV1());
+        } else {
+            p.setUv(0.0f, 1.0f, 0.0f, 1.0f);
+        }
+        return p;
+    }
+
+    /** 四段均匀分布之和减二，近似标准正态。省一个 Random，也保证同一个 i 每次生成一致。 */
+    private static double gauss(int i, int salt) {
+        return (noise(i, salt) + noise(i, salt + 1) + noise(i, salt + 2) + noise(i, salt + 3)) - 2.0;
+    }
+
+    /**
+     * 环带：一圈粒子绕同一根轴公转，半径与高度各自加一点厚度。
+     *
+     * <p>角速度取 0.85~1.15 倍随机 —— 完全同速的话转起来仍是一个刚体圆环，
+     * 差异很小但能让环面自己"活"起来。
+     */
+    public static int spawnRing(ClientLevel level, Vec3 center, double radius, int count, int mode,
+                                double sizeScale, int lightMode, double speed) {
+        int n = Math.max(1, count);
+        for (int i = 0; i < n; i++) {
+            double base = (double) i / n;
+            double angle = base * Math.PI * 2.0 + (noise(i, 11) - 0.5) * 0.06;
+            double r = radius * (1.0 + (noise(i, 12) - 0.5) * 0.10);
+            double height = (noise(i, 13) - 0.5) * radius * 0.14;
+            EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+            p.setColor(rampColor((float) base + (noise(i, 14) - 0.5f) * 0.05f, 0.95f, 0.10f));
+            p.setSpin(center.x, center.y, center.z, r, angle, speed * (0.85 + 0.30 * noise(i, 15)), height);
+            Minecraft.getInstance().particleEngine.add(p);
+        }
+        return n;
+    }
+
+    /**
+     * 螺旋：一条或多条绕轴上升的臂，半径随圈数张开。
+     *
+     * <p>用「半径 + 角度 + 高度」三件事描述一颗，转起来就是一条绕轴旋进的带子；
+     * 每颗的公转角速度相同，所以整条臂保持形状，不会自己绞在一起。
+     */
+    public static int spawnSpiral(ClientLevel level, Vec3 center, double radius, int count, int arms,
+                                  int turns, int mode, double sizeScale, int lightMode, double speed) {
+        int n = Math.max(1, count);
+        int armCount = Math.max(1, arms);
+        for (int i = 0; i < n; i++) {
+            double t = n == 1 ? 0.0 : (double) i / (n - 1);
+            int arm = i % armCount;
+            double angle = t * turns * Math.PI * 2.0 + arm * (Math.PI * 2.0 / armCount)
+                    + (noise(i, 21) - 0.5) * 0.05;
+            double r = radius * (0.10 + 0.90 * t) * (1.0 + (noise(i, 22) - 0.5) * 0.08);
+            double height = (t - 0.5) * radius * 1.8 + (noise(i, 23) - 0.5) * radius * 0.06;
+            EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+            p.setColor(rampColor((float) t + (noise(i, 24) - 0.5f) * 0.05f, 0.95f, 0.10f));
+            p.setSpin(center.x, center.y, center.z, r, angle, speed, height);
+            Minecraft.getInstance().particleEngine.add(p);
+        }
+        return n;
+    }
+
+    /**
+     * 星云：三维高斯散布的云团，内圈转得快、外圈慢（差速旋转）。
+     *
+     * <p>差速是关键 —— 同速旋转看着像一张贴图在转；差速会让云团逐层错开，
+     * 才有一点"星云"该有的剪切感。速度差很小（内圈约 1.6 倍），久了也不会散架。
+     */
+    public static int spawnNebula(ClientLevel level, Vec3 center, double radius, int count, int mode,
+                                  double sizeScale, int lightMode, double speed) {
+        int n = Math.max(1, count);
+        for (int i = 0; i < n; i++) {
+            double rr = Math.abs(gauss(i, 31)) * radius * 0.42;
+            rr = Math.min(rr, radius);
+            double height = gauss(i, 41) * radius * 0.22;
+            double angle = noise(i, 51) * Math.PI * 2.0;
+            double fraction = rr / Math.max(0.001, radius);
+            double localSpeed = speed * (1.6 - 1.2 * fraction);
+            EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+            p.setColor(rampColor((float) fraction + (noise(i, 61) - 0.5f) * 0.10f, 0.95f, 0.10f));
+            p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
+            Minecraft.getInstance().particleEngine.add(p);
+        }
+        return n;
+    }
+
     public static int countManaged() {
         EngineParticleGroup group = EngineParticleGroup.current();
         return group == null ? 0 : group.size();
