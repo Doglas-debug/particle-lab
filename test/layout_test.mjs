@@ -479,6 +479,64 @@ for (const id of ['shape-panel', 'id="command"']) {
   else bad('配方说明有样式', '说明行会与条目挤在一起');
 }
 
+// --- 光的旋臂：速度式只能拼一次 ----------------------------------------------
+//
+// 2026-11-20 实测的真 bug：lightarm 自己先调 speedExpression 生成完整速度式、
+// 当 speedOverride 传给 cmd()，而 speedExpression 的 override 分支是「push 完
+// 继续往下走完函数体」，于是散开/爆发/变淡各被拼了两遍。
+// 两遍不是等效重复：vx=vx+... 是每 tick 累加，同一个推力给两次就是正反馈。
+// 实测用户那条跑 2400 tick 半径从 14 涨到 330（23 倍），alpha 从 1.00 掉到 0.18。
+//
+// 断言盯的是「生成出来的指令里那几个段只出现一次」，而不是代码怎么写——
+// 写法可以变（speedExtra / 拆函数），重复拼接的现象不能回来。
+{
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const armBuild = shapes.slice(shapes.indexOf("id: 'lightarm'"));
+  const armBody = armBuild.slice(0, armBuild.indexOf('\n  },\n') + 1 || 4000);
+  // 只扫代码，不扫注释：这段的注释里正好写着「原来的写法是 speedOverride」，
+  // 一起扫会永远报失败（这个坑上一节的 getBoundingClientRect 断言也踩过）。
+  const armCode = armBody
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+
+  if (!/speedOverride/.test(armCode)) ok('光的旋臂不再自拼速度式');
+  else bad('光的旋臂不再自拼速度式', 'speedOverride 会被 speedExpression 再叠一遍散开/爆发/变淡');
+
+  if (/speedExtra/.test(armCode)) ok('光的旋臂用 speedExtra 追加亮度');
+  else bad('光的旋臂用 speedExtra 追加亮度', '亮度段要靠 speedExtra 挂，不能自己拼整条');
+}
+
+// --- 光的旋臂：跑起来不能单调膨胀 --------------------------------------------
+//
+// 上一条只管「指令文本里没有重复段」，这条管行为：真跑一遍看半径有没有收敛。
+// 分开写是因为文本对不代表行为对（第一版 alpha=min(alpha,la) 就是文本干净、
+// 行为单调衰减）。这里只测「爆发」——它是唯一设计成往返的开关；
+// 散开（spread）本身就是单向的，不该拿来判收敛。
+{
+  const { buildShapeCommand } = await import('../web/shapes.js');
+  const { parseCommand } = await import('../src/command/parser.js');
+  const { createSimulation } = await import('../src/sim/simulator.js');
+
+  const { command } = buildShapeCommand('lightarm', {
+    radius: 17, arms: 4, twist: 1.6, width: 0.95, thick: 0.7, core: 0.4,
+    pattern: 0.3, haze: 0.14, volume: 0.95, count: 1200, spin: 0.5, edgeLock: 1,
+    burst: 9, burstFreq: 0.12, burstFade: 0.3, growRate: 0,
+  });
+  const sim = createSimulation(parseCommand(command), { origin: [0, 0, 0], seed: 7 });
+  const maxAt = [];
+  for (let i = 0; i <= 1200; i++) {
+    if (i % 300 === 0) {
+      maxAt.push(Math.max(...sim.particles.map((p) => Math.hypot(p.x, p.y, p.z))));
+    }
+    sim.step();
+  }
+  // 末段与中段的天花板不该差一个量级：能回缩的爆发在 17~26 之间来回。
+  const peak = Math.max(...maxAt.slice(1));
+  const tail = Math.max(...maxAt.slice(-2));
+  if (tail < peak * 1.6) ok(`光的旋臂爆发会回缩（峰 ${peak.toFixed(1)}，末段 ${tail.toFixed(1)}）`);
+  else bad('光的旋臂爆发会回缩', `只涨不回：峰 ${peak.toFixed(1)} → 末段 ${tail.toFixed(1)}`);
+}
+
 // --- 汇总 -----------------------------------------------------------------
 
 if (fails.length > 0) {

@@ -2606,23 +2606,49 @@ export const SHAPES = [
       //   haze 低（0.02 以下）→ 只有臂上亮，结构极清楚，但整盘变薄、变成一张纸。
       // 这两样都要，所以做成滑杆而不是二选一——默认 0.06 是"能看出臂、也还是团"的位置。
       // 另外四次方（band*band*band*band）把亮带边界收硬，否则臂的边缘会雾掉。
-        + `alpha=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`
+      //
+      // 亮度必须先落到 la 再决定 alpha，**而且必须写成纯位置函数**：
+      // 一开始我写的是 `alpha=min(alpha,la)`，想让「散开变淡」与亮度两者取小，
+      // 结果整团 alpha 在第一 tick 就被压到底噪（0.04）并永远停在那儿——因为
+      // customMove 每 tick 把上一 tick 的 alpha 回写给表达式，`min(当前, la)`
+      // 是**单调不增**的，只能一路掉到底。实测默认参数下 alphaMean 从 1.00 掉到 0.04。
+      // 只要表达式里出现「读 alpha 再写 alpha」，就是累加/衰减而不是重算。
+      //
+      // 没开「散开变淡」时保持原来的单句 `alpha=min(...)`，一个字节都不多——
+      // 老指令与老场景要能逐字复现，这是这个仓库的既有约束。
+        + (p.burstFade > 0 && p.burst
+          ? `la=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`
+            + `alpha=la*max(1-${fmt(Math.min(p.burstFade, 1) * 0.85)}`
+            + '*(sqrt(x*x+y*y+z*z)/max(sqrt(dx*dx+dy*dy+dz*dz),0.0001)-1),0.15);'
+          : `alpha=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`)
         // 底噪点也要有一点尺寸，否则它们只是屏幕上的像素点、撑不起厚度；
         // 亮带里的点再大上一截，这样一层层的远近感才出得来。
         + `size=${fmt(0.9 + p.haze * 5)}+${fmt(3.2 * p.width)}*band`;
 
-      // speedExpression 返回的是**已经带引号的字符串**（它就是指令里那个参数），
-      // 而 cmd() 的 speedOverride 会被原样放进 parts 再统一包一层引号。
-      // 直接把带引号的结果塞进去会得到 `""...""`，解析器在第一个引号处就结束，
-      // 报 Expected double。这里先剥掉外层引号。
-      const base = speedExpression(p, R);
-      const speed = `${base.slice(1, -1)};${light}`;
-
+      // 亮度段用 speedExtra 挂，**不要**自己先调一次 speedExpression 再当 override 传进去。
+      //
+      // 这是 2026-11-20 实测出来的一个真 bug：原来的写法是
+      //     const base = speedExpression(p, R);
+      //     const speed = `${base.slice(1, -1)};${light}`;
+      //     cmd(..., { speedOverride: speed })
+      // 但 speedExpression 在 override 分支里是 `parts.push(override)` 之后**继续往下
+      // 走完整个函数体**（这是为 spiral 设计的：它手拼一个内流式，还要再叠散开/波/色）。
+      // 于是 lightarm 的散开、爆发、变淡就各被拼了两遍。
+      //
+      // 两遍不是「重复但等效」：每 tick 的位移是 vx=vx+... 的累加，同一个推力给两次
+      // 就等于速度翻倍再翻倍，正反馈。实测用户那条（散开 .065 + 爆发 9 + 节奏 .12）
+      // 跑 2400 tick，半径从 14 涨到 330（23 倍），alpha 从 1.00 掉到 0.18；
+      // 把重复的那段去掉之后同一条稳定在 14~30 之间来回。
+      //
+      // 正确的做法是只留一个生成点：交给 cmd() 内部调一次 speedExpression（它会
+      // 自己算好自转/散开/波/色），light 作为 speedExtra 追加在后面。
+      // 亮度段里不要把 alpha 直接赋死，否则会把上面算好的「散开变淡」抹掉；
+      // 先落到 la，最后取两者较小值（la 通常 < 1，所以不设不透明度时行为不变）。
       return {
         command: cmd('parameter', p, {
-          expr: geo, step: qp.step, edgeR: R, speedOverride: speed,
+          expr: geo, step: qp.step, edgeR: R, speedExtra: light,
         }),
-        note: `${qp.intervals + 1} 点，${arms} 条光臂`,
+        note: `${seqCount(qp.step)} 点，${arms} 条光臂`,
       };
     },
   },
