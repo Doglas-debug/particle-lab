@@ -103,6 +103,12 @@ jar 已经装好了：`D:\PCL\.minecraft\versions\26.3-Fabric 0.20.1\mods\partic
 /particlex bench one 16384 900 3   # 16384 颗 + 900 字符纯数学表达式
 /particlex bench one 16384 0 4     # 16384 颗 + 真实造型表达式（Sphere 全开）
 /particlex bench sample            # 只量当前帧时间，不铺粒子也不清粒子（量自研引擎用）
+
+# 自研引擎（P2″）：自己的 ParticleGroup，破 16384 上限；渲染复用原版 quad 通道，所以光影下有光照
+/particlex engine spawn 2000 0 1.0 0   # 颗数 / 朝向 0 正对相机 1 竖立 2 平躺 / 大小倍率 / 光照 0 跟随世界 1 全亮
+/particlex engine info                 # 当前在场颗数与图集 key
+/particlex engine clear                # 清掉自研引擎的粒子
+/particlex engine channel 1            # 诊断开关：切到 P2' 自建通道（光影下会消失，用来看清差别）
 /particlex bench expr              # 纯 CPU 微基准：表达式批量化切分器的真实收益
 /particlex bench stop              # 中途停止
 ```
@@ -557,6 +563,8 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 6. **聊天栏装不下长指令**（256 字符硬上限，不是 bug）。超了就掉字。两条出路：网页「发送到游戏」按钮走 HTTP 通道，或者 `particlexs run @p <指令>` 让命令方块转发（命令方块上限 32500 字符）。详见上面「命令方块跑长指令」一节。
 7. **粒子上限是引擎硬约束，而且超了是静默丢弃**。`ParticleGroup.MAX_PARTICLES = 16384`、`RESERVOIR_START = 12288`、`RESERVOIR_SIZE = 4096`，接受概率是 `f²`（`f = (16384-size)/4096`）——12288 以下全接受，到 16384 时归零，中间按平方衰减。**关键是 `ParticleEngine.createParticle` 即使被 `add` 拒绝也照样返回非 null**（拒绝发生在之后 `tick()` 排空队列时，而且不通知任何人），所以本模组的 `addToGroup` 仍会把它记进组里 —— **`stats dump` 数出来的可能比屏幕上看到的多**。超过 16384 后应该以画面为准。
 
+**这一条已经有出口了**：`/particlex engine` 下的自研引擎组用 `@Override public boolean add(Particle)` 整体覆盖掉了这套闸门，`EG 100000` 能全部入场。原版 `cap` 仍是 16384 —— 也就是说**只有自研引擎的粒子不受这个限制，走原版 `createParticle` 的照旧受限**。
+
 ---
 
 ## 性能
@@ -671,17 +679,29 @@ Scene { version, layers: [ { id, name, color, muted, events: [ { tick, command }
 它不改动 `web/`、`src/engine/`，也不改动 `mod/` 里任何一行现有代码：新增的
 `mod/src/client/java/com/isgk/pc/client/engine/` 四个文件只用 Fabric 与 26.3 的公开接口
 （`ParticleGroupRegistry` / `ParticleGroup.add` / `ParticleGroupRenderState.submit` /
-`submitCustomGeometry`），现有四个 mixin 与 38 条指令一个都没碰。入口：
+`submitQuadParticleGroup`），现有四个 mixin 与 38 条指令一个都没碰。入口：
 
 ```mcfunction
-/particlex engine spawn 20000 1    # 铺 20000 颗（超过原版 16384 上限），mode 1=竖立
-/particlex engine info             # 报告当前自研粒子的组与计数
+/particlex engine spawn 20000 0    # 铺 20000 颗（超过原版 16384 上限），mode 0=正对相机
+/particlex engine info             # 报告当前自研粒子的组、计数与图集 key
 /particlex engine clear            # 清掉
+/particlex engine channel 1        # 诊断开关：切到自建通道（光影下会消失）
 ```
 
-实测（光影关，超平坦，`/particlex bench sample`）：20000 颗 270fps、50000 颗 121fps、
-100000 颗 61fps，渲染边际约 79 ns/颗。**容量天花板已经不在了**，但第一版仍是 CPU 逐顶点写，
-所以渲染成本与原版同量级——顶点展开与深度排序是下一步。
+实测：**容量天花板已经不在了**——`EG 100000` 全部入场，`stats` 里原版 `cap` 仍是 16384。
+
+渲染走的是**原版 quad 通道**（`QuadParticleRenderState` + `submitQuadParticleGroup`），
+不是自己写顶点。原因不是偷懒，是实测结论：Iris 用手写的 `coreShaderMap` 决定每条管线用哪个
+光影程序，不在表里的管线**什么也不画**。同一批 2000 颗粒子，光影开着时原版通道正常且有光照，
+同一帧切到自建通道就几乎完全消失（`/particlex engine channel 1` 可复现，细节见
+[engine/04-渲染通道.md](engine/04-渲染通道.md) §3.6）。**顶点着色器展开与光影光照互斥。**
+
+代价与收益：十万颗在光影下 26.1~26.9ms（30~34fps），约 216 ns/颗 —— 里面含光影自己的
+shadow/gbuffer/泛光；关光影走自建通道时是 16.32ms（61fps）、约 79 ns/颗。
+
+自研引擎相对原版粒子类拿到的四样东西（都不动现有 mixin）：**容量**（`add` 被覆盖）、
+**任意朝向**（填完整四元数，不再受 `FacingCameraMode` 两档限制）、**自定义图集与 UV 矩形**、
+**参数级自发光**（`getLightCoords` 按粒子返回）。**还没接的**是表达式——它目前只有自转。
 
 另一块是**表达式批量化**（`/particlex bench expr`）：真实造型的表达式里有一半子表达式只依赖 `t`，
 对同一次 tick 的每颗粒子是同一个数。切分器（`mod/src/main/java/com/isgk/pc/expr/ExpressionSplitter.java`）

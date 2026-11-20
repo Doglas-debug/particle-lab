@@ -5,6 +5,7 @@ import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.bench.BenchRunner;
 import com.isgk.pc.client.bench.ExprBench;
+import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleGroup;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
@@ -495,36 +496,48 @@ public final class ParticleLabCommand {
     }
 
     /**
-     * {@code /particlex engine}：自研引擎 P2' 的验证入口。
+     * {@code /particlex engine}：自研引擎的验证入口。
      *
      * <p>它做的是「在旁边另开一条粒子通道」，不是替换原版：注册一个独立的
      * {@code ParticleRenderType}，粒子由 {@code EngineParticleGroup} 管理（容量闸门被
-     * override 掉），渲染走 {@code EngineParticleRenderState.submit} 里自己写的顶点。
-     * 整条链只用公开 API，现有四个 mixin 一个都不用改。
+     * override 掉），渲染填 {@code QuadParticleRenderState} 交回原版 quad 粒子管线 ——
+     * 那条管线在 Iris 的覆盖表里，所以光影开着也照常画，而且带光照。
      *
-     * <p>能看出的差别（原版画不出来）：quad 不是永远正对相机的 —— 平躺的那种躺在
-     * XZ 平面上绕 Y 自转，侧面看是一条线；而且顶点格式没有 UV2，所以完全不受光照图
-     * 影响，暗处也是原色。
+     * <p>能看出的差别（原版画不出来）：quad 不是永远正对相机的。平躺的那种躺在
+     * XZ 平面上绕 Y 自转，侧面看是一条线；竖立的那种绕 Y 轴自转，正上方看是一条线。
+     * 原版 {@code FacingCameraMode} 只有 LOOKAT_XYZ / LOOKAT_Y 两个常量，表达不了这些。
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
         LiteralArgumentBuilder<FabricClientCommandSource> spawn =
                 ClientCommands.literal("spawn")
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, 1000))
-                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 1, 0))
-                                        .executes(ctx -> {
-                                            int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
-                                            int mode = DefaultedArgumentType.IntArg.get(ctx, "mode", 0);
-                                            return spawnEngine(count, mode);
-                                        }))
+                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, 0))
+                                        .then(ClientCommands.argument("size", DefaultedArgumentType.DoubleArg.of(0.1, 20.0, 1.0))
+                                                .then(ClientCommands.argument("light", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                                                        .executes(ctx -> spawnEngine(
+                                                                DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 1.0),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "light", 0))))
+                                                .executes(ctx -> spawnEngine(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 1.0),
+                                                        0)))
+                                        .executes(ctx -> spawnEngine(
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
+                                                DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
+                                                1.0, 0)))
                                 .executes(ctx -> spawnEngine(
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
-                                        EngineParticles.MODE_FLAT)));
+                                        EngineParticles.MODE_BILLBOARD, 1.0, 0)));
 
         LiteralArgumentBuilder<FabricClientCommandSource> info =
                 ClientCommands.literal("info").executes(ctx -> {
                     int managed = EngineParticles.countManaged();
                     ClientMessages.info("自研引擎：在场 " + managed
-                            + " 颗 | 引擎统计 " + Minecraft.getInstance().particleEngine.countParticles()
+                            + " 颗 | 图集 " + EngineParticles.spriteKey()
+                            + " | 引擎统计 " + Minecraft.getInstance().particleEngine.countParticles()
                             + " | cap " + ParticleCap.get());
                     return managed;
                 });
@@ -541,19 +554,37 @@ public final class ParticleLabCommand {
                     return 1;
                 });
 
-        return ClientCommands.literal("engine").then(spawn).then(info).then(clear);
+        LiteralArgumentBuilder<FabricClientCommandSource> channel =
+                ClientCommands.literal("channel")
+                        .then(ClientCommands.argument("id", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                                .executes(ctx -> {
+                                    int id = DefaultedArgumentType.IntArg.get(ctx, "id", 0);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setChannel(id);
+                                    ClientMessages.info("渲染通道：" + (id == 0
+                                            ? "0 原版 quad（光影下正常，有光照）"
+                                            : "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）"));
+                                    return id;
+                                }));
+
+        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel);
     }
 
-    private static int spawnEngine(int count, int mode) {
+    private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             ClientMessages.warn("不在世界里，没法生成。");
             return 0;
         }
         Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
-        int spawned = EngineParticles.spawnShell(mc.level, center, count, mode);
+        int spawned = EngineParticles.spawnShell(mc.level, center, count, mode, sizeScale, lightMode);
         ClientMessages.info("自研引擎：前方 6 格铺了 " + spawned + " 颗（mode="
-                + (mode == EngineParticles.MODE_FLAT ? "平躺" : "竖立") + "）");
+                + switch (mode) {
+                    case EngineParticles.MODE_UPRIGHT -> "竖立";
+                    case EngineParticles.MODE_FLAT -> "平躺";
+                    default -> "正对相机";
+                } + "，大小 x" + sizeScale
+                + "，光照 " + (lightMode == EngineParticle.LIGHT_FULL ? "自发光" : "跟随世界")
+                + "，图集 " + EngineParticles.spriteKey() + "）");
         return spawned;
     }
 

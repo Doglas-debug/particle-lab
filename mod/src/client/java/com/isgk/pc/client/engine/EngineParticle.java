@@ -5,12 +5,17 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleRenderType;
 
 /**
- * 自研引擎的粒子对象。第一版故意做得极薄：只存「位置 + 朝向模式 + 自转 + 尺寸 + 颜色」，
- * 不接表达式、不做物理。P2' 要验证的是渲染通道能不能跑通，不是粒子的行为。
+ * 自研引擎的粒子对象。薄而全：位置 + 朝向模式 + 自转 + 尺寸 + 颜色 + UV + 光照策略，
+ * 不接表达式、不做物理 —— P2″ 要验证的是「数据能不能原样喂进原版粒子管线」。
  *
  * <p>{@code getGroup()} 返回 {@link EngineParticles#RENDER_TYPE}，这是整条链的开关：
  * {@code ParticleEngine.add} 把它丢进 {@code particlesToAdd}，下一个 tick 用
  * {@code createParticleGroup(RENDER_TYPE)} 建出 {@link EngineParticleGroup}，之后由我们自己接管。
+ *
+ * <p><b>为什么这些字段不直接加在 {@code SingleQuadParticle} 上</b>：那个类的 {@code quadSize}
+ * 是单个 float、{@code FacingCameraMode} 只有两个常量、颜色与光照都有各自的写入口径。
+ * 在本类里全部平铺成独立字段，{@link EngineParticleRenderState} 每帧一次性翻译成
+ * {@code QuadParticleRenderState.add} 的参数，中间不做任何推断。
  */
 public class EngineParticle extends Particle {
 
@@ -18,9 +23,10 @@ public class EngineParticle extends Particle {
     private float roll;
     private float rollSpeed;
     private float size;
+
     /**
      * 自带颜色，不用父类的 —— {@code Particle} 本身没有颜色字段（rCol/gCol/bCol/alpha 在
-     * {@code SingleQuadParticle} 上，是 protected 的），而我们这条渲染路径根本不经过它。
+     * {@code SingleQuadParticle} 上，是 protected 的），而我们的渲染路径直接用 ARGB 打包值。
      */
     private float red = 1.0f;
     private float green = 1.0f;
@@ -28,15 +34,37 @@ public class EngineParticle extends Particle {
     private float alpha = 1.0f;
 
     /**
+     * 已经打包好的 ARGB，{@link #setColor(int)} 时算一次。
+     *
+     * <p>{@code QuadParticleRenderState.add} 收的就是一个 int，每帧每颗再打包一次
+     * 是几十万次浮点乘加，而颜色在两帧之间通常完全不变 —— 存一份比每帧重算便宜。
+     */
+    private int packed = 0xFFFFFFFF;
+
+    /** 图集上的 UV 矩形。原版每颗 quad 都是同一个 sprite，我们保留逐颗独立。 */
+    private float u0 = 0.0f;
+    private float u1 = 1.0f;
+    private float v0 = 0.0f;
+    private float v1 = 1.0f;
+
+    /** 跟随世界光照：交给父类按位置查光照图。 */
+    public static final int LIGHT_WORLD = 0;
+    /** 自发光：永远写满亮度 {@code 0xF000F0}，不受时间/位置/阴影影响。 */
+    public static final int LIGHT_FULL = 1;
+    private static final int FULL_BRIGHT = 0xF000F0;
+
+    private int lightMode = LIGHT_WORLD;
+
+    /**
      * 用 public 的六参构造器：{@code Particle} 还有一个 protected 的三参构造器，
      * 但 protected 的只能在同包或子类构造器里调，public 这个能直接传速度。
-     * 速度给 0，位置由我们每 tick 自己推进（第一版干脆让它静止）。
+     * 速度给 0，位置由我们每 tick 自己推进（这一版干脆让它静止）。
      */
     public EngineParticle(ClientLevel level, double x, double y, double z, int mode) {
         super(level, x, y, z, 0.0, 0.0, 0.0);
         this.mode = mode;
         this.size = 0.06f;
-        // 无限寿命：第一次验证要让粒子稳定停在视野里，`Particle.tick` 里 age>=lifetime 会 remove()
+        // 无限寿命：验证要给粒子稳定停在视野里，`Particle.tick` 里 age>=lifetime 会 remove()
         this.lifetime = Integer.MAX_VALUE;
         // 关掉原版的一切运动来源，避免它们干扰我们要观察的外观
         this.gravity = 0.0f;
@@ -60,6 +88,21 @@ public class EngineParticle extends Particle {
         return EngineParticles.RENDER_TYPE;
     }
 
+    /**
+     * 光照图坐标。
+     *
+     * <p>覆盖父类只有一个目的：让粒子能选「自发光」。原版所有 quad 粒子都必须跟着环境光照走
+     * （{@code getLightCoords} 按世界位置查光照图），所以自发光效果只能靠实体/方块模型做；
+     * 而我们在 {@code 0xF000F0} 这条路上顺手拿到了它。
+     *
+     * <p>注意：这是**参数级**的自发光，不影响阴影投射 —— 粒子在 Iris 的 shadow pass 里
+     * 仍然按 {@code SHADOW_PARTICLES} 程序投影。要真正不投影得改 ShadowRenderer。
+     */
+    @Override
+    public int getLightCoords(float partialTickTime) {
+        return this.lightMode == LIGHT_FULL ? FULL_BRIGHT : super.getLightCoords(partialTickTime);
+    }
+
     public int mode() {
         return this.mode;
     }
@@ -81,10 +124,15 @@ public class EngineParticle extends Particle {
     }
 
     public void setColor(int argb) {
+        this.packed = argb;
         this.red = ((argb >> 16) & 0xFF) / 255.0f;
         this.green = ((argb >> 8) & 0xFF) / 255.0f;
         this.blue = (argb & 0xFF) / 255.0f;
         this.alpha = ((argb >> 24) & 0xFF) / 255.0f;
+    }
+
+    public int argb() {
+        return this.packed;
     }
 
     public float red() {
@@ -101,6 +149,37 @@ public class EngineParticle extends Particle {
 
     public float alphaValue() {
         return this.alpha;
+    }
+
+    public void setUv(float u0, float u1, float v0, float v1) {
+        this.u0 = u0;
+        this.u1 = u1;
+        this.v0 = v0;
+        this.v1 = v1;
+    }
+
+    public float u0() {
+        return this.u0;
+    }
+
+    public float u1() {
+        return this.u1;
+    }
+
+    public float v0() {
+        return this.v0;
+    }
+
+    public float v1() {
+        return this.v1;
+    }
+
+    public void setLightMode(int lightMode) {
+        this.lightMode = lightMode;
+    }
+
+    public int lightMode() {
+        return this.lightMode;
     }
 
     /**

@@ -4,19 +4,27 @@ import net.fabricmc.fabric.api.client.particle.v1.ParticleGroupRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 自研粒子引擎的 P2' 入口：注册一条独立的 {@link ParticleRenderType}，
- * 让 {@code ParticleEngine} 把我们的粒子交给 {@link EngineParticleGroup} 管理，
- * 渲染走 {@link EngineParticleRenderState} 自己写的几何，而不是原版 quad 粒子管线。
+ * 自研粒子引擎的入口：注册一条独立的 {@link ParticleRenderType}，
+ * 让 {@code ParticleEngine} 把我们的粒子交给 {@link EngineParticleGroup} 管理。
  *
- * <p>为什么 P2' 不改任何现有代码：整条链上要用的四个挂点全是公开 API ——
+ * <p>整条链上要用的四个挂点全是公开 API ——
  * {@code ParticleGroupRegistry.register} 负责把自定义组塞进 {@code RENDER_ORDER}（Fabric 的
  * {@code ParticleEngineMixin} 已经把那个不可变 List 换成 ArrayList），
  * {@code ParticleGroup.add} 是 public 可覆盖，{@code ParticleGroupRenderState.submit}
- * 只有一个方法，{@code SubmitNodeCollector.submitCustomGeometry} 是原版给自定义几何留的口子。
- * 现有的四个 mixin（Particle / ParticleGroup / SingleQuadParticle / ChatComponent）一个都不用动。
+ * 只有一个方法，{@code SubmitNodeCollector.submitQuadParticleGroup} 是原版给自己粒子
+ * 留的提交口。现有的四个 mixin（Particle / ParticleGroup / SingleQuadParticle / ChatComponent）
+ * 一个都不用动。
+ *
+ * <p><b>P2″ 相对 P2′ 的关键变化</b>：渲染不再自己写顶点（走 {@code submitCustomGeometry}），
+ * 而是填 {@code QuadParticleRenderState} 交回原版管线。原因是自建管线在 Iris 光影下
+ * 整条不画 —— 见 {@link EngineParticleRenderState} 的类注释。
  */
 public final class EngineParticles {
 
@@ -27,10 +35,23 @@ public final class EngineParticles {
      */
     public static final ParticleRenderType RENDER_TYPE = new ParticleRenderType("isgk_engine", "EG");
 
-    /** 平躺：quad 躺在 XZ 平面上。原版粒子永远朝向相机，画不出这个。 */
-    public static final int MODE_FLAT = 0;
-    /** 竖立：quad 竖直，绕 Y 轴转到某个固定朝向。原版只有 LOOKAT_XYZ / LOOKAT_Y 两种朝向。 */
+    /**
+     * 正对相机：quad 永远面向玩家。这是原版粒子的默认观感，保留下来做基准对照。
+     *
+     * <p>值是 0，因为 {@code /particlex engine spawn} 不写 mode 时默认走它 ——
+     * P2′ 时代 0 是「平躺」，P2″ 改成了「正对相机」（更像粒子、更适合当默认）。
+     * 平躺挪到 2，要平躺必须显式写。
+     */
+    public static final int MODE_BILLBOARD = 0;
+    /** 竖立：quad 竖直，绕 Y 轴自转到某个固定朝向。原版只有 LOOKAT_XYZ / LOOKAT_Y 两种朝向。 */
     public static final int MODE_UPRIGHT = 1;
+    /** 平躺：quad 躺在 XZ 平面上。原版粒子永远朝向相机，画不出这个。 */
+    public static final int MODE_FLAT = 2;
+
+    /** 解析好的粒子图集 sprite，惰性初始化；为 null 表示还没解析过。 */
+    private static TextureAtlasSprite sprite;
+    /** 实际用上的图集 key（或 "missing"），供 {@code /particlex engine info} 输出，便于实测确认。 */
+    private static String spriteKey = "(未解析)";
 
     private EngineParticles() {
     }
@@ -45,10 +66,18 @@ public final class EngineParticles {
      *
      * @return 实际交给引擎的粒子数（{@code ParticleEngine.add} 只入队不判容量，所以恒等于 count）
      */
-    public static int spawnShell(ClientLevel level, Vec3 center, int count, int mode) {
+    public static int spawnShell(ClientLevel level, Vec3 center, int count, int mode,
+                                 double sizeScale, int lightMode) {
         if (count <= 0) {
             return 0;
         }
+        // 图集未就绪时 sprite() 返回 null（只有进世界前才会发生），给一个单位矩形占位，
+        // 绝不在这里空指针 —— 那种崩溃点离真正的原因太远。
+        TextureAtlasSprite tex = sprite();
+        float u0 = tex == null ? 0.0f : tex.getU0();
+        float u1 = tex == null ? 1.0f : tex.getU1();
+        float v0 = tex == null ? 0.0f : tex.getV0();
+        float v1 = tex == null ? 1.0f : tex.getV1();
         double golden = Math.PI * (1.0 + Math.sqrt(5.0));
         double radius = 4.0;
         for (int i = 0; i < count; i++) {
@@ -62,10 +91,12 @@ public final class EngineParticles {
             EngineParticle p = new EngineParticle(level, x, y, z, mode);
             // 每颗粒子绕自己的轴慢慢转，配合平躺/竖立的朝向，这是原版完全做不到的外观
             p.setRollSpeed((float) ((i % 17) * 0.004 + 0.002));
-            p.setSize(0.14f + (float) ((i % 7) * 0.008));
-            // 彩虹色：既是肉眼可分辨的验证信号，也证明顶点色是原样输出的 ——
-            // 原版走 core/particle，片元里要做 Color * sample_lightmap(UV2)，
-            // 暗处必然变暗；这条管线没有 UV2，颜色是多少就是多少。
+            p.setSize((0.14f + (float) ((i % 7) * 0.008)) * (float) sizeScale);
+            p.setLightMode(lightMode);
+            p.setUv(u0, u1, v0, v1);
+            // 彩虹色：既是肉眼可分辨的验证信号，也是「顶点色原样输出」的证明。
+            // P2″ 走 core/particle 片元，会做 Color * sample_lightmap(UV2)，
+            // 所以暗处的粒子会变暗 —— 这正是光影光照起作用的证据。
             p.setColor(hsv(count == 1 ? 0.0f : (float) i / (float) count));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -75,6 +106,52 @@ public final class EngineParticles {
     public static int countManaged() {
         EngineParticleGroup group = EngineParticleGroup.current();
         return group == null ? 0 : group.size();
+    }
+
+    /** 当前使用的图集 key，用于实测时确认 UV 到底解析到了哪一张。 */
+    public static String spriteKey() {
+        sprite();
+        return spriteKey;
+    }
+
+    /**
+     * 解析粒子图集里的 sprite。
+     *
+     * <p>26.3 的 {@code Minecraft} 已经没有 {@code getTextureAtlas(Identifier)}，只能从
+     * {@code getTextureManager()} 取到 {@code AbstractTexture} 再 cast 成 {@link TextureAtlas}。
+     * 纹理还没加载完时拿到的不是 atlas，此时返回 missing 的 UV（会画成紫黑格子，
+     * 一眼能看出「不是 UV 用错了，是还没准备好」）。
+     *
+     * <p>粒子图集里纹理的 key 是去掉 {@code textures/particle/} 前缀与 {@code .png} 后缀的名字，
+     * 但不同版本有过带/不带 {@code particle/} 前缀的差异，所以两个都试，
+     * 用 {@code contents() == missingSprite().contents()} 判断是否真的命中。
+     */
+    public static TextureAtlasSprite sprite() {
+        if (sprite != null) {
+            return sprite;
+        }
+        AbstractTexture texture = Minecraft.getInstance().getTextureManager()
+                .getTexture(TextureAtlas.LOCATION_PARTICLES);
+        if (!(texture instanceof TextureAtlas atlas)) {
+            // 图集还没加载（只可能发生在进世界之前）：返回 null，由 spawnShell 给单位 UV 占位
+            spriteKey = "(图集未就绪)";
+            return null;
+        }
+        TextureAtlasSprite missing = atlas.missingSprite();
+        // flash 是粒子图集里唯一一张柔和的圆形光晕（32x32），最适合当通用粒子 ——
+        // 其余候选都有各自的形状特征：glow 是十字、spark_0/critical_hit 是 X、generic_0 是 2x2 小方块。
+        // 排在后面的只是图集换版本时的兜底。
+        for (String key : new String[] { "flash", "glow", "glitter_0", "generic_0" }) {
+            TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace(key));
+            if (candidate.contents() != missing.contents()) {
+                sprite = candidate;
+                spriteKey = "minecraft:" + key;
+                return candidate;
+            }
+        }
+        spriteKey = "missing";
+        sprite = missing;
+        return missing;
     }
 
     /**

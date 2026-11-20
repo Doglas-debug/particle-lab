@@ -2,79 +2,232 @@ package com.isgk.pc.client.engine;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.Arrays;
 import java.util.List;
 import net.minecraft.client.Camera;
-import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.particle.SingleQuadParticle;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.ParticleGroupRenderState;
+import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 
 /**
- * 自研引擎的渲染状态：把粒子快照成扁平数组，在 {@link #submit} 里自己写顶点。
+ * 自研引擎的渲染状态 —— P2″ 版：不再自己写顶点，而是把每颗粒子翻译成一行
+ * {@link QuadParticleRenderState#add} 的参数，交回原版 quad 粒子管线去执行。
  *
- * <p>与原版 `QuadParticleRenderState` 的分工正好相反 —— 原版在 extract 阶段就把每颗 quad 的
- * 四个角算成世界坐标（每颗 4 顶点 × 12 float + 2 int，每顶点一次 `Vector3f.rotate`），
- * 我们只存一份粒子快照，顶点在 submit 里现算。
+ * <h2>为什么改成这样</h2>
+ * P2′ 版本走 {@code submitCustomGeometry + RenderTypes.debugQuads()} 自建通道，实测在无光影时
+ * 比原版快一倍，但**只要开着光影就整条通道不画**：Iris 按 {@code RenderPipeline} 对象查覆盖表
+ * （{@code IrisPipelines.coreShaderMap}），我们的管线不在表里，查到 {@code program == null}
+ * 时直接跳过绘制，命名空间只影响日志级别。所以自建顶点着色器这条路和光影光照在架构上互斥 ——
+ * 不是配置问题，绕不过去。
  *
- * <p>第一版用的顶点格式是 {@code DefaultVertexFormat.POSITION_COLOR}（只有 Position 与 Color，
- * 没有 UV、没有 UV2）。这带来一个原版拿不到的效果：**完全不受光照图影响**。
- * 原版粒子走 `core/particle`，片元里 `vertexColor = Color * sample_lightmap(Sampler2, UV2)`，
- * 所以暗处的粒子必然变暗；我们这条管线的 `core/position_color` 直接把 Color 输出，
- * 颜色是多少就是多少。
+ * <p>而光影认得的是 {@code RenderPipelines.OPAQUE_PARTICLE / TRANSLUCENT_PARTICLE} 这两条，
+ * 它们被 {@code assignToMain(..., ShaderKey.PARTICLES)} 硬编码接管。要同时拿到光影光照和
+ * 「原版做不到的朝向」，唯一的入口就是 {@link QuadParticleRenderState}：
+ * 它接受完整四元数、任意 UV 矩形、任意 ARGB、任意 lightCoords，
+ * 然后由 {@code QuadParticleFeatureRenderer} 统一展开成顶点。**自由度在上游，执行在下游。**
+ *
+ * <h2>这条路换来了什么、丢掉了什么</h2>
+ * <ul>
+ *   <li>得到：光影光照（gbuffer 里正常参与阴影、体积光、泛光）、阴影贴图、正确的深度/OIT。</li>
+ *   <li>得到：任意朝向（四元数直填，不受 {@code FacingCameraMode} 的两个常量限制）。</li>
+ *   <li>失去：实例化 billboard。{@code QuadParticleRenderState} 仍在 CPU 上逐 quad 展开四角，
+ *       每颗粒子约 95~101 ns，十万颗就是 10 ms 量级。这是原版管线的物理上限，不是实现问题。</li>
+ * </ul>
  */
 public class EngineParticleRenderState implements ParticleGroupRenderState {
 
-    /** 相机相对坐标（x, y, z）+ 尺寸 + 自转角 + 朝向模式 + ARGB。每颗粒子占 7 个 float/int 位。 */
-    private float[] posX = new float[0];
-    private float[] posY = new float[0];
-    private float[] posZ = new float[0];
-    private float[] size = new float[0];
-    private float[] roll = new float[0];
-    private int[] mode = new int[0];
-    private int[] color = new int[0];
-    private int count;
+    /** 平躺时绕 X 轴转 90°：把基础 quad 所在的 XY 平面转到 XZ 平面。 */
+    private static final float HALF_PI = (float) (Math.PI / 2.0);
 
-    /** 复用同一个 PoseStack：`submitCustomGeometry` 会在提交时 `poseStack.last().copy()` 快照，所以可以反复用。 */
+    /**
+     * 原版的四元数粒子缓冲。它内部按 {@code SingleQuadParticle.Layer} 分桶
+     * （{@code HashMap<Layer, Storage>}，每颗 12 float + 2 int），
+     * {@code clear()} 只是把各桶的写指针归零，不释放内存，所以可以长期持有、每帧复用。
+     */
+    private final QuadParticleRenderState quad = new QuadParticleRenderState();
+
+    /** 逐颗复用的朝向四元数，避免每颗粒子 new 一个。 */
+    private final Quaternionf rotation = new Quaternionf();
+
+    /**
+     * 渲染通道选择：0 = 原版 quad 通道（{@code submitQuadParticleGroup}，默认），
+     * 1 = P2′ 自建通道（{@code submitCustomGeometry} + {@code RenderTypes.debugQuads()}，自己写顶点）。
+     *
+     * <p>存在的意义是让「两条通道在同一次运行里对比」成为可能 —— 尤其是证明
+     * 「自建通道在 Iris 光影下不画」。Iris 的 {@code MixinShaderManager_Overrides} 只对
+     * {@code IrisPipelines.coreShaderMap} 里登记过的管线换程序，不在表里的管线拿不到
+     * {@code program} 就直接跳过，所以那条路上什么都画不出来。这个开关能把那句话变成
+     * 一条可复现的指令，而不是只留在反编译结论里。
+     *
+     * <p>正式渲染永远走 0 号通道。
+     */
+    public static final int CHANNEL_QUAD = 0;
+    public static final int CHANNEL_CUSTOM = 1;
+
+    private static int channel = CHANNEL_QUAD;
+
+    public static void setChannel(int value) {
+        channel = value;
+    }
+
+    public static int channel() {
+        return channel;
+    }
+
+    /** 自建通道用的扁平快照（只有在 {@link #CHANNEL_CUSTOM} 下才会被填）。 */
+    private float[] rawX = new float[0];
+    private float[] rawY = new float[0];
+    private float[] rawZ = new float[0];
+    private float[] rawSize = new float[0];
+    private float[] rawRoll = new float[0];
+    private int[] rawMode = new int[0];
+    private int[] rawColor = new int[0];
+    private int rawCount;
+
+    /** 自建通道的 PoseStack；{@code submitCustomGeometry} 会在提交时 {@code last().copy()} 快照。 */
     private final PoseStack poseStack = new PoseStack();
 
     /**
-     * 把这一帧可见的粒子快照进扁平数组。相机相对坐标在这里一次算好，
-     * 因为渲染阶段拿不到 {@link Camera}（只有 {@link CameraRenderState}，而且它的 {@code pos}
-     * 字段在 extract 阶段之后才有意义 —— 直接用 extract 手里的 Camera 更可靠）。
+     * 把这一帧可见的粒子翻译进原版缓冲。
+     *
+     * <p>位置必须转成**相机相对坐标**（减 {@code camera.position()}）：原版 {@code extract}
+     * 也是这么做的，因为随后 {@code QuadParticleFeatureRenderer} 会用
+     * {@code DynamicTransforms}（模型视图矩阵）来变换这些顶点。少减这一下，粒子会飞出去
+     * 一个相机坐标的距离 —— 在原点附近看不出来，走远了才暴露。
+     *
+     * <p>{@code scale} 传 {@code size * 2}：{@link QuadParticleRenderState#add} 的 scale 是
+     * **全边长**（四角在 {@code ±0.5 * scale}），而 {@link EngineParticle#size()} 一直是
+     * 半边长（P2′ 自己写顶点时用的是 {@code ±size}）。乘 2 是为了让视觉尺寸保持不变。
      */
     public void capture(List<EngineParticle> particles, Camera camera, float partialTickTime) {
+        this.quad.clear();
         int n = particles.size();
-        this.ensureCapacity(n);
-        this.count = n;
+        if (n == 0) {
+            return;
+        }
         Vec3 cam = camera.position();
         for (int i = 0; i < n; i++) {
             EngineParticle p = particles.get(i);
-            this.posX[i] = (float) (p.lerpX(partialTickTime) - cam.x);
-            this.posY[i] = (float) (p.lerpY(partialTickTime) - cam.y);
-            this.posZ[i] = (float) (p.lerpZ(partialTickTime) - cam.z);
-            this.size[i] = p.size();
-            this.roll[i] = p.roll();
-            this.mode[i] = p.mode();
-            this.color[i] = packArgb(p.red(), p.green(), p.blue(), p.alphaValue());
+            this.rotationFor(p, camera);
+            this.quad.add(
+                    // TRANSLUCENT 而不是 OPAQUE：粒子要有 alpha 混合，而且这条 Layer
+                    // 自带 OIT_PARTICLE（顺序无关的半透明），叠得再多也不会互相切边。
+                    SingleQuadParticle.Layer.TRANSLUCENT,
+                    (float) (p.lerpX(partialTickTime) - cam.x),
+                    (float) (p.lerpY(partialTickTime) - cam.y),
+                    (float) (p.lerpZ(partialTickTime) - cam.z),
+                    this.rotation.x,
+                    this.rotation.y,
+                    this.rotation.z,
+                    this.rotation.w,
+                    p.size() * 2.0f,
+                    p.u0(),
+                    p.u1(),
+                    p.v0(),
+                    p.v1(),
+                    p.argb(),
+                    p.getLightCoords(partialTickTime));
         }
+        if (channel == CHANNEL_CUSTOM) {
+            this.snapshotRaw(particles, cam, partialTickTime);
+        }
+    }
+
+    /** 自建通道用的扁平快照：只存位置/尺寸/自转/朝向/颜色，顶点在 submit 里现算。 */
+    private void snapshotRaw(List<EngineParticle> particles, Vec3 cam, float partialTickTime) {
+        int n = particles.size();
+        this.ensureRawCapacity(n);
+        for (int i = 0; i < n; i++) {
+            EngineParticle p = particles.get(i);
+            this.rawX[i] = (float) (p.lerpX(partialTickTime) - cam.x);
+            this.rawY[i] = (float) (p.lerpY(partialTickTime) - cam.y);
+            this.rawZ[i] = (float) (p.lerpZ(partialTickTime) - cam.z);
+            this.rawSize[i] = p.size();
+            this.rawRoll[i] = p.roll();
+            this.rawMode[i] = p.mode();
+            this.rawColor[i] = p.argb();
+        }
+        this.rawCount = n;
+    }
+
+    private void ensureRawCapacity(int needed) {
+        if (this.rawX.length >= needed) {
+            return;
+        }
+        int capacity = Math.max(needed, Math.max(16, this.rawX.length * 2));
+        this.rawX = new float[capacity];
+        this.rawY = new float[capacity];
+        this.rawZ = new float[capacity];
+        this.rawSize = new float[capacity];
+        this.rawRoll = new float[capacity];
+        this.rawMode = new int[capacity];
+        this.rawColor = new int[capacity];
     }
 
     @Override
     public void clear() {
-        this.count = 0;
+        this.quad.clear();
+        this.rawCount = 0;
     }
 
+    /**
+     * 按 {@link EngineParticle#mode()} 算朝向四元数。
+     *
+     * <p>基础 quad 在 XY 平面（z = 0），法线指向 +Z，所以「朝向」就是把 +Z 转到目标方向。
+     * 原版只给两档（{@code LOOKAT_XYZ} 正对相机 / {@code LOOKAT_Y} 只保留偏航），
+     * 这里能表达任意朝向 —— 这正是 P2″ 相对原版粒子类的增益。
+     */
+    private void rotationFor(EngineParticle particle, Camera camera) {
+        switch (particle.mode()) {
+            case EngineParticles.MODE_BILLBOARD ->
+                    // 正对相机：直接拿相机的旋转。等价于原版 LOOKAT_XYZ。
+                    this.rotation.set(camera.rotation());
+            case EngineParticles.MODE_UPRIGHT ->
+                    // 竖直平面，绕 Y 轴自转：从单位四元数起转，不跟随相机。
+                    // 这在正上方俯视时会退化成一条线，代价换的是「像一片会转的纸」的观感。
+                    this.rotation.identity().rotateY(particle.roll());
+            default ->
+                    // 平躺在 XZ 平面：先把 XY 平面绕 X 转 90°（Y 轴 → Z 轴），再绕 Y 自转。
+                    // 注意旋转顺序：rotateX 在前、rotateY 在后，等价于 body-fixed 的 Y 轴自转。
+                    this.rotation.identity().rotateX(HALF_PI).rotateY(particle.roll());
+        }
+    }
+
+    /**
+     * 交给原版的 quad 粒子渲染器。
+     *
+     * <p>{@code submitQuadParticleGroup} 会在 {@code SubmitNodeCollection} 里落一个
+     * {@code ParticleSubmit}，最终由 {@code QuadParticleFeatureRenderer} 执行 —— 那条管线
+     * 就是 {@code RenderPipelines.TRANSLUCENT_PARTICLE}，在 Iris 的覆盖表里，
+     * 所以光影开着时走的是光影包的粒子程序，光照、阴影、泛光全都正常。
+     */
     @Override
     public void submit(SubmitNodeCollector collector, CameraRenderState camera) {
-        int n = this.count;
+        if (channel == CHANNEL_CUSTOM) {
+            this.submitCustom(collector);
+            return;
+        }
+        if (this.quad.isEmpty()) {
+            return;
+        }
+        collector.submitQuadParticleGroup(this.quad);
+    }
+
+    /**
+     * P2′ 通道：自己算顶点、走 {@code submitCustomGeometry}。
+     *
+     * <p>顶点格式 {@code POSITION_COLOR} 没有 UV2，所以不受光照图影响 —— 暗处的粒子不会变暗。
+     * 这正是它在光影下失效之外的另一半差别：拿不到光照，也就谈不上"光影的光照感"。
+     */
+    private void submitCustom(SubmitNodeCollector collector) {
+        int n = this.rawCount;
         if (n == 0) {
             return;
         }
-        // debugQuads() = QUADS 图元 + POSITION_COLOR + 半透明混合 + 不剔除 + sortOnUpload + 配好 OIT。
-        // 不自己建 RenderType 的理由：RenderType.create 是包内可见，要么 @Invoker mixin 要么反射，
-        // 而本项目没开 --add-opens。第一版复用原版这条已注册的管线就够了。
         collector.submitCustomGeometry(this.poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
             for (int i = 0; i < n; i++) {
                 this.writeQuad(buffer, i);
@@ -82,76 +235,34 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         });
     }
 
-    /**
-     * 写一颗粒子的四个顶点。
-     *
-     * <p>两种朝向都是原版画不出来的：原版 `SingleQuadParticle$FacingCameraMode` 只有
-     * LOOKAT_XYZ（球面朝向相机）与 LOOKAT_Y（绕 Y 轴朝向相机）两个常量，无论怎么选，
-     * quad 永远正对相机。平躺的 quad 在侧面看是一条线，竖立的 quad 在正上方看是一条线，
-     * 这两种「会消失的平面」原版拿不到。
-     */
     private void writeQuad(VertexConsumer buffer, int i) {
-        float cx = this.posX[i];
-        float cy = this.posY[i];
-        float cz = this.posZ[i];
-        float s = this.size[i];
-        int argb = this.color[i];
-
-        if (this.mode[i] == EngineParticles.MODE_FLAT) {
+        float cx = this.rawX[i];
+        float cy = this.rawY[i];
+        float cz = this.rawZ[i];
+        float s = this.rawSize[i];
+        int argb = this.rawColor[i];
+        float cos = (float) Math.cos(this.rawRoll[i]);
+        float sin = (float) Math.sin(this.rawRoll[i]);
+        float ax = cos * s;
+        float az = sin * s;
+        if (this.rawMode[i] == EngineParticles.MODE_FLAT) {
             // 躺在 XZ 平面上，绕 Y 轴自转
-            float cos = (float) Math.cos(this.roll[i]);
-            float sin = (float) Math.sin(this.roll[i]);
-            float ax = cos * s;
-            float az = sin * s;
-            // 另一条边与 (ax, az) 正交：(−sin, cos) * s
             float bx = -sin * s;
             float bz = cos * s;
-            vertex(buffer, cx - ax - bx, cy, cz - az - bz, argb);
-            vertex(buffer, cx + ax - bx, cy, cz + az - bz, argb);
-            vertex(buffer, cx + ax + bx, cy, cz + az + bz, argb);
-            vertex(buffer, cx - ax + bx, cy, cz - az + bz, argb);
+            quadVertex(buffer, cx - ax - bx, cy, cz - az - bz, argb);
+            quadVertex(buffer, cx + ax - bx, cy, cz + az - bz, argb);
+            quadVertex(buffer, cx + ax + bx, cy, cz + az + bz, argb);
+            quadVertex(buffer, cx - ax + bx, cy, cz - az + bz, argb);
         } else {
             // 竖直平面，绕 Y 轴自转到某个固定朝向（不做相机跟随，所以侧看会变成一条线）
-            float cos = (float) Math.cos(this.roll[i]);
-            float sin = (float) Math.sin(this.roll[i]);
-            float ax = cos * s;
-            float az = sin * s;
-            vertex(buffer, cx - ax, cy - s, cz - az, argb);
-            vertex(buffer, cx + ax, cy - s, cz + az, argb);
-            vertex(buffer, cx + ax, cy + s, cz + az, argb);
-            vertex(buffer, cx - ax, cy + s, cz - az, argb);
+            quadVertex(buffer, cx - ax, cy - s, cz - az, argb);
+            quadVertex(buffer, cx + ax, cy - s, cz + az, argb);
+            quadVertex(buffer, cx + ax, cy + s, cz + az, argb);
+            quadVertex(buffer, cx - ax, cy + s, cz - az, argb);
         }
     }
 
-    private static void vertex(VertexConsumer buffer, float x, float y, float z, int argb) {
+    private static void quadVertex(VertexConsumer buffer, float x, float y, float z, int argb) {
         buffer.addVertex(x, y, z).setColor(argb);
-    }
-
-    private static int packArgb(float r, float g, float b, float a) {
-        int ai = clamp255(a);
-        int ri = clamp255(r);
-        int gi = clamp255(g);
-        int bi = clamp255(b);
-        return (ai << 24) | (ri << 16) | (gi << 8) | bi;
-    }
-
-    private static int clamp255(float v) {
-        int i = (int) (v * 255.0f);
-        return i < 0 ? 0 : Math.min(i, 255);
-    }
-
-    private void ensureCapacity(int n) {
-        if (this.posX.length >= n) {
-            return;
-        }
-        // 按需翻倍，避免每帧重新分配；16 万颗粒子也只是 6 个 640KB 的数组
-        int cap = Math.max(n, Math.max(1024, this.posX.length * 2));
-        this.posX = Arrays.copyOf(this.posX, cap);
-        this.posY = Arrays.copyOf(this.posY, cap);
-        this.posZ = Arrays.copyOf(this.posZ, cap);
-        this.size = Arrays.copyOf(this.size, cap);
-        this.roll = Arrays.copyOf(this.roll, cap);
-        this.mode = Arrays.copyOf(this.mode, cap);
-        this.color = Arrays.copyOf(this.color, cap);
     }
 }
