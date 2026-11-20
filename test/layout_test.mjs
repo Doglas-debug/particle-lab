@@ -302,6 +302,8 @@ for (const id of ['shape-panel', 'id="command"']) {
   else bad('渐变默认首尾相接', 'tintLoop 默认 true 才是闭环；默认 false 会让闭合形状上留一道接缝');
 
   // 方向必须用出生偏移 dx/dy/dz。按当前位置写（x/|x|）在速度累加下是正反馈。
+  // 例外是有界散开：它的目标半径随相位往返，跟随力必须沿**当前**半径方向，
+  // 走出生方向会与自转耦合共振（实测 900 tick 从 12.6 炸到 3.6e19）。
   if (/vx=vx\+dx\/gr\*/.test(code) || /vx=vx\+dx\*bw/.test(code)) {
     ok('径向方向取出生偏移（dx/gr）');
   } else {
@@ -309,6 +311,48 @@ for (const id of ['shape-panel', 'id="command"']) {
   }
   if (/gr=max\(gr,0\.0001\)/.test(code)) ok('径向长度有下限（防 NaN）');
   else bad('径向长度有下限', '形状中心那颗偏移为 0，除它会得到 NaN，那颗粒子会直接死掉');
+}
+
+// --- 有界散开：散开范围与胀缩节奏 -----------------------------------------
+
+{
+  // 单向散开没有上界，跑久了会把整团推到很远（实测 1500 tick 从 12.6 涨到 110）。
+  // 用户要的是「涨到一定大小后收缩回来再重新散开」。四种子方案里只有相位跟随
+  // 可用：三阶跟随相位滞后更大（峰从 t≈63 推到 t≈75）、硬截断会塌成一层壳、
+  // destory 是永久死亡不重生（实测 3497 颗全灭）。
+  const shapes2 = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const code2 = shapes2.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\//.test(l)).join('\n');
+  const cd2 = code2.match(/export const COMMON_DEFAULTS = \{([\s\S]*?)\n\};/);
+
+  if (cd2 && /spreadRange:\s*0,/.test(cd2[1])) ok('默认不限散开范围（spreadRange=0）');
+  else bad('默认不限散开范围', 'spreadRange 默认必须是 0，否则老指令的散开会从单向变成往返');
+  if (cd2 && /spreadFreq:\s*0\.05,/.test(cd2[1])) ok('默认胀缩节奏 0.05');
+  else bad('默认胀缩节奏', 'spreadFreq 默认 0.05 与 spreadRange=0 配套，改了两者会一起变');
+
+  // 有界跟随必须沿当前半径方向：x/cr2，不能是 dx/gr。
+  if (/vx=vx\+x\/cr2\*er\*/.test(code2)) ok('有界散开沿当前半径方向（x/cr2）');
+  else bad('有界散开沿当前半径方向', '必须用 x/cr2；用 dx/gr 会与自转共振，实测 900 tick 炸到 3.6e19');
+  if (/tr=gr\*\(1\+/.test(code2) && /kk=0\.5-0\.5\*cos\(t\*/.test(code2)) {
+    ok('散开范围用余弦在 gr 与 gr*range 之间往返');
+  } else {
+    bad('散开范围用余弦往返', '目标半径要在出生半径与出生半径*范围之间平滑往返，不能硬截断');
+  }
+
+  // lightarm 的亮度段不能再自己算 fade——它曾经覆盖掉 growOutward 段算好的 alpha，
+  // 导致「修好了」但生成出来的指令里还是旧公式。
+  const armSeg = code2.match(/const light =[\s\S]*?`size=/);
+  if (armSeg && !/sqrt\(x\*x\+y\*y\+z\*z\)\/max\(/.test(armSeg[0])) {
+    ok('光的旋臂亮度段不再算半径比 fade');
+  } else {
+    bad('光的旋臂亮度段不再算半径比 fade', '两处都写 alpha，后者赢；fade 要交给 growOutward 段统一处理');
+  }
+
+  // 底噪上限必须够亮：0.14 顶格换算成 alpha 只有 9%~16%，等于看不见。
+  const hazeSpec = code2.match(/\{ key: 'haze',[\s\S]*?\}/);
+  const hazeMax = hazeSpec && Number((hazeSpec[0].match(/max:\s*([\d.]+)/) || [])[1]);
+  if (hazeMax >= 0.4) ok(`星尘底噪上限够亮（max=${hazeMax}）`);
+  else bad('星尘底噪上限够亮', `max 是 ${hazeMax}，换算成 alpha 只有 ~${(hazeMax * 0.9 * 100).toFixed(0)}%，用户会说看不见`);
 }
 
 // --- 参数面板的控件种类 ---------------------------------------------------
@@ -389,12 +433,21 @@ for (const id of ['shape-panel', 'id="command"']) {
   if (/a=sin\(t\*127\.1\+3\.7\)/.test(code)) ok('填充哈希用 t');
   else bad('填充哈希用 t', 'grid/random/spiral 三支没有 k，用 k 会生成引用未定义变量的指令');
 
-  // 散开变淡：默认 0（老指令不变），且必须按出生半径做基准。
-  // 直接按当前半径算会把整个形状压暗，而不是只压散出去的那批。
+  // 散开变淡：默认 0（老指令不变），且要按**爆发进度**算而不是按半径比。
+  //
+  // 半径比那版有两个毛病：①散开无界时 rr/br 会涨到几十倍，max(...,0.15) 把整团
+  // （含底噪）一起压到下限；②它与 lightarm 亮度段各写一次 alpha，后者覆盖前者。
+  // 改成按 `pr=1-(0.5-0.5*cos(t*w))` 的相位后，只在「炸开的那半个周期」变暗，
+  // 收回来时亮度必然回到 1（实测 t=125 时 alpha 全部回 1.00）。
   if (/^\s*burstFade:\s*0,/m.test(code)) ok('burstFade 默认 0');
   else bad('burstFade 默认 0', '默认非 0 会让 18 个形状的默认指令全变');
-  if (/rr\/br-1/.test(code)) ok('变淡按出生半径做基准');
-  else bad('变淡按出生半径做基准', '按当前半径算会把整个形状压暗，不是只压散出去的那批');
+  if (/pr=1-\(0\.5-0\.5\*cos\(t\*/.test(code) && /alpha=max\(1-\$\{f\}\*pr/.test(code)) {
+    ok('变淡按爆发进度（相位）而不是半径比');
+  } else {
+    bad('变淡按爆发进度而不是半径比', '半径比在散开无界时会把整团（含底噪）压到下限');
+  }
+  if (!/rr\/br-1/.test(code)) ok('旧的半径比 fade 已清除');
+  else bad('旧的半径比 fade 已清除', 'lightarm 亮度段里的旧公式会覆盖新 alpha，修复等于没生效');
   if (/add\(['"]motion['"],\s*this\._slider\('burstFade'/.test(uiCode)) ok('散开变淡挂到面板');
   else bad('散开变淡挂到面板', 'COMMON_DEFAULTS 加了 burstFade 却没入口，参数改不了');
 }

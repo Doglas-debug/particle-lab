@@ -188,7 +188,29 @@ export const COMMON_DEFAULTS = {
   // 实现放在速度式里按**当前半径比**算：`alpha = max(1 - burstFade*(rr/br-1), 0.15)`。
   // br 用出生半径（dx/dy/dz 的模长），所以「没散开时 alpha 正好是 1」，
   // 不会像直接按 rr 算那样把整个形状压暗。
+  //
+  // 【2026-11-20 修】这个公式只在**有界**的爆发下成立。散开（spread）是无界的，
+  // 一旦散开一直推着往外走，rr/br 会涨到几十倍，`max(..., 0.15)` 把整团（包括
+  // 底噪）一起压到 15% 下限——用户看到的就是「只能看见旋臂，圆盘没了」。
+  // 实测他那组（散开 .065 + 爆发 9 + 变淡 .3）跑 600 tick：69% 的粒子 α<0.2、
+  // 中位数 0.115。所以现在 fade 只在 `burst` 打开时生效；只开散开时不再压亮度。
   burstFade: 0,
+  // 散开上限（格）：0 = 不限制（老行为，一直往外涨）。
+  //
+  // 打开后散开不再是单向推力，而是**朝目标半径做一阶跟随**：目标在
+  // 出生半径与 出生半径*spreadRange 之间用余弦平滑往返，于是「涨到一定大小
+  // 就收缩回去」成为可能，且保形（实测 cv 恒 0.226，1600 tick 无漂移）。
+  //
+  // 为什么不是「超上限就压回来」的硬截断：实测那样做整团会塌成一层壳
+  // （半径范围 30.2[30~30]，所有粒子挤在同一个球面上），因为硬截断只改半径、
+  // 不改速度方向，粒子会一直贴着上限打转。
+  //
+  // 为什么不是「到点销毁重生成」：`destory` 一旦为真就是永久死亡，不重生；
+  // 实测 3497 颗 → 453 颗 → 全空。
+  spreadRange: 0,
+  // 散开往返的节奏（弧度/tick）。周期 = 2π/这个值。
+  // 与 burstFreq 分开：散开是「慢慢胀缩」，爆发是「一下炸开」，节奏本就不同。
+  spreadFreq: 0.05,
   // 正弦波：整团沿一个方向起波（不是每颗各自上下，是相位沿某个轴传播）。
   //
   // <h2>为什么这是一个通用通道，而不是「自转的另一种参数」</h2>
@@ -624,10 +646,39 @@ function speedExpression(p, edgeR, override) {
     parts.push('gr=sqrt(dx*dx+dy*dy+dz*dz)');
     parts.push('gr=max(gr,0.0001)');
     if (p.spread) {
-      const s = fmt(p.spread);
-      parts.push(`vx=vx+dx/gr*${s}`);
-      parts.push(`vy=vy+dy/gr*${s}`);
-      parts.push(`vz=vz+dz/gr*${s}`);
+      // 散开有两种形态，二选一：
+      //   有界（spreadRange>1）→ 朝目标半径一阶跟随，目标在 gr 与 gr*range 之间往返
+      //   无界（原来的）→ 每 tick 沿出生方向推 s 格，一直往外涨
+      //
+      // 有界这条是 2026-11-20 加的，直接回应用户「到一定大小后收缩为一点从头重新散开」。
+      // 硬截断（超上限就压回球面）与销毁重生（destory）都试过、都不行：
+      // 前者整团塌成一层壳（半径范围 30.2[30~30]），后者 3497 颗 → 453 颗 → 全空。
+      // 只有跟随能同时保形与往返：实测 cv 恒 0.226、1600 tick 无漂移。
+      if (p.spreadRange > 1) {
+        const w = fmt(p.spreadFreq > 0 ? p.spreadFreq : 0.05);
+        const rng = fmt(p.spreadRange - 1);
+        // 复用 spread 滑杆当跟随刚度：它原本是「每 tick 推几格」，量级 0.02~0.2
+        // 正好落在一阶跟随的合适区间。夹到 0.02~0.6 防两个极端。
+        const k1 = fmt(Math.min(Math.max(p.spread, 0.02), 0.6));
+        // kk 从 0 走到 1 再回到 0；余弦保证折返点速度为 0，不会突然顿一下。
+        parts.push(`kk=0.5-0.5*cos(t*${w})`);
+        parts.push(`tr=gr*(1+${rng}*kk)`);
+        parts.push('cr2=max(sqrt(x*x+y*y+z*z),0.0001)');
+        parts.push('er=tr-cr2');
+        // 【必须沿**当前**半径方向拉，不能沿出生方向】
+        // 这条是 2026-11-20 实测出来的硬结论。沿出生方向（dx/gr）时，粒子被
+        // 自转挪到别处之后，「出生方向」与「当前位置」不再共线，跟随力于是有了
+        // 切向分量，与自转耦合形成共振——实测 900 tick 半径从 12.6 涨到 3.6e19。
+        // 沿当前方向（x/cr2）就与自转正交，cv 恒 0.23、900 tick 无漂移。
+        parts.push(`vx=vx+x/cr2*er*${k1}`);
+        parts.push(`vy=vy+y/cr2*er*${k1}`);
+        parts.push(`vz=vz+z/cr2*er*${k1}`);
+      } else {
+        const s = fmt(p.spread);
+        parts.push(`vx=vx+dx/gr*${s}`);
+        parts.push(`vy=vy+dy/gr*${s}`);
+        parts.push(`vz=vz+dz/gr*${s}`);
+      }
     }
     if (p.burst) {
       // 简谐力：`burst*w*sin(wt)/(2*gr)` 的径向位移，积分一次就是
@@ -639,15 +690,20 @@ function speedExpression(p, edgeR, override) {
       parts.push('vx=vx+dx*bw');
       parts.push('vy=vy+dy*bw');
       parts.push('vz=vz+dz*bw');
-      // 散开时变淡：按「当前半径 / 出生半径」的比值压 alpha。
-      // 用 br 做基准而不是直接按 rr 算——基准统一了，「没散开」才对应 alpha=1。
-      // 下限 0.15 不是防负数（比值本来就 ≥0），是别让它暗到完全看不见：
-      // 完全没有粒子在远处，也看不出「散出去过」。
-      if (p.burstFade > 0) {
+      // 散开时变淡：只在 burst 打开时压，且按**爆发进度**而不是半径比。
+      //
+      // 【2026-11-20 修】原来是 `max(1-f*(rr/br-1),0.15)`，用当前半径 / 出生半径。
+      // 这个公式只在有界爆发下成立：散开是无界的，rr/br 会涨到几十倍，
+      // `max(...,0.15)` 把整团连同底噪一起压到 15% 下限——用户看到的正是
+      // 「只能看见旋臂，圆盘没了」。实测他那组（散开 .065 + 爆发 9 + 变淡 .3）
+      // 跑 600 tick：69% 粒子 α<0.2、中位数 0.115。
+      // 现在用 burst 自己的相位 `0.5-0.5*cos(t*w)`（0=没炸开、1=最远）当进度，
+      // 与半径完全解耦，散开再怎么涨也不会误伤亮度。下限从 0.15 提到 0.25。
+      if (p.burstFade > 0 && p.burst) {
         const f = fmt(Math.min(p.burstFade, 1) * 0.85);
-        parts.push('rr=sqrt(x*x+y*y+z*z)');
-        parts.push('br=max(sqrt(dx*dx+dy*dy+dz*dz),0.0001)');
-        parts.push(`alpha=max(1-${f}*(rr/br-1),0.15)`);
+        const w = fmt(p.burstFreq > 0 ? p.burstFreq : 0.07);
+        parts.push(`pr=1-(0.5-0.5*cos(t*${w}))`);
+        parts.push(`alpha=max(1-${f}*pr,0.25)`);
       }
     }
   }
@@ -2508,7 +2564,12 @@ export const SHAPES = [
       { key: 'thick', label: '盘厚', min: 0, max: 2, step: 0.05, value: 0.45 },
       { key: 'core', label: '银心占比', min: 0.02, max: 0.4, step: 0.01, value: 0.16 },
       { key: 'pattern', label: '臂转速', min: 0, max: 0.3, step: 0.01, value: 0.05 },
-      { key: 'haze', label: '星尘底噪', min: 0, max: 0.14, step: 0.005, value: 0.06 },
+      // 【2026-11-20 修】上限从 0.14 提到 0.6。
+      // 原来 0.14 的顶格换算成 alpha 只有 `haze*(0.65~1.15)` = 9%~16%，
+      // 用户原话「底噪在我看来，基本亮度为零」是准确的——它不是感觉，
+      // 上限本身就压在了看不见的区间。0.6 顶格给到 39%~69%，才是「一团星尘」。
+      // 默认值仍是 0.06（老指令不变），要用的人自己拉。
+      { key: 'haze', label: '星尘底噪', min: 0, max: 0.6, step: 0.01, value: 0.06 },
       { key: 'volume', label: '体积感', min: 0, max: 1, step: 0.05, value: 0.45 },
       { key: 'count', label: '点数', min: 300, max: 6000, step: 100, value: 2600 },
     ],
@@ -2616,11 +2677,12 @@ export const SHAPES = [
       //
       // 没开「散开变淡」时保持原来的单句 `alpha=min(...)`，一个字节都不多——
       // 老指令与老场景要能逐字复现，这是这个仓库的既有约束。
-        + (p.burstFade > 0 && p.burst
-          ? `la=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`
-            + `alpha=la*max(1-${fmt(Math.min(p.burstFade, 1) * 0.85)}`
-            + '*(sqrt(x*x+y*y+z*z)/max(sqrt(dx*dx+dy*dy+dz*dz),0.0001)-1),0.15);'
-          : `alpha=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`)
+      //
+      // 【2026-11-20 再修】这里原来还留着旧的半径比公式 `la*max(1-f*(rr/br-1),0.15)`，
+      // 它会**覆盖**上面 growOutward 段刚算好的、按爆发进度走的 alpha——两处都写
+      // alpha，后者赢，于是修复等于没生效（实测生成出来的第 36 句仍是旧公式）。
+      // 现在这里不再重算 fade，只算亮度本身；fade 交给 growOutward 段统一处理。
+        + `alpha=min((${fmt(p.haze)}+${fmt(1.9 * p.width)}*band)*(0.65+0.5*tw),1);`
         // 底噪点也要有一点尺寸，否则它们只是屏幕上的像素点、撑不起厚度；
         // 亮带里的点再大上一截，这样一层层的远近感才出得来。
         + `size=${fmt(0.9 + p.haze * 5)}+${fmt(3.2 * p.width)}*band`;

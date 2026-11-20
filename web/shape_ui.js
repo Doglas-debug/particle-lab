@@ -652,6 +652,18 @@ export class ShapeUI {
     // 单位都写成**格**：spread 是每 tick 多少格，burst 是最远散开多少格。
     // 用户看到的是「散开速度」和「爆发幅度」，不该让他自己换算弧度。
     add('motion', this._slider('spread', { label: '径向散开', min: 0, max: 0.2, step: 0.005 }));
+    // 「散开范围」把单向散开变成有界胀缩：0 关（还是原来那样一直往外），
+    // 1.5 就是最远散到 1.5 倍半径再收回来。它跟下面的「爆发幅度」是两条独立通道，
+    // 可以同时开（爆发是简谐呼吸、散开范围是慢胀缩），也可以只开一个。
+    const rangeWrap = this._slider('spreadRange', { label: '散开范围', min: 0, max: 4, step: 0.1 });
+    add('motion', rangeWrap);
+    // 「胀缩节奏」只在范围 > 1（= 真的开了）时出现，所以拉起来要重绘面板。
+    rangeWrap.querySelector('input[type=range]')?.addEventListener('change', () => {
+      queueMicrotask(() => this._renderPanel());
+    });
+    if (Number(this.values.spreadRange) > 1) {
+      add('motion', this._slider('spreadFreq', { label: '胀缩节奏', min: 0.01, max: 0.2, step: 0.01 }));
+    }
     const burstWrap = this._slider('burst', { label: '爆发幅度', min: 0, max: 30, step: 1 });
     add('motion', burstWrap);
     // 「散开变淡」只在爆发非 0 时出现，所以拉起来之后要重绘面板——
