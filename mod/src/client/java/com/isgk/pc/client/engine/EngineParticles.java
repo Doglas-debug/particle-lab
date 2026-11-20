@@ -107,16 +107,22 @@ public final class EngineParticles {
             // 否则两万颗等大等亮的粒子会叠成一块均匀的色斑。
             float polar = (float) Math.abs(cosPhi);          // 1 = 极点，0 = 赤道
             float grain = 0.80f + 0.40f * noise(i, 2);       // 每颗的大小扰动
-            p.setSize((0.155f - 0.065f * polar) * grain * (float) sizeScale);
+            p.setSize((0.062f - 0.022f * polar) * grain * (float) sizeScale);
             p.setLightMode(lightMode);
             p.setUv(u0, u1, v0, v1);
+            // 呼吸：每颗粒子沿自己那条半径缓慢进出，相位各不相同。
+            // 幅度 9%、周期约 6 秒 —— 只在整体上"涌动"，不会让球壳散架。
+            p.setOrbit(center.x, center.y, center.z,
+                    sinPhi * Math.cos(theta), cosPhi, sinPhi * Math.sin(theta),
+                    shell, (float) (noise(i, 4) * Math.PI * 2.0), 0.14f, 0.05f);
             // 冷极（淡青）→ 赤道（金橙）→ 暖极（品红）的三段渐变，再叠一点逐颗色相扰动。
             // 不用 HSV 绕圈：色相环首尾都是红，贴在球面上就是一道接缝，
             // 而那道接缝在球壳正对相机时正好落在画面中央，整颗球看着就是一团红。
             // 色相沿南北极走（k 从 0 到 1），不是沿 |cosPhi| —— 球面上 |cosPhi| 大部分区域都接近 1，
             // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
             float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
-            p.setColor(rampColor((float) k + hueJitter, 0.42f + 0.38f * (float) sinPhi));
+            p.setColor(rampColor((float) k + hueJitter, 0.80f + 0.20f * (float) sinPhi,
+                    0.30f + 0.20f * (float) sinPhi));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;
@@ -160,7 +166,7 @@ public final class EngineParticles {
         // flash 是粒子图集里唯一一张柔和的圆形光晕（32x32），最适合当通用粒子 ——
         // 其余候选都有各自的形状特征：glow 是十字、spark_0/critical_hit 是 X、generic_0 是 2x2 小方块。
         // 排在后面的只是图集换版本时的兜底。
-        for (String key : new String[] { "flash", "glow", "glitter_0", "generic_0" }) {
+        for (String key : new String[] { "flash", "glitter_7", "glow", "spark_0" }) {
             TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace(key));
             if (candidate.contents() != missing.contents()) {
                 sprite = candidate;
@@ -186,7 +192,7 @@ public final class EngineParticles {
      * <p>用 RGB 插值而不是 HSV 绕圈 —— HSV 的色相环首尾都是红，贴在球面上就是一道接缝，
      * 而那道接缝在球壳正对相机时正好落在画面中央。
      */
-    private static int rampColor(float polar, float alpha) {
+    private static int rampColor(float polar, float alpha, float whiten) {
         float t = Math.max(0.0f, Math.min(1.0f, polar));
         float r;
         float g;
@@ -204,6 +210,12 @@ public final class EngineParticles {
             g = lerp(0.66f, 0.18f, u);
             b = lerp(0.10f, 0.58f, u);
         }
+        // 向白混：颜色越接近白，光影的泛光越容易把它当成发光体。
+        // 原版 end_rod 的自发光感不是靠"亮"，是靠 near-white + 全亮光照图 + 小尺寸光点。
+        float w = Math.max(0.0f, Math.min(1.0f, whiten));
+        r = lerp(r, 1.0f, w);
+        g = lerp(g, 1.0f, w);
+        b = lerp(b, 1.0f, w);
         int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
         return (a << 24)
                 | (Math.round(r * 255.0f) << 16)

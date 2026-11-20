@@ -113,28 +113,69 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         for (int i = 0; i < n; i++) {
             EngineParticle p = particles.get(i);
             this.rotationFor(p, camera);
-            this.quad.add(
-                    // TRANSLUCENT 而不是 OPAQUE：粒子要有 alpha 混合，而且这条 Layer
-                    // 自带 OIT_PARTICLE（顺序无关的半透明），叠得再多也不会互相切边。
-                    SingleQuadParticle.Layer.TRANSLUCENT,
-                    (float) (p.lerpX(partialTickTime) - cam.x),
-                    (float) (p.lerpY(partialTickTime) - cam.y),
-                    (float) (p.lerpZ(partialTickTime) - cam.z),
-                    this.rotation.x,
-                    this.rotation.y,
-                    this.rotation.z,
-                    this.rotation.w,
-                    p.size() * 2.0f,
-                    p.u0(),
-                    p.u1(),
-                    p.v0(),
-                    p.v1(),
-                    p.argb(),
-                    p.getLightCoords(partialTickTime));
+            this.addGlow(p, cam, partialTickTime);
         }
         if (channel == CHANNEL_CUSTOM) {
             this.snapshotRaw(particles, cam, partialTickTime);
         }
+    }
+
+    /**
+     * 一颗粒子画三层 quad：外晕、内晕、核心。
+     *
+     * <p>这是做出"自发光的柔光"唯一靠得住的办法。原版粒子一颗只能是"一张贴图乘一个颜色"，
+     * 边缘就是贴图的边缘；而我们能对同一位置提交任意多个 quad —— 于是可以用三层不同大小、
+     * 不同 alpha 的同心 quad 叠出「中心亮、向外快速衰减到透明」的径向亮度曲线。
+     * 贴图本身的马赛克被外圈那层大而淡的晕盖住，看起来就是一团光而不是一个圆片。
+     *
+     * <p>三层共用一个朝向四元数，三层同心，所以不会出现错位。
+     * 渲染量变成三倍，但粒子数不变 —— 五千颗仍然是五千颗的数据。
+     */
+    private void addGlow(EngineParticle p, Vec3 cam, float partialTickTime) {
+        float x = (float) (p.lerpX(partialTickTime) - cam.x);
+        float y = (float) (p.lerpY(partialTickTime) - cam.y);
+        float z = (float) (p.lerpZ(partialTickTime) - cam.z);
+        float qx = this.rotation.x;
+        float qy = this.rotation.y;
+        float qz = this.rotation.z;
+        float qw = this.rotation.w;
+        float u0 = p.u0();
+        float u1 = p.u1();
+        float v0 = p.v0();
+        float v1 = p.v1();
+        int light = p.getLightCoords(partialTickTime);
+        float base = p.size();          // 半边长；quad.add 的 scale 是全边长
+        float r = p.red();
+        float g = p.green();
+        float b = p.blue();
+        float a = p.alphaValue();
+        // 外晕：大而极淡，负责把贴图的硬边揉开
+        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                base * 9.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.22f), light);
+        // 内晕：中等大小，颜色最饱和的一层，是「光晕」的主体
+        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                base * 2.6f, u0, u1, v0, v1, pack(r, g, b, a * 0.55f), light);
+        // 核心：小而近白，负责"自发光"的那一点亮
+        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                base * 1.2f, u0, u1, v0, v1,
+                pack(lerp(r, 1.0f, 0.62f), lerp(g, 1.0f, 0.62f), lerp(b, 1.0f, 0.62f),
+                        Math.min(1.0f, a * 1.25f)), light);
+    }
+
+    private static int pack(float r, float g, float b, float a) {
+        int ai = Math.round(Math.max(0.0f, Math.min(1.0f, a)) * 255.0f);
+        return (ai << 24)
+                | (Math.round(clamp01(r) * 255.0f) << 16)
+                | (Math.round(clamp01(g) * 255.0f) << 8)
+                | Math.round(clamp01(b) * 255.0f);
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0.0f, Math.min(1.0f, v));
+    }
+
+    private static float lerp(float from, float to, float t) {
+        return from + (to - from) * t;
     }
 
     /** 自建通道用的扁平快照：只存位置/尺寸/自转/朝向/颜色，顶点在 submit 里现算。 */

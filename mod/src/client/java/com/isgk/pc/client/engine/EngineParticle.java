@@ -75,12 +75,54 @@ public class EngineParticle extends Particle {
         this.zd = 0.0;
     }
 
+    /** 呼吸：绕中心点的归一化方向，长度 1。{x,y,z} 与 {@link #shellRadius} 一起决定位置。 */
+    private double dirX;
+    private double dirY;
+    private double dirZ;
+    private double shellRadius;
+    private float phase;
+    private float breatheAmplitude;
+    private float breatheSpeed;
+
+    /**
+     * 让粒子绕 {@code center} 呼吸：位置 = center + dir * radius * (1 + amp*sin(age*speed + phase))。
+     *
+     * <p>每颗粒子有各自的 phase，所以整颗球不是整体缩放，而是各处此起彼伏地涌动 ——
+     * 这是「一堆静止珠子」和「一团活的光」之间的差别。原版粒子做不到这一点：它只有一个
+     * 全局的 quadSize，改不了每颗各自的尺寸/位置。
+     */
+    public void setOrbit(double centerX, double centerY, double centerZ,
+                         double dirX, double dirY, double dirZ,
+                         double radius, float phase, float amplitude, float speed) {
+        this.orbitCenterX = centerX;
+        this.orbitCenterY = centerY;
+        this.orbitCenterZ = centerZ;
+        this.dirX = dirX;
+        this.dirY = dirY;
+        this.dirZ = dirZ;
+        this.shellRadius = radius;
+        this.phase = phase;
+        this.breatheAmplitude = amplitude;
+        this.breatheSpeed = speed;
+    }
+
+    private double orbitCenterX;
+    private double orbitCenterY;
+    private double orbitCenterZ;
+
     @Override
     public void tick() {
         // 先让原版 tick 跑（它会 xo=x、age++、按 gravity/friction 动位置、判寿命），
         // 但我们把速度全置 0 且 lifetime 顶到 MAX_VALUE，所以它实际上什么都不做。
         super.tick();
         this.roll += this.rollSpeed;
+        if (this.breatheAmplitude > 0.0f) {
+            double wave = Math.sin(this.age * (double) this.breatheSpeed + (double) this.phase);
+            double r = this.shellRadius * (1.0 + (double) this.breatheAmplitude * wave);
+            this.setPos(this.orbitCenterX + this.dirX * r,
+                    this.orbitCenterY + this.dirY * r,
+                    this.orbitCenterZ + this.dirZ * r);
+        }
     }
 
     @Override
