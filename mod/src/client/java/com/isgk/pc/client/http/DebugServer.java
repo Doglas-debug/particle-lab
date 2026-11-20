@@ -136,6 +136,11 @@ public final class DebugServer {
                     sendJson(ex, 200, chatJson(since));
                 }
                 case "/cmd" -> sendCmd(ex);
+                case "/bench" -> {
+                    // 只读：跑由游戏内 /particlex bench 触发，这里负责取数。
+                    // 跑的过程要真实帧时间，必须让游戏自己按帧推进，不能在外面等。
+                    sendJson(ex, 200, onMainThread(com.isgk.pc.client.bench.BenchRunner::toJson));
+                }
                 case "/screenshot" -> sendScreenshot(ex);
                 case "/cap" -> {
                     int value = parseInt(param(ex, "value"), -1);

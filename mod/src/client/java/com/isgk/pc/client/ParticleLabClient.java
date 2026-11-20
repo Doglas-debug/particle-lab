@@ -1,5 +1,6 @@
 package com.isgk.pc.client;
 
+import com.isgk.pc.client.bench.BenchRunner;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.http.DebugServer;
@@ -37,5 +38,6 @@ public final class ParticleLabClient implements ClientModInitializer {
         // 桥的客户端那半：服务端（含命令方块）转发来的指令，用它自己的指令表执行。
         CommandBridgeClient.register();
         ParticleLabCommand.register();
+        BenchRunner.register();
     }
 }

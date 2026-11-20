@@ -3,6 +3,7 @@ package com.isgk.pc.client.command;
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
+import com.isgk.pc.client.bench.BenchRunner;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
 import com.isgk.pc.client.command.arg.Color4ArgumentType;
 import com.isgk.pc.client.command.arg.DefaultedArgumentType;
@@ -90,7 +91,7 @@ public final class ParticleLabCommand {
                 .then(new VideoCommands(buildContext).videoMatrix())
                 .then(new VideoCommands(buildContext).customVideo())
                 .then(new VideoCommands(buildContext).customVideoMatrix())
-                .then(stats()).then(cap());
+                .then(stats()).then(cap()).then(bench());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -406,6 +407,70 @@ public final class ParticleLabCommand {
                             }
                             return now;
                         }));
+    }
+
+    /**
+     * {@code /particlex bench}：跑一组固定场景，输出每帧毫秒数。
+     *
+     * <p>存在的理由见 {@code engine/06-路线与验证.md} §1.2：整个自研引擎方案
+     * 建立在「原版粒子在游戏里其实不够快」这个**未测量的前提**上。网页端的
+     * 31.78ms/tick 不能外推——那是 JS 跑仿真，这里是 JVM 跑字节码，且网页不渲染。
+     * 没有游戏内的数字，后面所有取舍（先做容量还是先做表现）都是猜的。
+     *
+     * <p>之所以不让人手动看 F3：fps 是毫秒的倒数，非线性。60→30fps 是每帧
+     * 16.7→33.3ms（差 16.6ms），120→90fps 每帧只差 2.8ms，看着"掉了 30 帧"
+     * 实际只差 2.8ms。判断拐点必须看毫秒且要取均值，这正是自动化该做的。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> bench() {
+        LiteralArgumentBuilder<FabricClientCommandSource> sweep =
+                ClientCommands.literal("sweep").executes(ctx -> {
+                    BenchRunner.startSweep();
+                    ClientMessages.info("开始扫描（5 个数量级 + 3 组合成表达式 + 真实造型表达式），每个场景预热 "
+                            + BenchRunner.warmupFrames() + " 帧采样 " + BenchRunner.sampleFrames()
+                            + " 帧，结果逐条打在聊天栏，也可 GET /bench 取 JSON。");
+                    return 1;
+                });
+
+        LiteralArgumentBuilder<FabricClientCommandSource> one =
+                ClientCommands.literal("one")
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, ParticleCap.MAX, 1000))
+                                .then(ClientCommands.argument("chars", DefaultedArgumentType.IntArg.of(0, 4000, 0))
+                                        .then(ClientCommands.argument("kind", DefaultedArgumentType.IntArg.of(0, 4, 0))
+                                                .executes(ctx -> {
+                                                    int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
+                                                    int chars = DefaultedArgumentType.IntArg.get(ctx, "chars", 0);
+                                                    int kind = DefaultedArgumentType.IntArg.get(ctx, "kind", 0);
+                                                    BenchRunner.startOne(count, chars, kind);
+                                                    ClientMessages.info("开始单场景：count=" + count
+                                                            + " chars=" + chars + " kind=" + kind
+                                                            + "（0/1=赋值 2=算术 3=数学 4=真实造型）");
+                                                    return 1;
+                                                }))
+                                        .executes(ctx -> {
+                                            int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
+                                            int chars = DefaultedArgumentType.IntArg.get(ctx, "chars", 0);
+                                            BenchRunner.startOne(count, chars, 0);
+                                            ClientMessages.info("开始单场景：count=" + count + " chars=" + chars);
+                                            return 1;
+                                        }))
+                                .executes(ctx -> {
+                                    int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
+                                    BenchRunner.startOne(count, 0, 0);
+                                    ClientMessages.info("开始单场景：count=" + count);
+                                    return 1;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> stop =
+                ClientCommands.literal("stop").executes(ctx -> {
+                    if (!BenchRunner.isRunning()) {
+                        ClientMessages.info("没有在跑的基准测试。");
+                        return 0;
+                    }
+                    BenchRunner.stop("手动中止");
+                    return 1;
+                });
+
+        return ClientCommands.literal("bench").then(sweep).then(one).then(stop);
     }
 
     // ------------------------------------------------------------------ global-variable / user-function
