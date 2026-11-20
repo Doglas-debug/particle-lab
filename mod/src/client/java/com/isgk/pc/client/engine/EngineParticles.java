@@ -66,7 +66,18 @@ public final class EngineParticles {
      *
      * @return 实际交给引擎的粒子数（{@code ParticleEngine.add} 只入队不判容量，所以恒等于 count）
      */
-    public static int spawnShell(ClientLevel level, Vec3 center, int count, int mode,
+    /**
+     * 让球壳半径随粒子数走，密度大致恒定。
+     *
+     * <p>固定半径是观感的头号杀手：两万颗挤在半径 4 的球壳上，从 6 格外看，
+     * 屏幕上每个像素会叠几十层粒子，无论什么配色都会糊成一片白。
+     * 按 {@code sqrt(count)} 放大后，不同规模的球看起来一样透。
+     */
+    public static double shellRadius(int count) {
+        return 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500.0);
+    }
+
+    public static int spawnShell(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                  double sizeScale, int lightMode) {
         if (count <= 0) {
             return 0;
@@ -79,25 +90,33 @@ public final class EngineParticles {
         float v0 = tex == null ? 0.0f : tex.getV0();
         float v1 = tex == null ? 1.0f : tex.getV1();
         double golden = Math.PI * (1.0 + Math.sqrt(5.0));
-        double radius = 4.0;
         for (int i = 0; i < count; i++) {
             double k = count == 1 ? 0.0 : (double) i / (count - 1);
             double cosPhi = 1.0 - 2.0 * k;
             double sinPhi = Math.sqrt(Math.max(0.0, 1.0 - cosPhi * cosPhi));
             double theta = golden * i;
-            double x = center.x + radius * sinPhi * Math.cos(theta);
-            double y = center.y + radius * cosPhi;
-            double z = center.z + radius * sinPhi * Math.sin(theta);
+            // 壳层抖动：纯球壳在几百颗以上会糊成一片实心圆，抖出一层厚度才看得出颗粒。
+            double shell = radius * (0.90 + 0.20 * noise(i, 1));
+            double x = center.x + shell * sinPhi * Math.cos(theta);
+            double y = center.y + shell * cosPhi;
+            double z = center.z + shell * sinPhi * Math.sin(theta);
             EngineParticle p = new EngineParticle(level, x, y, z, mode);
             // 每颗粒子绕自己的轴慢慢转，配合平躺/竖立的朝向，这是原版完全做不到的外观
             p.setRollSpeed((float) ((i % 17) * 0.004 + 0.002));
-            p.setSize((0.14f + (float) ((i % 7) * 0.008)) * (float) sizeScale);
+            // 赤道附近大而实、两极小而虚：只看一颗球壳也要有前后层次，
+            // 否则两万颗等大等亮的粒子会叠成一块均匀的色斑。
+            float polar = (float) Math.abs(cosPhi);          // 1 = 极点，0 = 赤道
+            float grain = 0.80f + 0.40f * noise(i, 2);       // 每颗的大小扰动
+            p.setSize((0.155f - 0.065f * polar) * grain * (float) sizeScale);
             p.setLightMode(lightMode);
             p.setUv(u0, u1, v0, v1);
-            // 彩虹色：既是肉眼可分辨的验证信号，也是「顶点色原样输出」的证明。
-            // P2″ 走 core/particle 片元，会做 Color * sample_lightmap(UV2)，
-            // 所以暗处的粒子会变暗 —— 这正是光影光照起作用的证据。
-            p.setColor(hsv(count == 1 ? 0.0f : (float) i / (float) count));
+            // 冷极（淡青）→ 赤道（金橙）→ 暖极（品红）的三段渐变，再叠一点逐颗色相扰动。
+            // 不用 HSV 绕圈：色相环首尾都是红，贴在球面上就是一道接缝，
+            // 而那道接缝在球壳正对相机时正好落在画面中央，整颗球看着就是一团红。
+            // 色相沿南北极走（k 从 0 到 1），不是沿 |cosPhi| —— 球面上 |cosPhi| 大部分区域都接近 1，
+            // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
+            float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
+            p.setColor(rampColor((float) k + hueJitter, 0.42f + 0.38f * (float) sinPhi));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;
@@ -161,6 +180,50 @@ public final class EngineParticles {
      * （第一次验证时截图里只有放大四倍才看得到的白点）。彩虹即能肉眼分辨，
      * 又顺带证明了顶点色是原样输出的。
      */
+    /**
+     * 三段渐变配色：{@code t=0} 青蓝 → {@code t=0.5} 金橙 → {@code t=1} 品红。
+     *
+     * <p>用 RGB 插值而不是 HSV 绕圈 —— HSV 的色相环首尾都是红，贴在球面上就是一道接缝，
+     * 而那道接缝在球壳正对相机时正好落在画面中央。
+     */
+    private static int rampColor(float polar, float alpha) {
+        float t = Math.max(0.0f, Math.min(1.0f, polar));
+        float r;
+        float g;
+        float b;
+        if (t < 0.5f) {
+            // 青蓝 → 金橙
+            float u = t * 2.0f;
+            r = lerp(0.16f, 1.00f, u);
+            g = lerp(0.78f, 0.66f, u);
+            b = lerp(1.00f, 0.10f, u);
+        } else {
+            // 金橙 → 品红
+            float u = (t - 0.5f) * 2.0f;
+            r = lerp(1.00f, 1.00f, u);
+            g = lerp(0.66f, 0.18f, u);
+            b = lerp(0.10f, 0.58f, u);
+        }
+        int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
+        return (a << 24)
+                | (Math.round(r * 255.0f) << 16)
+                | (Math.round(g * 255.0f) << 8)
+                | Math.round(b * 255.0f);
+    }
+
+    private static float lerp(float from, float to, float t) {
+        return from + (to - from) * t;
+    }
+
+    /** 由序号算出的确定性伪随机 [0, 1)。同一个 i 每次 spawn 长得一样，方便对比调参。 */
+    private static float noise(int i, int salt) {
+        int h = i * 0x9E3779B1 + salt * 0x85EBCA6B;
+        h ^= h >>> 15;
+        h *= 0x2545F491;
+        h ^= h >>> 13;
+        return (h & 0xFFFFFF) / (float) 0x1000000;
+    }
+
     private static int hsv(float hue) {
         float h = (hue - (float) Math.floor(hue)) * 6.0f;
         int sector = (int) h;

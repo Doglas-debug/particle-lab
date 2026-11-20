@@ -575,9 +575,14 @@ public final class ParticleLabCommand {
             ClientMessages.warn("不在世界里，没法生成。");
             return 0;
         }
-        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
-        int spawned = EngineParticles.spawnShell(mc.level, center, count, mode, sizeScale, lightMode);
-        ClientMessages.info("自研引擎：前方 6 格铺了 " + spawned + " 颗（mode="
+        // 球心放到球外面：站在球心只能看到一小块内壁，看不出球形。
+        // 距离取 radius * 1.8，球占屏幕约 58° 视角 —— 再近会撑满屏幕看不出球形。
+        double radius = EngineParticles.shellRadius(count);
+        double distance = radius * 1.8;
+        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
+        int spawned = EngineParticles.spawnShell(mc.level, center, radius, count, mode, sizeScale, lightMode);
+        ClientMessages.info("自研引擎：前方 " + String.format("%.1f", distance) + " 格铺了 " + spawned
+                + " 颗，半径 " + String.format("%.1f", radius) + "（mode="
                 + switch (mode) {
                     case EngineParticles.MODE_UPRIGHT -> "竖立";
                     case EngineParticles.MODE_FLAT -> "平躺";
