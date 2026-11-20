@@ -507,30 +507,42 @@ public final class ParticleLabCommand {
      * XZ 平面上绕 Y 自转，侧面看是一条线；竖立的那种绕 Y 轴自转，正上方看是一条线。
      * 原版 {@code FacingCameraMode} 只有 LOOKAT_XYZ / LOOKAT_Y 两个常量，表达不了这些。
      */
+    /**
+     * spawn 的默认参数。定义处和 run 体的回落值必须用同一组常量 ——
+     * 这里踩过两次：参数链上少传一层会静默回落成写死的旧值，命令回显说一套、实际跑另一套。
+     *
+     * <p>size 2.5 不是随手写的：1.0 时每颗在屏幕上只有 2~3 像素，bloom 降采样后摊平，
+     * 一点光晕都没有；2.5 左右亮核才够到 bloom 的采集尺度，和原版 end_rod 观感接近。
+     */
+    private static final int SPAWN_COUNT = 1000;
+    private static final int SPAWN_MODE = EngineParticles.MODE_BILLBOARD;
+    private static final double SPAWN_SIZE = 2.5;
+    private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
+
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
         LiteralArgumentBuilder<FabricClientCommandSource> spawn =
                 ClientCommands.literal("spawn")
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, 1000))
-                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, 0))
-                                        .then(ClientCommands.argument("size", DefaultedArgumentType.DoubleArg.of(0.1, 20.0, 1.0))
-                                                .then(ClientCommands.argument("light", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, SPAWN_COUNT))
+                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, SPAWN_MODE))
+                                        .then(ClientCommands.argument("size", DefaultedArgumentType.DoubleArg.of(0.1, 20.0, SPAWN_SIZE))
+                                                .then(ClientCommands.argument("light", DefaultedArgumentType.IntArg.of(0, 1, SPAWN_LIGHT))
                                                         .executes(ctx -> spawnEngine(
-                                                                DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
-                                                                DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
-                                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 1.0),
-                                                                DefaultedArgumentType.IntArg.get(ctx, "light", 0))))
+                                                                DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "mode", SPAWN_MODE),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SPAWN_SIZE),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "light", SPAWN_LIGHT))))
                                                 .executes(ctx -> spawnEngine(
-                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
-                                                        DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
-                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 1.0),
-                                                        0)))
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "mode", SPAWN_MODE),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", SPAWN_SIZE),
+                                                        SPAWN_LIGHT)))
                                         .executes(ctx -> spawnEngine(
-                                                DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
-                                                DefaultedArgumentType.IntArg.get(ctx, "mode", 0),
-                                                1.0, 0)))
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
+                                                DefaultedArgumentType.IntArg.get(ctx, "mode", SPAWN_MODE),
+                                                SPAWN_SIZE, SPAWN_LIGHT)))
                                 .executes(ctx -> spawnEngine(
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 1000),
-                                        EngineParticles.MODE_BILLBOARD, 1.0, 0)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
+                                        SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT)));
 
         LiteralArgumentBuilder<FabricClientCommandSource> info =
                 ClientCommands.literal("info").executes(ctx -> {
@@ -601,7 +613,9 @@ public final class ParticleLabCommand {
         }
         // 球心放到球外面：站在球心只能看到一小块内壁，看不出球形。
         // 距离取 radius * 1.8，球占屏幕约 58° 视角 —— 再近会撑满屏幕看不出球形。
-        double radius = EngineParticles.shellRadius(count);
+        // 粒子放大后要同步放大半径，否则它们会挤成一片糊掉 ——
+        // 按面积的平方根缩放正好保持壳面覆盖率不变。
+        double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale);
         double distance = radius * 1.8;
         Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
         int spawned = EngineParticles.spawnShell(mc.level, center, radius, count, mode, sizeScale, lightMode);
