@@ -663,8 +663,19 @@ public final class ParticleLabCommand {
                                     return on;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> maxpx =
+                ClientCommands.literal("maxpx")
+                        .then(ClientCommands.argument("pixels",
+                                        DefaultedArgumentType.IntArg.of(0, 400, 40))
+                                .executes(ctx -> {
+                                    int pixels = DefaultedArgumentType.IntArg.get(ctx, "pixels", 40);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setMaxPixelSize(pixels);
+                                    ClientMessages.info("单颗最大屏幕直径：" + (pixels == 0 ? "不限制" : pixels + " 像素"));
+                                    return pixels;
+                                }));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx);
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {

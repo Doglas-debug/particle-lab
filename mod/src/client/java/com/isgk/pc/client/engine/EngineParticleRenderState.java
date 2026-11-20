@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.List;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -45,6 +46,24 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
     private static final int MAX_SORTED_PARTICLES = 20000;
 
     private static boolean depthSort = true;
+
+    /**
+     * 单颗光点在屏幕上的最大直径（像素），0 = 不限制。
+     *
+     * <p>站在光云内部时，最近的粒子也在 3.5 格外，一颗直径 0.93 格的粒子在那个距离上
+     * 摊成约 90 像素 —— 画面就是一堆盘子。真实的光不会因为走近就糊满视野，
+     * 所以这里给屏幕尺寸封顶：超过就把这颗的 world 尺寸按比例收小，
+     * 远处（本来就小于上限）完全不受影响。
+     */
+    private static float maxPixelSize = 28.0f;
+
+    public static void setMaxPixelSize(float pixels) {
+        maxPixelSize = Math.max(0.0f, Math.min(400.0f, pixels));
+    }
+
+    public static float maxPixelSize() {
+        return maxPixelSize;
+    }
 
     /** 近处淡出的起止距离（格）：比 START 更近的完全透明，超过 END 完全不淡。 */
     private static final float NEAR_FADE_START = 0.4f;
@@ -188,6 +207,14 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * <p>三层共用一个朝向四元数，三层同心，所以不会出现错位。
      * 渲染量变成三倍，但粒子数不变 —— 五千颗仍然是五千颗的数据。
      */
+    /** 竖直焦距（像素）：fov 是竖直视角，窗口高度是帧缓冲高度。 */
+    private static float focalPixels() {
+        Minecraft mc = Minecraft.getInstance();
+        double fovDegrees = mc.options.fov().get();
+        double height = mc.getWindow().getHeight();
+        return (float) (0.5 * height / Math.tan(Math.toRadians(fovDegrees) * 0.5));
+    }
+
     private void addGlow(EngineParticle p, Vec3 cam, float partialTickTime, float centerDistance) {
         float x = (float) (p.lerpX(partialTickTime) - cam.x);
         float y = (float) (p.lerpY(partialTickTime) - cam.y);
@@ -210,6 +237,15 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         if (centerDistance > 0.01f) {
             float depth = (float) Math.sqrt(x * x + y * y + z * z);
             base *= Math.max(0.55f, Math.min(1.80f, depth / centerDistance));
+        }
+        if (maxPixelSize > 0.0f) {
+            double depth = Math.sqrt(x * x + y * y + z * z);
+            if (depth > 0.05) {
+                float apparent = (float) (base * 2.0 / depth) * focalPixels();
+                if (apparent > maxPixelSize) {
+                    base *= maxPixelSize / apparent;
+                }
+            }
         }
         float r = p.red();
         float g = p.green();
