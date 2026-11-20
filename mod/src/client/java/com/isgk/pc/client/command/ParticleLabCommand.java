@@ -439,7 +439,7 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("one")
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, ParticleCap.MAX, 1000))
                                 .then(ClientCommands.argument("chars", DefaultedArgumentType.IntArg.of(0, 4000, 0))
-                                        .then(ClientCommands.argument("kind", DefaultedArgumentType.IntArg.of(0, 4, 0))
+                                        .then(ClientCommands.argument("kind", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                                 .executes(ctx -> {
                                                     int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
                                                     int chars = DefaultedArgumentType.IntArg.get(ctx, "chars", 0);
@@ -447,7 +447,7 @@ public final class ParticleLabCommand {
                                                     BenchRunner.startOne(count, chars, kind);
                                                     ClientMessages.info("开始单场景：count=" + count
                                                             + " chars=" + chars + " kind=" + kind
-                                                            + "（0/1=赋值 2=算术 3=数学 4=真实造型）");
+                                                            + "（0/1=赋值 2=算术 3=数学 4=真实造型 5=真实造型关批量化）");
                                                     return 1;
                                                 }))
                                         .executes(ctx -> {

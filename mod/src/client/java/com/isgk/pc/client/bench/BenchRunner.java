@@ -1,5 +1,6 @@
 package com.isgk.pc.client.bench;
 
+import com.isgk.pc.expr.ExpressionUtil;
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.command.ParticleRunner;
@@ -104,7 +105,15 @@ public final class BenchRunner {
          * {@code web/shapes.js} 的 {@code buildShapeCommand('sphere', 全开参数)}
          * 输出里最长的那个引号串，所以"预测"和"实测"是同一个东西。
          */
-        REAL
+        REAL,
+        /**
+         * 真实造型表达式，但显式关掉批量化。
+         *
+         * <p>和 REAL 配对使用：REAL 走 {@code ExpressionUtil.parse}（默认批量化开启），
+         * BATCHED 也走它但先 {@code setBatchEnabled(false)}。两次测量在同一份代码上跑，
+         * 差别只来自批量化本身，不来自重新编译或环境漂移。
+         */
+        REAL_NOBATCH
     }
 
     private record Scenario(String label, int count, int chars, ExprKind kind) {
@@ -253,7 +262,9 @@ public final class BenchRunner {
         // REAL 有自己的固定表达式，不靠 chars 决定长短，所以不受 c<=0 影响。
         // （早先写成 c<=0 一律 NONE，结果 `bench one 16384 0 4` 测出来的是"无表达式"，
         // 1.53ms 看起来像真实造型很便宜，实际是那个场景根本没挂表达式。）
-        ExprKind k = kind == 4 ? ExprKind.REAL : c <= 0 ? ExprKind.NONE : switch (kind) {
+        ExprKind k = kind == 4 ? ExprKind.REAL
+                : kind == 5 ? ExprKind.REAL_NOBATCH
+                : c <= 0 ? ExprKind.NONE : switch (kind) {
             case 2 -> ExprKind.ARITH;
             case 3 -> ExprKind.MATH;
             default -> ExprKind.FILL;
@@ -387,9 +398,19 @@ public final class BenchRunner {
             case FILL -> fillerExpression(current.chars());
             case ARITH -> arithExpression(current.chars());
             case MATH -> mathExpression(current.chars());
-            case REAL -> REAL_EXPRESSION;
+            case REAL, REAL_NOBATCH -> REAL_EXPRESSION;
         };
-        spawnShell(current.count(), expr);
+        // REAL_NOBATCH 要在「编译表达式」的那一刻就把开关关掉：批量化的取舍发生在
+        // ExpressionUtil.parse 里，粒子拿到的是编好的 IExecutable，之后再改开关不影响它们。
+        boolean wasEnabled = ExpressionUtil.isBatchEnabled();
+        if (current.kind() == ExprKind.REAL_NOBATCH) {
+            ExpressionUtil.setBatchEnabled(false);
+        }
+        try {
+            spawnShell(current.count(), expr);
+        } finally {
+            ExpressionUtil.setBatchEnabled(wasEnabled);
+        }
         ClientMessages.info("… 场景 " + (cursor + 1) + "/" + queue.size() + "：" + current.label());
     }
 
@@ -513,7 +534,13 @@ public final class BenchRunner {
      *
      * <p>改这里之前先想清楚：这是<b>测量基准</b>，改它会让历史数据失去可比性。
      */
-    private static final String REAL_EXPRESSION =
+    /**
+     * 真实造型表达式，供 {@link ExprBench} 复用。
+     *
+     * <p>做成包内可见而不是复制一份：两处各存一份迟早会漂移，而漂移会让
+     * 「微基准说省 50%、游戏内说没变」这种结论无从判断是机制问题还是测的不是同一段表达式。
+     */
+    static final String REAL_EXPRESSION =
             ""
             + "tx=0.3*t;ty=0.2*t+0.4*sin(t*0.05);lx=x-tx;ly=y-ty;lz=z;a1=sin(t*0.3195+1.2*sin(t*0.099+0.7));a2=sin("
             + "t*0.2685+1.2*sin(t*0.075+2.2));a3=sin(t*0.3765+1.2*sin(t*0.09+4.1));ax=a1*abs(a1)+0.35;ay=a2*abs(a2)"
@@ -642,6 +669,7 @@ public final class BenchRunner {
                 + " 托管=" + ParticleRunner.countManaged()
                 + " cap=" + ParticleCap.get()
                 + " iris=" + (hasIris() ? "on" : "off")
+                + " 批量化=" + com.isgk.pc.expr.BatchedExpression.stats()
                 + " 样本=" + frameSamples.size() + "帧/" + tickSamples.size() + "tick");
     }
 
