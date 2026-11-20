@@ -70,6 +70,22 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     private static int channel = CHANNEL_QUAD;
 
+    /**
+     * 每颗粒子画几层 quad：1 = 单张（光晕交给光影 bloom），3 = 三层同心叠柔光。
+     *
+     * <p>默认单层，因为原版 end_rod 本身就是单层 —— 它的光晕是 bloom 加的。
+     * 三层那种"半透明大圈"在暗背景上只会变成灰，达不到发光的效果。
+     */
+    private static int glowLayers = 1;
+
+    public static void setGlowLayers(int layers) {
+        glowLayers = Math.max(1, Math.min(3, layers));
+    }
+
+    public static int glowLayers() {
+        return glowLayers;
+    }
+
     public static void setChannel(int value) {
         channel = value;
     }
@@ -149,17 +165,26 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float g = p.green();
         float b = p.blue();
         float a = p.alphaValue();
-        // 外晕：大而极淡，负责把贴图的硬边揉开
-        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                base * 9.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.22f), light);
-        // 内晕：中等大小，颜色最饱和的一层，是「光晕」的主体
-        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                base * 2.6f, u0, u1, v0, v1, pack(r, g, b, a * 0.55f), light);
-        // 核心：小而近白，负责"自发光"的那一点亮
-        this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
-                base * 1.2f, u0, u1, v0, v1,
-                pack(lerp(r, 1.0f, 0.62f), lerp(g, 1.0f, 0.62f), lerp(b, 1.0f, 0.62f),
-                        Math.min(1.0f, a * 1.25f)), light);
+        if (glowLayers >= 3) {
+            // 外晕：大而极淡，负责把贴图的硬边揉开
+            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                    base * 9.0f, u0, u1, v0, v1, pack(r, g, b, a * 0.22f), light);
+            // 内晕：中等大小，颜色最饱和的一层，是「光晕」的主体
+            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                    base * 2.6f, u0, u1, v0, v1, pack(r, g, b, a * 0.55f), light);
+            // 核心：小而近白，负责"自发光"的那一点亮
+            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                    base * 1.2f, u0, u1, v0, v1,
+                    pack(lerp(r, 1.0f, 0.62f), lerp(g, 1.0f, 0.62f), lerp(b, 1.0f, 0.62f),
+                            Math.min(1.0f, a * 1.25f)), light);
+        } else {
+            // 单层：只有一张 quad，光晕交给光影的 bloom —— 这正是原版 end_rod 的做法。
+            // 半透明白叠在暗背景上只会得到灰，叠三层也一样灰，所以"多叠几层"当不了光晕。
+            this.quad.add(SingleQuadParticle.Layer.TRANSLUCENT, x, y, z, qx, qy, qz, qw,
+                    base * 2.0f, u0, u1, v0, v1,
+                    pack(lerp(r, 1.0f, 0.12f), lerp(g, 1.0f, 0.12f), lerp(b, 1.0f, 0.12f),
+                            Math.min(1.0f, a * 1.10f)), light);
+        }
     }
 
     private static int pack(float r, float g, float b, float a) {

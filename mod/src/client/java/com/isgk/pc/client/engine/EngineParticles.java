@@ -73,6 +73,22 @@ public final class EngineParticles {
      * 屏幕上每个像素会叠几十层粒子，无论什么配色都会糊成一片白。
      * 按 {@code sqrt(count)} 放大后，不同规模的球看起来一样透。
      */
+    /**
+     * 呼吸幅度：0 = 完全静止，0.14 = 每颗沿半径上下浮动 14%。
+     *
+     * <p>静止时整颗球是死的一个壳，动起来才有"活的光"的感觉，但周期太短也会让人
+     * 觉得在闪 —— 所以做成可调的，用来区分"呼吸"和"闪烁"。
+     */
+    private static float breatheAmplitude = 0.0f;
+
+    public static void setBreatheAmplitude(float amplitude) {
+        breatheAmplitude = Math.max(0.0f, Math.min(0.5f, amplitude));
+    }
+
+    public static float breatheAmplitude() {
+        return breatheAmplitude;
+    }
+
     public static double shellRadius(int count) {
         return 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500.0);
     }
@@ -114,7 +130,7 @@ public final class EngineParticles {
             // 幅度 9%、周期约 6 秒 —— 只在整体上"涌动"，不会让球壳散架。
             p.setOrbit(center.x, center.y, center.z,
                     sinPhi * Math.cos(theta), cosPhi, sinPhi * Math.sin(theta),
-                    shell, (float) (noise(i, 4) * Math.PI * 2.0), 0.14f, 0.05f);
+                    shell, (float) (noise(i, 4) * Math.PI * 2.0), breatheAmplitude, 0.05f);
             // 冷极（淡青）→ 赤道（金橙）→ 暖极（品红）的三段渐变，再叠一点逐颗色相扰动。
             // 不用 HSV 绕圈：色相环首尾都是红，贴在球面上就是一道接缝，
             // 而那道接缝在球壳正对相机时正好落在画面中央，整颗球看着就是一团红。
@@ -122,7 +138,7 @@ public final class EngineParticles {
             // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
             float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
             p.setColor(rampColor((float) k + hueJitter, 0.80f + 0.20f * (float) sinPhi,
-                    0.30f + 0.20f * (float) sinPhi));
+                    0.06f + 0.10f * (float) sinPhi));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;

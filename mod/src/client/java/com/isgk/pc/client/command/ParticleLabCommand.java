@@ -566,7 +566,31 @@ public final class ParticleLabCommand {
                                     return id;
                                 }));
 
-        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel);
+        LiteralArgumentBuilder<FabricClientCommandSource> glow =
+                ClientCommands.literal("glow")
+                        .then(ClientCommands.argument("layers", DefaultedArgumentType.IntArg.of(1, 3, 1))
+                                .executes(ctx -> {
+                                    int layers = DefaultedArgumentType.IntArg.get(ctx, "layers", 1);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setGlowLayers(layers);
+                                    ClientMessages.info("柔光层数：" + layers
+                                            + (layers == 1
+                                            ? "（单张 quad，光晕交给光影 bloom）"
+                                            : "（三层同心 quad，不依赖光影也有晕）"));
+                                    return layers;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> breathe =
+                ClientCommands.literal("breathe")
+                        .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 50, 0))
+                                .executes(ctx -> {
+                                    int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
+                                    com.isgk.pc.client.engine.EngineParticles.setBreatheAmplitude(percent / 100.0f);
+                                    ClientMessages.info("呼吸幅度：" + percent + "%（0 = 静止）");
+                                    return percent;
+                                }));
+
+        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
+                .then(glow).then(breathe);
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {
