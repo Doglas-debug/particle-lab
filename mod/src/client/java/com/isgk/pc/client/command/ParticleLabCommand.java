@@ -4,6 +4,7 @@ import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.bench.BenchRunner;
+import com.isgk.pc.client.bench.ExprBench;
 import com.isgk.pc.client.engine.EngineParticleGroup;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
@@ -482,7 +483,15 @@ public final class ParticleLabCommand {
                     return 1;
                 });
 
-        return ClientCommands.literal("bench").then(sweep).then(one).then(sample).then(stop);
+        return ClientCommands.literal("bench").then(sweep).then(one).then(sample).then(stop)
+                .then(ClientCommands.literal("expr").executes(ctx -> {
+                    ClientMessages.info("[exprbench] 开始纯 CPU 微基准（不碰粒子、不碰渲染）…");
+                    String report = ExprBench.run();
+                    for (String line : report.split("\n")) {
+                        ClientMessages.info(line);
+                    }
+                    return 1;
+                }));
     }
 
     /**
