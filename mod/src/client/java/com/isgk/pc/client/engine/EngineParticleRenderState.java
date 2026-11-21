@@ -425,15 +425,45 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         net.minecraft.client.renderer.rendertype.RenderType type = RenderTypes.debugQuads();
         if (channel == CHANNEL_ADDITIVE) {
             net.minecraft.client.renderer.rendertype.RenderType additive = EnginePipeline.additive();
-            if (additive != null) {
+            if (additive != null && EnginePipeline.ensureReady()) {
                 type = additive;
             }
         }
+        boolean additive = channel == CHANNEL_ADDITIVE && type != RenderTypes.debugQuads();
         collector.submitCustomGeometry(this.poseStack, type, (pose, buffer) -> {
             for (int i = 0; i < n; i++) {
-                this.writeQuad(buffer, i);
+                if (additive) {
+                    this.writeQuadTextured(buffer, pose, i);
+                } else {
+                    this.writeQuad(buffer, i);
+                }
             }
         });
+    }
+
+    /**
+     * 加法通道的顶点：{@code POSITION_COLOR} 换成 {@code PARTICLE}（多一个 UV0），
+     * UV 从 (0,0) 到 (1,1)，片元着色器拿它在单位圆里算径向剖面 —— 这样不需要任何贴图。
+     */
+    private void writeQuadTextured(VertexConsumer buffer, PoseStack.Pose pose, int i) {
+        float cx = this.rawX[i];
+        float cy = this.rawY[i];
+        float cz = this.rawZ[i];
+        float s = this.rawSize[i];
+        int argb = this.rawColor[i];
+        float cos = (float) Math.cos(this.rawRoll[i]);
+        float sin = (float) Math.sin(this.rawRoll[i]);
+        float ax = cos * s;
+        float az = sin * s;
+        texturedVertex(buffer, pose, cx - ax, cy - s, cz - az, 0.0f, 0.0f, argb);
+        texturedVertex(buffer, pose, cx + ax, cy - s, cz + az, 1.0f, 0.0f, argb);
+        texturedVertex(buffer, pose, cx + ax, cy + s, cz + az, 1.0f, 1.0f, argb);
+        texturedVertex(buffer, pose, cx - ax, cy + s, cz - az, 0.0f, 1.0f, argb);
+    }
+
+    private static void texturedVertex(VertexConsumer buffer, PoseStack.Pose pose,
+                                       float x, float y, float z, float u, float v, int argb) {
+        buffer.addVertex(pose, x, y, z).setUv(u, v).setColor(argb).setLight(0x00F000F0);
     }
 
     private void writeQuad(VertexConsumer buffer, int i) {

@@ -54,7 +54,11 @@ public final class EnginePipeline {
     private static final String NAME = "particlex_engine_additive";
     private static final Identifier LOCATION = Identifier.fromNamespaceAndPath("particlex", "engine_additive");
     private static final Pattern INCLUDE = Pattern.compile("#include\\s*<([^>]+)>");
+    /** 我们自己的着色器，放在 mod 的 {@code assets/particlex/shaders/core/} 下。 */
+    private static final Identifier SHADER = Identifier.fromNamespaceAndPath("particlex", "core/engine_glow");
 
+    private static RenderPipeline pipeline;
+    private static CompiledRenderPipeline compiledPipeline;
     private static RenderType renderType;
     private static boolean initialized;
     private static String failure;
@@ -92,9 +96,12 @@ public final class EnginePipeline {
         }
         RenderPipeline pipeline = builder
                 .withLocation(LOCATION)
-                .withVertexShader("core/position_color")
-                .withFragmentShader("core/position_color")
-                .withVertexBinding(0, base.getVertexFormatBinding(0))
+                // 必须用 Identifier 重载：String 重载会强制加上 minecraft: 前缀
+                .withVertexShader(SHADER)
+                .withFragmentShader(SHADER)
+                // PARTICLE 格式（Position / UV0 / Color / UV2）：UV 只用来在片元里算径向剖面，
+                // UV2 不参与计算 —— 光点不该被方块光照图压暗。
+                .withVertexBinding(0, com.mojang.blaze3d.vertex.DefaultVertexFormat.PARTICLE)
                 .withPrimitiveTopology(base.getPrimitiveTopology())
                 .withDepthStencilState(base.getDepthStencilState())
                 .withCull(false)
@@ -111,22 +118,56 @@ public final class EnginePipeline {
         // 塞进当前的管线缓存，让 RenderSystem.getCompiledPipeline 正常查到。
         // 不要动 setFallbackPipelineCache —— 那是全局兜底，换掉之后任何在 current 里查不到的
         // 管线都会落到我们的空缓存上，拿到 null 程序再交给 GL 就是一次 JVM 级崩溃。
-        currentCache().insert(pipeline, compiled);
+        // 两个缓存都塞：getCompiledPipelineNullable 先查 current 再查 fallback，
+        // 而 current 会在资源重载时被整个换掉，只塞一处迟早查不到。
+        insertEverywhere(pipeline, compiled);
 
+        EnginePipeline.pipeline = pipeline;
+        EnginePipeline.compiledPipeline = compiled;
         RenderSetup setup = RenderSetup.builder(pipeline).createRenderSetup();
         Method create = RenderType.class.getDeclaredMethod("create", String.class, RenderSetup.class);
         create.setAccessible(true);
         return (RenderType) create.invoke(null, NAME, setup);
     }
 
-    private static PipelineCache currentCache() throws Exception {
-        Field field = RenderSystem.class.getDeclaredField("currentPipelineCache");
-        field.setAccessible(true);
-        PipelineCache cache = (PipelineCache) field.get(null);
-        if (cache == null) {
-            throw new IllegalStateException("currentPipelineCache 尚未初始化");
+    private static void insertEverywhere(RenderPipeline pipeline, CompiledRenderPipeline compiled) throws Exception {
+        for (String name : new String[]{"currentPipelineCache", "fallbackPipelineCache"}) {
+            PipelineCache cache = cache(name);
+            if (cache != null) {
+                cache.insert(pipeline, compiled);
+            }
         }
-        return cache;
+    }
+
+    private static PipelineCache cache(String fieldName) throws Exception {
+        Field field = RenderSystem.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return (PipelineCache) field.get(null);
+    }
+
+    /**
+     * 我们的管线必须<b>在查表前</b>确实在缓存里。
+     *
+     * <p>Iris 的 {@code redirectIrisProgram} 注入在 {@code RenderSystem.getCompiledPipelineNullable}
+     * 的返回处，它直接 {@code cir.getReturnValue().backendRenderPipeline()}；只要查表返回 null，
+     * 它就是一个空指针崩溃（不是"不画"）。所以这里在提交前自己查一次，查不到就补插，
+     * 仍然查不到就干脆不用这条通道 —— 宁可回落到原版，也不能让游戏崩。
+     */
+    public static boolean ensureReady() {
+        if (pipeline == null || compiledPipeline == null) {
+            return false;
+        }
+        try {
+            if (RenderSystem.getCompiledPipelineNullable(pipeline) != null) {
+                return true;
+            }
+            insertEverywhere(pipeline, compiledPipeline);
+            return RenderSystem.getCompiledPipelineNullable(pipeline) != null;
+        } catch (Throwable t) {
+            failure = t.getClass().getSimpleName() + ": " + t.getMessage();
+            LOG.warn("加法管线查表失败，本条通道停用", t);
+            return false;
+        }
     }
 
     /**
