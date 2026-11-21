@@ -93,6 +93,9 @@ public class EngineParticle extends Particle {
         this.baseX = x;
         this.baseY = y;
         this.baseZ = z;
+        this.rotBaseX = x;
+        this.rotBaseY = y;
+        this.rotBaseZ = z;
     }
 
     /** 呼吸：绕中心点的归一化方向，长度 1。{x,y,z} 与 {@link #shellRadius} 一起决定位置。 */
@@ -207,6 +210,24 @@ public class EngineParticle extends Particle {
      * 这个量级已经不是「可忽略」了，所以由调用方持有缓冲。
      */
     private final double[] acc = new double[3];
+
+    /** 涡流旋转的输出缓冲（3 个格），理由同 {@link #acc}：每颗每 tick 都不能 new。 */
+    private final double[] rot = new double[3];
+
+    /**
+     * 涡流累积的旋转角（弧度）。
+     *
+     * <p>位置永远等于 {@code R(角)·基准 + off}，而不是「上一帧的位置转一下」——
+     * 后者在自转面前会漏：基准每 tick 被自转重排，而 off 留在绝对坐标系里，
+     * 上一帧那段旋转残差挂在新位置上就不再是旋转，残差单向累积。浏览器实测
+     * 螺旋 212 秒后 maxOff 到 17.92（≈2 倍半径），整团从球壳炸成球。
+     */
+    private double vortexAngle;
+
+    /** 涡流旋转后的基准位置；没有涡流时等于 {@code base*}。 */
+    private double rotBaseX;
+    private double rotBaseY;
+    private double rotBaseZ;
 
     // ------------------------------------------------------------------ P4 生命周期曲线
 
@@ -383,7 +404,7 @@ public class EngineParticle extends Particle {
                           double pivotX, double pivotY, double pivotZ) {
         double len = Math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ);
         if (len < 1.0E-9 || strength == 0.0) {
-            this.hasVortex = false;
+            this.clearVortex();
             return;
         }
         this.vortexX = axisX / len;
@@ -394,7 +415,33 @@ public class EngineParticle extends Particle {
         this.vortexPivotX = pivotX;
         this.vortexPivotY = pivotY;
         this.vortexPivotZ = pivotZ;
+        if (!this.hasVortex) {
+            // 刚开启：从当前基准起算，旋转角归零
+            this.vortexAngle = 0.0;
+            this.rotBaseX = this.baseX;
+            this.rotBaseY = this.baseY;
+            this.rotBaseZ = this.baseZ;
+        }
         this.hasVortex = true;
+    }
+
+    /**
+     * 关掉涡流，并保持位置连续。
+     *
+     * <p>直接 {@code hasVortex = false} 会让基准回到未旋转的位置，粒子瞬移回圆形 ——
+     * 所以先把「旋转后的基准 − 基准」折进 {@code off}，再清角。
+     */
+    private void clearVortex() {
+        if (this.hasVortex) {
+            this.offX += this.rotBaseX - this.baseX;
+            this.offY += this.rotBaseY - this.baseY;
+            this.offZ += this.rotBaseZ - this.baseZ;
+        }
+        this.vortexAngle = 0.0;
+        this.rotBaseX = this.baseX;
+        this.rotBaseY = this.baseY;
+        this.rotBaseZ = this.baseZ;
+        this.hasVortex = false;
     }
 
     /** 生命周期曲线：寿命、淡入/淡出时长、首尾尺寸倍率。{@code ticks &lt; 0} 表示永生。 */
@@ -457,14 +504,52 @@ public class EngineParticle extends Particle {
      * <p>加速度是<b>求和</b>的，所以"两种力同时开 == 各自位移之和"是构造出来的性质，
      * 不是碰巧成立 —— 这也是 P5 相对"每种运动各写一段 setPos"的价值所在。
      */
-    private void stepForces() {
-        EngineForces.accumulate(this.acc, this.baseX + this.offX, this.baseY + this.offY, this.baseZ + this.offZ,
-                this.velX, this.velY, this.velZ,
-                this.gravityAccel, this.windX, this.windY, this.windZ,
-                this.hasAttractor, this.attractorX, this.attractorY, this.attractorZ, this.attractorStrength,
-                this.hasVortex, this.vortexX, this.vortexY, this.vortexZ,
+    /**
+     * 把累积的涡流角度推进一小步，并算出这一帧旋转后的基准。
+     *
+     * <p>转速用<b>当前位置</b>（旋转后的基准 + 偏移）来算，不是用未旋转的基准 ——
+     * 否则一旦有外力把粒子推离轴，涡流看不到它已经跑远。
+     */
+    private void updateVortex() {
+        double ex = this.rotBaseX + this.offX;
+        double ey = this.rotBaseY + this.offY;
+        double ez = this.rotBaseZ + this.offZ;
+        this.vortexAngle += EngineForces.vortexAngleStep(ex, ey, ez,
+                this.vortexX, this.vortexY, this.vortexZ,
                 this.vortexStrength, this.vortexRadius,
                 this.vortexPivotX, this.vortexPivotY, this.vortexPivotZ);
+        if (this.vortexAngle == 0.0) {
+            this.rotBaseX = this.baseX;
+            this.rotBaseY = this.baseY;
+            this.rotBaseZ = this.baseZ;
+            return;
+        }
+        EngineForces.vortexRotatePoint(this.rot, this.baseX, this.baseY, this.baseZ,
+                this.vortexX, this.vortexY, this.vortexZ,
+                this.vortexAngle,
+                this.vortexPivotX, this.vortexPivotY, this.vortexPivotZ);
+        this.rotBaseX = this.rot[0];
+        this.rotBaseY = this.rot[1];
+        this.rotBaseZ = this.rot[2];
+    }
+
+    private void stepForces() {
+        // 涡流不是加速度，而是「把基准位置绕轴转一个累积角度」。
+        // 顺序有讲究：先转基准，再叠加世界系里的重力/风/吸引 —— 反过来会把外部力也一起旋转，
+        // 等于每 tick 把重力方向拖着转，观感上像整团在翻滚而不是下落。
+        if (this.hasVortex) {
+            this.updateVortex();
+        } else {
+            this.rotBaseX = this.baseX;
+            this.rotBaseY = this.baseY;
+            this.rotBaseZ = this.baseZ;
+        }
+        double px = this.rotBaseX + this.offX;
+        double py = this.rotBaseY + this.offY;
+        double pz = this.rotBaseZ + this.offZ;
+        EngineForces.accumulate(this.acc, px, py, pz,
+                this.gravityAccel, this.windX, this.windY, this.windZ,
+                this.hasAttractor, this.attractorX, this.attractorY, this.attractorZ, this.attractorStrength);
         double ax = this.acc[0];
         double ay = this.acc[1];
         double az = this.acc[2];
@@ -672,8 +757,19 @@ public class EngineParticle extends Particle {
             this.stepForces();
         }
         if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit || this.waveAccel != 0.0) {
-            this.setPos(this.baseX + this.offX, this.baseY + this.offY + this.waveOffset(),
-                    this.baseZ + this.offZ);
+            // 有涡流时用旋转后的基准（涡流转的是基准，不是偏移，理由见 updateVortex）。
+            // 没有涡流时必须读 base：自转/轨道每 tick 重写 base，而 rotBase 只在
+            // stepForces 里同步 —— 只开自转、不开涡流时 stepForces 根本不跑，
+            // 用 rotBase 会让粒子冻在第一帧的位置。
+            if (this.hasVortex) {
+                this.setPos(this.rotBaseX + this.offX,
+                        this.rotBaseY + this.offY + this.waveOffset(),
+                        this.rotBaseZ + this.offZ);
+            } else {
+                this.setPos(this.baseX + this.offX,
+                        this.baseY + this.offY + this.waveOffset(),
+                        this.baseZ + this.offZ);
+            }
         }
     }
 

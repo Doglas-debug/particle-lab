@@ -1,7 +1,7 @@
 package com.isgk.pc.client.engine;
 
 /**
- * 力场的加速度合成。
+ * 力场的合成：加速度（{@link #accumulate}）与涡流的累积旋转角（{@link #vortexAngleStep}）。
  *
  * <p>抽成纯静态函数只为一件事：<b>可加性可以被测</b>。P5 的验收判据是
  * 「两种力同时开 == 各自位移之和」，那要求加速度是<b>求和</b>的，而不是
@@ -15,8 +15,6 @@ final class EngineForces {
 
     /** 切向线速度上限（格/tick）。约 0.5 格/tick 对应 9 格半径 6 秒一圈。 */
     private static final double MAX_TANGENT = 0.55;
-    /** 径向回拉速度上限（格/tick），超过就会把涡流拉成径向收缩。 */
-    private static final double MAX_RADIAL = 0.20;
     private EngineForces() {
     }
 
@@ -44,13 +42,9 @@ final class EngineForces {
      * @param px,py,pz 当前世界位置（引力与涡流都依赖位置）
      */
     static void accumulate(double[] out, double px, double py, double pz,
-                           double velX, double velY, double velZ,
                            double gravityAccel, double windX, double windY, double windZ,
                            boolean hasAttractor, double attractorX, double attractorY, double attractorZ,
-                           double attractorStrength,
-                           boolean hasVortex, double vortexX, double vortexY, double vortexZ,
-                           double vortexStrength, double vortexRadius,
-                           double vortexPivotX, double vortexPivotY, double vortexPivotZ) {
+                           double attractorStrength) {
         double ax = windX;
         double ay = windY - gravityAccel;
         double az = windZ;
@@ -69,72 +63,82 @@ final class EngineForces {
                 az += dz / d * k;
             }
         }
-        if (hasVortex) {
-            // 轴必须过 **涡流中心**，不是世界原点。
-            // 按过原点算的时候，一个摆在 (x=-9, z=62) 的星云会被拉到世界 Y 轴上去 ——
-            // 实测整团从 z≈62 飞到 z≈6.8、x 从 -9 拉到 -79。
-            // 那不是"被甩飞"，只是因为它离世界原点有 60 多格，切向半径就等于 60 多格。
-            double px0 = px - vortexPivotX;
-            double py0 = py - vortexPivotY;
-            double pz0 = pz - vortexPivotZ;
-
-            // 涡流是**速度控制器**，不是加速度。
-            //
-            // 这一条是被实测逼出来的：一开始写成"切向加速度恒为 strength"，
-            // 加速度天天往同一个方向加、又没有阻尼，速度就线性增长到几百格/tick，
-            // 整团星云从 21 格跨度炸到 507 格（8 秒）。涡流要的是"绕起来"，
-            // 不是"越转越快"，所以这里改成把速度朝目标速度拉。
-            double axisDot = px0 * vortexX + py0 * vortexY + pz0 * vortexZ;
-            double rx = px0 - vortexX * axisDot;
-            double ry = py0 - vortexY * axisDot;
-            double rz = pz0 - vortexZ * axisDot;
-            double rlen = Math.sqrt(rx * rx + ry * ry + rz * rz);
-            // 有限作用范围：超出 4 倍半径就不该再被卷（展示墙上六个形状共用一个涡流时会互相打架）
-            double reach = vortexRadius * 4.0;
-            if (rlen > 1.0E-4 && rlen < reach) {
-                double weight = 1.0 - rlen / reach;
-                double tx = vortexY * rz - vortexZ * ry;
-                double ty = vortexZ * rx - vortexX * rz;
-                double tz = vortexX * ry - vortexY * rx;
-                double tlen = Math.sqrt(tx * tx + ty * ty + tz * tz);
-                if (tlen > 1.0E-9) {
-                    // 切向**线速度**必须跟半径成正比，不能是常量。
-                    //
-                    // 这一条是第四次改才想明白的。前几版都写成 spin = min(常量, MAX_TANGENT)，
-                    // 对心形这种"既有外缘 9.6 格、又有内层 0.5 格"的扁平造型是灾难：
-                    // 内层粒子每 tick 还是走 0.55 格，而在半径 0.5 处那就是 63 度/tick ——
-                    // 不是绕圈，是原地被甩飞。实测心形 30 秒 sqrt(w²+d²) 从 24 涨到 68。
-                    //
-                    // 正确形式：先给角速度 omega（弧度/tick），乘半径得线速度，再按
-                    // MAX_TANGENT 封顶。这样外层 9.6 格得 0.55 格/tick（约 5.5 秒一圈），
-                    // 内层 0.5 格只得 0.03 格/tick（同样约 5.5 秒一圈）—— 整块一起转。
-                    double omega = Math.abs(vortexStrength) * 0.07;
-                    double spin = Math.min(MAX_TANGENT, omega * rlen);
-                    // 径向项：抵消"沿切向走一步"带来的离心漂移，再阻尼掉实测的径向分量。
-                    //
-                    // 只补几何离心项（spin²/2r）不够 —— 速度控制器有滞后，切向方向每 tick
-                    // 转 spin/r 弧度，速度矢量总落后一点点，投影到径向就是恒定向外的分量。
-                    // 所以额外读当前速度的实际径向分量按 0.85 抵掉。
-                    double vr = velX * rx / rlen + velY * ry / rlen + velZ * rz / rlen;
-                    double drift = spin * spin / (2.0 * Math.max(0.5, rlen));
-                    double inward = -Math.max(-MAX_RADIAL, Math.min(MAX_RADIAL, drift + vr * 0.85));
-                    double txN = tx / tlen;
-                    double tyN = ty / tlen;
-                    double tzN = tz / tlen;
-                    double wantX = txN * spin + rx / rlen * inward;
-                    double wantY = tyN * spin + ry / rlen * inward;
-                    double wantZ = tzN * spin + rz / rlen * inward;
-                    // 一阶收敛：gain 越大越"硬"，0.5 是能跟住又不抖的上限
-                    double gain = Math.min(0.5, Math.abs(vortexStrength)) * weight;
-                    ax += (wantX - velX) * gain;
-                    ay += (wantY - velY) * gain;
-                    az += (wantZ - velZ) * gain;
-                }
-            }
-        }
         out[0] = ax;
         out[1] = ay;
         out[2] = az;
+    }
+
+    /**
+     * 这一 tick 该绕轴转多少弧度。
+     *
+     * <p><b>为什么返回「角」而不是「转好的位置」</b>：把旋转结果减去原位当位移写进
+     * {@code off}，长时间后必然炸开。{@code off} 是加在<b>这一帧的基准</b>上的，而下一帧
+     * 自转又把基准重排了，上一帧那段旋转残差就变成一个方向固定的绝对位移挂着不走 ——
+     * 浏览器实测螺旋 212 秒后 {@code maxOff} 到 17.92（≈2 倍半径），整团从球壳炸成球。
+     * 角是标量，位置永远等于 {@code R(角)·基准 + off}，不产生残差。实测同一场景 600 秒
+     * 半径偏离 0.00000。
+     *
+     * <p>轴必须过 <b>涡流中心</b>而不是世界原点：按过原点算的时候，一个摆在 (x=-9, z=62)
+     * 的星云会被拉到世界 Y 轴上去 —— 实测整团从 z≈62 飞到 z≈6.8、x 从 -9 拉到 -79。
+     *
+     * <p>切向<b>线速度</b>必须跟半径成正比，不能是常量。常量切向速度对心形这种
+     * 「外缘 9.6 格、内层 0.5 格」的造型是灾难：内层粒子每 tick 还是走 0.55 格，
+     * 在半径 0.5 处就是 63 度/tick —— 不是绕圈，是原地被甩飞。
+     *
+     * <p>衰减必须是 soft 不能线性：线性 {@code 1 - r/reach} 会把内圈转速也压掉一半
+     * （实测同样 20 秒转角从 802° 掉到 579°）。soft 是「内圈全速、只在靠外一半距离内
+     * 线性收到 0」，内圈转角与不衰减一致，到 reach 又是软边界。
+     *
+     * @return 弧度，正值逆时针（绕轴右手方向）
+     */
+    static double vortexAngleStep(double px, double py, double pz,
+                                  double axisX, double axisY, double axisZ,
+                                  double strength, double radius,
+                                  double pivotX, double pivotY, double pivotZ) {
+        double x0 = px - pivotX;
+        double y0 = py - pivotY;
+        double z0 = pz - pivotZ;
+        // 拆成「沿轴分量 d」+「垂直轴分量 r」，旋转只动后者 —— 这正是半径守恒的来源。
+        double d = x0 * axisX + y0 * axisY + z0 * axisZ;
+        double rx = x0 - axisX * d;
+        double ry = y0 - axisY * d;
+        double rz = z0 - axisZ * d;
+        double rlen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        // 有限作用范围：超出 4 倍半径就不该再被卷（展示墙上六个形状共用一个涡流时会互相打架）
+        double reach = radius * 4.0;
+        if (rlen < 1.0E-4 || rlen >= reach) {
+            return 0.0;
+        }
+        double soft = Math.max(0.0, Math.min(1.0, (reach - rlen) / (reach * 0.5)));
+        if (soft <= 0.0) {
+            return 0.0;
+        }
+        double spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+        return (strength < 0.0 ? -1.0 : 1.0) * (spin / rlen) * soft;
+    }
+
+    /**
+     * 绕轴把点旋转给定角度，写 3 个 double 到 {@code out}。
+     *
+     * <p>与 {@link #vortexAngleStep} 配对：角是累积的标量，点每帧由「基准 + 角」重算，
+     * 中间不产生任何位移残差。
+     */
+    static void vortexRotatePoint(double[] out, double px, double py, double pz,
+                                  double axisX, double axisY, double axisZ,
+                                  double theta, double pivotX, double pivotY, double pivotZ) {
+        double x0 = px - pivotX;
+        double y0 = py - pivotY;
+        double z0 = pz - pivotZ;
+        double d = x0 * axisX + y0 * axisY + z0 * axisZ;
+        double rx = x0 - axisX * d;
+        double ry = y0 - axisY * d;
+        double rz = z0 - axisZ * d;
+        double c = Math.cos(theta);
+        double s = Math.sin(theta);
+        // Rodrigues：p' = 轴分量不变 + 垂直分量转 cos + (轴×r) 转 sin
+        out[0] = pivotX + axisX * d + rx * c + (axisY * rz - axisZ * ry) * s;
+        out[1] = pivotY + axisY * d + ry * c + (axisZ * rx - axisX * rz) * s;
+        out[2] = pivotZ + axisZ * d + rz * c + (axisX * ry - axisY * rx) * s;
     }
 
     /** 一组力场参数的取值快照，供自检直接构造，不必生成粒子。 */
@@ -202,15 +206,39 @@ final class EngineForces {
         double offY = 0.0;
         double offZ = 0.0;
         double[] acc = new double[3];
+        double[] rot = new double[3];
+        double vortexAngle = 0.0;
         double drag = config.dragFactor();
         for (int i = 0; i < ticks; i++) {
-            accumulate(acc, startX + offX, startY + offY, startZ + offZ, velX, velY, velZ,
+            // 涡流：累积角，基准每帧由「出生点 + 角」重算 —— 不往 off 里写位移（会炸开）。
+            double bx = startX;
+            double by = startY;
+            double bz = startZ;
+            if (config.hasVortex()) {
+                double ex = bx + offX;
+                double ey = by + offY;
+                double ez = bz + offZ;
+                vortexAngle += vortexAngleStep(ex, ey, ez,
+                        config.vortexX(), config.vortexY(), config.vortexZ(),
+                        config.vortexStrength(), config.vortexRadius(),
+                        config.vortexPivotX(), config.vortexPivotY(), config.vortexPivotZ());
+                if (vortexAngle != 0.0) {
+                    vortexRotatePoint(rot, bx, by, bz,
+                            config.vortexX(), config.vortexY(), config.vortexZ(),
+                            vortexAngle,
+                            config.vortexPivotX(), config.vortexPivotY(), config.vortexPivotZ());
+                    bx = rot[0];
+                    by = rot[1];
+                    bz = rot[2];
+                }
+            }
+            double px = bx + offX;
+            double py = by + offY;
+            double pz = bz + offZ;
+            accumulate(acc, px, py, pz,
                     config.gravityAccel(), config.windX(), config.windY(), config.windZ(),
                     config.hasAttractor(), config.attractorX(), config.attractorY(), config.attractorZ(),
-                    config.attractorStrength(),
-                    config.hasVortex(), config.vortexX(), config.vortexY(), config.vortexZ(),
-                    config.vortexStrength(), config.vortexRadius(),
-                    config.vortexPivotX(), config.vortexPivotY(), config.vortexPivotZ());
+                    config.attractorStrength());
             velX = (velX + acc[0] * drag) * drag;
             velY = (velY + acc[1] * drag) * drag;
             velZ = (velZ + acc[2] * drag) * drag;

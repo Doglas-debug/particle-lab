@@ -1,0 +1,435 @@
+/* 深色底 + 暖金强调色。配色取自粒子本身（内白 → 金 → 橙 → 品红），
+   这样面板和画面是同一套色，不像"网页上嵌了个播放器"。 */
+
+:root {
+  --bg: #04060c;
+  --panel: rgba(14, 18, 30, 0.82);
+  --panel-solid: #0e121e;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #e8ecf5;
+  --dim: #8a93a8;
+  --dim2: #5d6577;
+  --gold: #ffcc66;
+  --orange: #ff8a3d;
+  --magenta: #f44d8c;
+  --cyan: #5ce1e6;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#gl {
+  position: fixed;
+  inset: 0;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+#gl:active { cursor: grabbing; }
+
+/* ---------------------------------------------------------------- 顶栏 */
+
+/* 标题是面板的第一个孩子，sticky 吸在面板顶部。
+   早先它是 position: fixed 挂在 body 上，面板滚动时 slider 会从标题底下穿过去，
+   文字和滑块叠在一起（截图里看着像"标题坏了"，其实是重叠）。
+   现在它独占面板顶部一行：负 margin 抵消面板 padding，靠渐变背景把滚过的行挡在下面。 */
+#titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 面板的 padding-top 归零、改由标题自己撑开顶部，这样 header 是内容流的第一个孩子，
+     不会被负 margin 拉到与后面几行重叠（第一版用负 margin，第一排预设按钮被标题压掉）。 */
+  margin: 0 -18px 18px;
+  padding: 22px 18px 14px 28px;
+  /* 不透明：滚动时下面的行必须被完全挡住，半透明或渐变都会让文字透出来。 */
+  background: #0a0d16;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+}
+#titlebar h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: linear-gradient(100deg, var(--gold), var(--orange) 55%, var(--magenta));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+#titlebar p {
+  margin: 5px 0 0;
+  font-size: 10.5px;
+  color: var(--dim2);
+  letter-spacing: 0.02em;
+  /* 面板只有 300px，这句副标题一行放不下；换行的第二行会落到 header 之外，
+     所以压成单行 + 省略号，需要看全文就调整选这句的宽度。 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#titlebar code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: var(--dim);
+}
+
+/* 表达式输入：单行放不下（一条表达式常常 30+ 字符），用 textarea。
+   等宽字体是为了让 sin(t)*0.1 这种看得出括号配对。 */
+#expr {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 2px 0 8px;
+  padding: 8px 9px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  resize: vertical;
+  outline: none;
+}
+#expr:focus { border-color: rgba(255, 204, 102, 0.55); }
+#expr::placeholder { color: var(--dim2); }
+
+.expr-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.expr-row input[type="number"] {
+  width: 52px;
+  padding: 3px 5px;
+  font-size: 11.5px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  outline: none;
+}
+.expr-row button {
+  flex: 1;
+  padding: 4px 0;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.expr-note {
+  margin: 0 0 10px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--dim2);
+}
+.expr-note.err { color: #ff8080; }
+.expr-note code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: var(--dim);
+}
+
+/* ---------------------------------------------------------------- 控制面板 */
+
+#panel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 300px;
+  /* 顶部不留 padding：sticky 标题是第一个孩子，横向负 margin 抵消这个 18px。 */
+  padding: 0 18px 24px;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(10, 13, 22, 0.94), rgba(8, 10, 18, 0.86));
+  border-right: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  z-index: 4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+#panel::-webkit-scrollbar { width: 8px; }
+#panel::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 4px;
+}
+#panel::-webkit-scrollbar-track { background: transparent; }
+
+.group {
+  margin-bottom: 22px;
+}
+.group h2 {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.group h2::after {
+  content: "";
+  display: block;
+  margin-top: 7px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--line-strong), transparent);
+}
+
+/* 预设按钮 */
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.presets button {
+  padding: 8px 6px;
+  font-size: 11.5px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s;
+  line-height: 1.35;
+}
+.presets button:hover {
+  background: rgba(255, 204, 102, 0.10);
+  border-color: rgba(255, 204, 102, 0.36);
+  color: var(--gold);
+}
+.presets button.active {
+  background: rgba(255, 204, 102, 0.14);
+  border-color: rgba(255, 204, 102, 0.5);
+  color: var(--gold);
+}
+
+/* 形状按钮 */
+.shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.shape-grid button {
+  padding: 9px 4px;
+  font-size: 12px;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.shape-grid button:hover { color: var(--text); border-color: var(--line-strong); }
+.shape-grid button.active {
+  color: var(--gold);
+  background: rgba(255, 204, 102, 0.12);
+  border-color: rgba(255, 204, 102, 0.45);
+}
+
+/* 滑块行 */
+.row {
+  display: grid;
+  grid-template-columns: 66px 1fr 46px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.row > span {
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.row > output {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  color: var(--gold);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.row[data-dep].off {
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 204, 102, 0.55);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  background: var(--gold);
+  cursor: pointer;
+}
+
+/* 复选框 */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--dim);
+  user-select: none;
+}
+.check input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  transition: all 0.15s;
+}
+.check input:checked {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.check input:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #0a0d16;
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+.check:hover { color: var(--text); }
+
+select {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-family: inherit;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+select:hover { border-color: var(--line-strong); }
+select option { background: var(--panel-solid); }
+
+/* ---------------------------------------------------------------- 诊断 */
+
+#diag {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: 216px;
+  padding: 13px 15px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  backdrop-filter: blur(14px);
+  z-index: 4;
+  font-size: 11.5px;
+}
+.diag-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim2);
+  margin-bottom: 9px;
+}
+#diag dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 4px 8px;
+}
+#diag dt { color: var(--dim2); }
+#diag dd {
+  margin: 0;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.diag-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 11px;
+}
+.diag-actions button {
+  flex: 1;
+  padding: 6px 4px;
+  font-size: 11px;
+  font-family: inherit;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.diag-actions button:hover {
+  color: var(--gold);
+  border-color: rgba(255, 204, 102, 0.4);
+  background: rgba(255, 204, 102, 0.10);
+}
+.diag-actions button.on {
+  color: var(--gold);
+  border-color: rgba(255, 204, 102, 0.45);
+  background: rgba(255, 204, 102, 0.13);
+}
+
+/* ---------------------------------------------------------------- 提示 */
+
+#hint {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--dim2);
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  z-index: 3;
+  transition: opacity 0.6s;
+}
+
+@media (max-width: 860px) {
+  #panel { width: 252px; padding: 0 14px 20px; }
+  #titlebar { margin: 0 -14px 14px; padding: 18px 14px 10px; }
+  #diag { display: none; }
+  #hint { display: none; }
+}

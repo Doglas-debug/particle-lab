@@ -1,0 +1,390 @@
+// 仿真：把 EngineParticle 的 tick 逻辑搬到浏览器。
+//
+// 与 Java 端一致的三条结构，缺一条效果就不对：
+//
+// 1. **基准位置与力场偏移分离**（base / off）。自转写 base，重力与涡流写 off。
+//    合成在一起的话，重力会把自转覆盖掉 —— 这是游戏里踩过的坑。
+// 2. **波是位移不是加速度**，直接加在最终位置上，不参与速度积分。
+// 3. **表达式写回速度增量**，不是绝对速度；给绝对值会把力场整个覆盖。
+
+import { accumulate, vortexAngleStep, vortexRotatePoint, waveOffset, defaultField, TICK_RATE } from './forces.js';
+// 预览器直接复用 **网页端那套表达式引擎**（src/engine/），不另写一份：
+// 它就是模组 Java 端 CodeGen 的 JS 移植，两侧语义已对拍十万条用例。
+// 预览器里能跑通的表达式，复制到游戏里 `engine expr` 后面就是同一件事。
+import { ParticleStruct, parseAndCompile } from '../src/engine/eval.js';
+
+export class Sim {
+  constructor() {
+    this.count = 0;
+    this.field = defaultField();
+    this.age = 0;
+    this.running = true;
+    this.shapeKind = 'shell';
+    this.radius = 9;
+    this.spinEnabled = true;
+    this.pulse = { amp: 0, speed: 0.15 };
+    // 表达式：文本 + 编译产物 + 每个粒子共享的 struct（与 Java 端 ClassExpression 一致，
+    // 一个表达式只编译一个类，所有粒子共用一个 MethodHandle，struct 各自一份）。
+    this.exprText = '';
+    this.exprStep = 1.0;
+    this.exprBlock = null;
+    this.exprError = '';
+    this.life = null;
+  }
+
+  /**
+   * 按当前粒子数分配表达式缓冲。每颗粒子一份 ParticleStruct ——
+   * Java 端也是每颗一份（ClassExpression 每次 getData() 拿到自己的）。
+   * 编译、重建形状、换表达式都要调它，否则 step() 里会读到 null。
+   */
+  allocExpressionState(n) {
+    // 每颗粒子一份 struct：不分配就拿不到跨 tick 的 t / age 累积。
+    this.exprData = this.exprBlock ? Array.from({ length: n }, () => new ParticleStruct()) : null;
+    this.exprT = new Float32Array(n);
+  }
+
+  /**
+   * 编译成功但粒子已经存在时补一次分配，并把 t 清零。
+   *
+   * 单独一个方法是因为两条路径都要它：load() 建完形状、setExpression() 之后。
+   * 少了这一步，用户在页面里选一个表达式就会在第一次 step() 里崩在 null 上
+   * （这是本轮实际踩到的，不是假想）。
+   */
+  restoreExpressionState() {
+    this.allocExpressionState(this.count);
+    this.exprT.fill(0);
+  }
+
+  /**
+   * 设置表达式文本（空串 = 不接）。编译失败把错误留在 exprError 里，不清空正在跑的那份。
+   */
+  setExpression(text, step) {
+    this.exprText = text;
+    this.exprStep = step ?? this.exprStep;
+    this.exprError = '';
+    if (!text) {
+      this.exprBlock = null;
+      return true;
+    }
+    try {
+      this.exprBlock = parseAndCompile(text);
+      // 形状先建好、表达式后接的场景：这里必须补分配一次。
+      this.restoreExpressionState();
+      return true;
+    } catch (e) {
+      this.exprBlock = null;
+      this.exprError = (e && e.message) ? e.message : String(e);
+      return false;
+    }
+  }
+
+  /** 重新生成粒子。位置长在 shape 里，速度与偏移清零。 */
+  load(shape, kind, radius) {
+    this.shape = shape;
+    this.shapeKind = kind;
+    this.radius = radius;
+    this.count = shape.size.length;
+    const n = this.count;
+
+    // 仿真态：以 base 为原点、off 为累积位移
+    this.base = shape.base.slice();
+    this.off = new Float32Array(n * 3);
+    this.vel = new Float32Array(n * 3);
+    // 自转角：每个粒子各自转，速度来自 spinSpeed
+    this.spin = new Float32Array(n);
+    // 涡流累积旋转角（弧度，每颗一个）。位置不在 off 里累积 —— 见 step() 的注释。
+    this.vortexAngle = new Float32Array(n);
+    // 旋转后的形状基准：自转 + 涡流作用完之后的位置，渲染时再叠 off 与波
+    this.rbase = shape.base.slice();
+    // 渲染用的世界位置
+    this.pos = new Float32Array(n * 3);
+    // 表达式能改大小与颜色。这两份是"当前值"，从 shape 的初值开始，
+    // 表达式不碰时保持原样（struct 里 d.size/d.cr 也是用它们做种子）。
+    this.exprSize = Float32Array.from(shape.size);
+    this.exprRgb = Float32Array.from(shape.color);
+    this.allocExpressionState(n);
+    // destroy 非 0 的粒子被标记，渲染时 alpha 归零（游戏里是真的 remove）。
+    this.dead = new Uint8Array(n);
+    // 表达式中心：Java 端只设一次（expressionCenterSet），取第一颗粒子的出生点。
+    this.exprCenter = null;
+    if (this.exprBlock) this.restoreExpressionState();
+    // 生命周期（可选）
+    this.birthAge = new Float32Array(n);
+    this.age = 0;
+    this.syncPositions();
+  }
+
+  /** 把 rbase（已含自转与涡流旋转）+ off + 波 写进 pos。 */
+  syncPositions() {
+    const n = this.count;
+    const { rbase, off, pos } = this;
+    const waveAmp = this.field.waveAmp;
+    const waveSpeed = this.field.waveSpeed;
+    const a = this.age;
+
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const bx = rbase[i3];
+      const by = rbase[i3 + 1];
+      const bz = rbase[i3 + 2];
+
+      // 呼吸 / 脉动：整组按一个乘子伸缩，是"形状本身在动"，与力场偏移无关。
+      let scale = 1;
+      if (this.pulse.amp > 0) {
+        scale += this.pulse.amp * Math.sin(a * this.pulse.speed + (i % 7) * 0.9);
+      }
+
+      // 波是位移，只作用在世界 Y 上，逐粒子错相位 —— 同相位的话整团会像电梯一样升降。
+      const phase = (i % 13) * 0.48;
+      const wy = waveAmp !== 0 ? waveOffset(waveAmp, waveSpeed, phase, a) : 0;
+
+      pos[i3] = bx * scale + off[i3];
+      pos[i3 + 1] = by * scale + off[i3 + 1] + wy;
+      pos[i3 + 2] = bz * scale + off[i3 + 2];
+    }
+  }
+
+  /**
+   * 推进一个 tick。
+   *
+   * 顺序与 EngineParticle.tick() 一致：先自转 → 表达式 → 力场积分 → 合成位置。
+   */
+  step() {
+    if (!this.running) return;
+    const n = this.count;
+    const f = this.field;
+    const dt = 1;
+    // 这两个缓冲每个 tick 各建一次，**不在粒子循环里建** —— 循环内 new 会让
+    // 两万颗粒子每秒分配四十万次。位置同 Java 侧 EngineParticle.acc。
+    const acc = new Float64Array(3);
+    const rot = new Float64Array(3);
+
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+
+      // 1) 自转
+      if (this.spinEnabled) {
+        this.spin[i] += this.shape.spinSpeed[i] * dt;
+      }
+
+      // 2) 表达式：跑的是 src/engine/ 那套真引擎，语义逐条照抄 EngineParticle.applyExpression。
+      //    关键一条：表达式写的是**速度增量**（data.vx 与当前 velX 的差），不是绝对速度。
+      if (this.exprBlock) {
+        const d = this.exprData[i];
+        // 中心只设一次：Java 端 expressionCenterSet 只在地一颗上生效，
+        // 所以表达式里的 x/y/z 是相对出生点的，不是相对世界原点。
+        if (this.exprCenter === null) {
+          this.exprCenter = [this.base[i3], this.base[i3 + 1], this.base[i3 + 2]];
+        }
+        const [cx, cy, cz] = this.exprCenter;
+        const worldX = this.rbase[i3] + this.off[i3];
+        const worldY = this.rbase[i3 + 1] + this.off[i3 + 1];
+        const worldZ = this.rbase[i3 + 2] + this.off[i3 + 2];
+        d.vx = this.vel[i3];
+        d.vy = this.vel[i3 + 1];
+        d.vz = this.vel[i3 + 2];
+        d.x = worldX - cx;
+        d.y = worldY - cy;
+        d.z = worldZ - cz;
+        d.dx = d.x;
+        d.dy = d.y;
+        d.dz = d.z;
+        d.dis = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        d.s1 = Math.atan2(d.z, d.x);
+        d.s2 = Math.atan2(d.y, Math.hypot(d.x, d.z));
+        d.size = this.shape.size[i];
+        d.cr = this.exprRgb ? this.exprRgb[i3] : 1;
+        d.cg = this.exprRgb ? this.exprRgb[i3 + 1] : 1;
+        d.cb = this.exprRgb ? this.exprRgb[i3 + 2] : 1;
+        d.alpha = 1;
+        d.light = 1;
+        d.age = this.age;
+        d.t = this.exprT[i];
+        this.exprT[i] += this.exprStep;
+        this.exprBlock.invoke(d);
+        // 字段名是 destory（原版就这么拼，ParticleStruct.java:37），不是 destroy。
+        if (d.destory !== 0) {
+          this.dead[i] = 1;
+        } else {
+          // Java 写的是 `velX += (data.vx - velX)`，把它化简就是 `velX = data.vx` ——
+          // **表达式写的是绝对速度**，不是增量。之所以看起来像增量，是因为 struct 事先
+          // 用当前速度做了种子：表达式不碰 vx 时 data.vx 原样等于 velX，等于没改。
+          // 力场在同一 tick 之后才把加速度叠上去（stepForces），所以两者仍能共存。
+          this.vel[i3] = d.vx;
+          this.vel[i3 + 1] = d.vy;
+          this.vel[i3 + 2] = d.vz;
+          // 表达式也能改大小与颜色（size / cr / cg / cb），这是它比力场多出来的能力。
+          if (this.exprSize) this.exprSize[i] = d.size;
+          if (this.exprRgb) {
+            this.exprRgb[i3] = d.cr;
+            this.exprRgb[i3 + 1] = d.cg;
+            this.exprRgb[i3 + 2] = d.cb;
+          }
+        }
+      }
+
+      // 3) 形状基准：自转先算出来
+      let bx = this.base[i3];
+      const by = this.base[i3 + 1];
+      let bz = this.base[i3 + 2];
+      if (this.spinEnabled && this.shape.spinRadius[i] > 0) {
+        const r = this.shape.spinRadius[i];
+        const ang = this.shape.spinAngle[i] + this.spin[i];
+        bx = Math.cos(ang) * r;
+        bz = Math.sin(ang) * r;
+      }
+
+      // 4) 涡流：累积一个旋转角，不往 off 里写位移。
+      //
+      //    写成位移会在长时间后炸开：off 是加在**当前这一帧**的 base 上的，
+      //    而下一帧自转又把 base 重排了，上一帧的旋转残差就变成一个方向固定的
+      //    绝对位移挂着不走 —— 浏览器实测螺旋 212 秒后 maxOff 17.92（≈2r）。
+      //    累积角度没有这个问题：角是标量，位置永远等于 R(角)·base + off。
+      if (f.vortexOn) {
+        const wx = this.rbase[i3] + this.off[i3];
+        const wy = this.rbase[i3 + 1] + this.off[i3 + 1];
+        const wz = this.rbase[i3 + 2] + this.off[i3 + 2];
+        this.vortexAngle[i] += vortexAngleStep(wx, wy, wz,
+          f.vortexAxisX, f.vortexAxisY, f.vortexAxisZ,
+          f.vortexStrength, f.vortexRadius,
+          f.vortexPivotX, f.vortexPivotY, f.vortexPivotZ);
+        if (this.vortexAngle[i] !== 0) {
+          vortexRotatePoint(rot, bx, by, bz,
+            f.vortexAxisX, f.vortexAxisY, f.vortexAxisZ,
+            this.vortexAngle[i],
+            f.vortexPivotX, f.vortexPivotY, f.vortexPivotZ);
+          bx = rot[0]; bz = rot[2];
+        }
+      }
+      this.rbase[i3] = bx;
+      this.rbase[i3 + 1] = by;
+      this.rbase[i3 + 2] = bz;
+
+      const px = bx + this.off[i3];
+      const py = by + this.off[i3 + 1];
+      const pz = bz + this.off[i3 + 2];
+
+      accumulate(acc, px, py, pz, f);
+
+      const drag = f.drag;
+      this.vel[i3] = (this.vel[i3] + acc[0] * drag) * drag;
+      this.vel[i3 + 1] = (this.vel[i3 + 1] + acc[1] * drag) * drag;
+      this.vel[i3 + 2] = (this.vel[i3 + 2] + acc[2] * drag) * drag;
+
+      this.off[i3] += this.vel[i3];
+      this.off[i3 + 1] += this.vel[i3 + 1];
+      this.off[i3 + 2] += this.vel[i3 + 2];
+    }
+
+    this.age += 1 / TICK_RATE;
+
+    // 生命周期：到期的粒子重生（预览需要持续可见，游戏里是 n 秒后消失）
+    if (this.life && this.life.ticks > 0) {
+      const ticks = this.age * TICK_RATE;
+      if (ticks > this.life.ticks) {
+        this.reset();
+        return;
+      }
+    }
+
+    this.syncPositions();
+  }
+
+  /** 清零所有累积状态，回到初始形状。 */
+  reset() {
+    const n = this.count;
+    this.off.fill(0);
+    this.vel.fill(0);
+    this.spin.fill(0);
+    this.vortexAngle.fill(0);
+    this.rbase.set(this.base);
+    this.age = 0;
+    this.exprT.fill(0);
+    this.dead.fill(0);
+    this.exprCenter = null;
+    this.syncPositions();
+  }
+
+  /** 只清零力场累积，保留自转角度。改力场参数时用它，避免整团跳一下。 */
+  clearOffsets() {
+    this.off.fill(0);
+    this.vel.fill(0);
+    this.vortexAngle.fill(0);
+    this.rbase.set(this.base);
+    this.syncPositions();
+  }
+
+  /**
+   * 粒子状态打包给渲染器。
+   *
+   * alpha 现在是常量 1.0：游戏端 `lookAlpha` 从 0.6 提到 1.0 是整个"发光感"修复的关键
+   * —— alpha 混合下屏幕最亮只能到 alpha 本身（0.6 → 153/255），够不到 bloom 的阈值。
+   * 这里走加法混合，alpha 表示"这一颗贡献多少光"。
+   */
+  toRenderState() {
+    const n = this.count;
+    if (!this._rgb || this._rgb.length !== n * 3) {
+      this._rgb = this.shape.color.slice();
+      this._alpha = new Float32Array(n);
+    }
+    // 生命周期曲线：淡入 / 淡出。预览里做成持续循环，用 sin 模拟。
+    if (this.life && this.life.ticks > 0) {
+      const t = (this.age * TICK_RATE) / this.life.ticks;
+      const fi = this.life.fadeIn / this.life.ticks;
+      const fo = this.life.fadeOut / this.life.ticks;
+      let a = 1;
+      if (t < fi && fi > 0) a = t / fi;
+      if (t > 1 - fo && fo > 0) a = (1 - t) / fo;
+      this._alpha.fill(Math.max(0, Math.min(1, a)));
+    } else {
+      this._alpha.fill(1);
+    }
+    // 表达式改过的大小 / 颜色优先（与游戏端一样：表达式有最终话语权）。
+    if (this.exprBlock) {
+      this._rgb.set(this.exprRgb);
+      for (let i = 0; i < n; i++) if (this.dead[i]) this._alpha[i] = 0;
+    }
+    return {
+      positions: this.pos,
+      rgb: this._rgb,
+      size: this.exprBlock ? this.exprSize : this.shape.size,
+      alpha: this._alpha,
+      count: n,
+    };
+  }
+
+  /**
+   * 诊断：包围盒与质心半径。
+   *
+   * 与游戏端 `/particlex engine bbox` 同一个判据 —— 那里用它证明了涡流"原地打转"
+   * （质心半径 61.02 → 60.54 不动），这里也用同一套数字。
+   */
+  bounds() {
+    const n = this.count;
+    if (n === 0) return null;
+    let minX = Infinity, maxX = -Infinity;
+    let minY = Infinity, maxY = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+    let cx = 0, cy = 0, cz = 0;
+    for (let i = 0; i < n; i++) {
+      const x = this.pos[i * 3], y = this.pos[i * 3 + 1], z = this.pos[i * 3 + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      cx += x; cy += y; cz += z;
+    }
+    cx /= n; cy /= n; cz /= n;
+    let spread = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = this.pos[i * 3] - cx;
+      const dy = this.pos[i * 3 + 1] - cy;
+      const dz = this.pos[i * 3 + 2] - cz;
+      spread += Math.hypot(dx, dy, dz);
+    }
+    return {
+      w: maxX - minX, h: maxY - minY, d: maxZ - minZ,
+      center: [cx, cy, cz],
+      spread: spread / n,
+    };
+  }
+}

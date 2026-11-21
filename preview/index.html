@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>粒子引擎预览器 · particle-lab</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+
+<!-- 左侧控制面板 -->
+<aside id="panel">
+
+  <!-- 标题跟着面板一起滚：sticky 到顶，下面用同色渐变盖住滚过去的行。
+       早先是 position: fixed + z-index，标题压在滚动内容上会重影。 -->
+  <header id="titlebar">
+    <h1>粒子引擎预览器</h1>
+    <p>与 Java 同一套公式 · 20 tick/s</p>
+  </header>
+
+  <section class="group">
+    <h2>预设</h2>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="group">
+    <h2>形状</h2>
+    <div class="shape-grid" id="shapes"></div>
+    <label class="row">
+      <span>粒子数</span>
+      <input type="range" id="count" min="200" max="40000" step="200" value="2600">
+      <output id="count-v">2600</output>
+    </label>
+    <label class="row">
+      <span>半径</span>
+      <input type="range" id="radius" min="2" max="30" step="0.5" value="9">
+      <output id="radius-v">9</output>
+    </label>
+  </section>
+
+  <section class="group">
+    <h2>力场</h2>
+
+    <label class="row">
+      <span>重力</span>
+      <input type="range" id="gravity" min="-0.2" max="0.2" step="0.005" value="0">
+      <output id="gravity-v">0</output>
+    </label>
+
+    <label class="row">
+      <span>风 X</span>
+      <input type="range" id="windX" min="-0.3" max="0.3" step="0.005" value="0">
+      <output id="windX-v">0</output>
+    </label>
+    <label class="row">
+      <span>风 Y</span>
+      <input type="range" id="windY" min="-0.3" max="0.3" step="0.005" value="0">
+      <output id="windY-v">0</output>
+    </label>
+    <label class="row">
+      <span>风 Z</span>
+      <input type="range" id="windZ" min="-0.3" max="0.3" step="0.005" value="0">
+      <output id="windZ-v">0</output>
+    </label>
+
+    <label class="row">
+      <span>波幅</span>
+      <input type="range" id="waveAmp" min="0" max="3" step="0.05" value="0">
+      <output id="waveAmp-v">0</output>
+    </label>
+    <label class="row">
+      <span>波速</span>
+      <input type="range" id="waveSpeed" min="0.02" max="1" step="0.01" value="0.1">
+      <output id="waveSpeed-v">0.1</output>
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="attractorOn">
+      <span>引力点（吸向一点）</span>
+    </label>
+    <label class="row" data-dep="attractorOn">
+      <span>引力强度</span>
+      <input type="range" id="attractorStrength" min="-1" max="1" step="0.02" value="0.3">
+      <output id="attractorStrength-v">0.3</output>
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="vortexOn">
+      <span>涡流（绕 Y 轴卷）</span>
+    </label>
+    <label class="row" data-dep="vortexOn">
+      <span>涡流强度</span>
+      <input type="range" id="vortexStrength" min="-1.5" max="1.5" step="0.02" value="0.4">
+      <output id="vortexStrength-v">0.4</output>
+    </label>
+    <label class="row" data-dep="vortexOn">
+      <span>涡流半径</span>
+      <input type="range" id="vortexRadius" min="0.5" max="20" step="0.5" value="4">
+      <output id="vortexRadius-v">4</output>
+    </label>
+
+    <label class="row">
+      <span>阻力</span>
+      <input type="range" id="drag" min="0.80" max="1.0" step="0.005" value="0.96">
+      <output id="drag-v">0.96</output>
+    </label>
+  </section>
+
+  <section class="group">
+    <h2>运动</h2>
+    <label class="check">
+      <input type="checkbox" id="spinEnabled" checked>
+      <span>形状自转</span>
+    </label>
+    <label class="row">
+      <span>脉动幅度</span>
+      <input type="range" id="pulseAmp" min="0" max="0.5" step="0.01" value="0">
+      <output id="pulseAmp-v">0</output>
+    </label>
+    <label class="row">
+      <span>脉动速度</span>
+      <input type="range" id="pulseSpeed" min="0.02" max="0.8" step="0.01" value="0.15">
+      <output id="pulseSpeed-v">0.15</output>
+    </label>
+  </section>
+
+  <section class="group">
+    <h2>表达式与生命周期</h2>
+    <label class="row">
+      <span>示例</span>
+      <select id="expr-preset"></select>
+    </label>
+    <textarea id="expr" rows="3" spellcheck="false"
+      placeholder="vx=0.35  ·  vy=0.02&vz=sin(t)*0.1  ·  size=1.5&cr=1&cg=0.2"></textarea>
+    <div class="expr-row">
+      <span>t 步长</span>
+      <input type="number" id="expr-step" value="1" step="0.1" min="0.1" max="20">
+      <button id="expr-apply">应用</button>
+      <button id="expr-clear">清空</button>
+    </div>
+    <p class="expr-note" id="expr-note">跑的是 <code>src/engine/</code> 那套真表达式引擎，与游戏 <code>engine expr</code> 同一套语义。</p>
+    <label class="row">
+      <span>生命周期</span>
+      <select id="life"></select>
+    </label>
+  </section>
+
+  <section class="group">
+    <h2>外观</h2>
+    <label class="row">
+      <span>剖面</span>
+      <select id="profile"></select>
+    </label>
+    <label class="row">
+      <span>尺寸</span>
+      <input type="range" id="sizeMul" min="0.4" max="4" step="0.05" value="2.6">
+      <output id="sizeMul-v">2.6</output>
+    </label>
+    <label class="row">
+      <span>距离衰减</span>
+      <input type="range" id="atten" min="0" max="120" step="1" value="55">
+      <output id="atten-v">55</output>
+    </label>
+    <label class="row">
+      <span>亮度增益</span>
+      <input type="range" id="gain" min="0.3" max="3" step="0.05" value="1.5">
+      <output id="gain-v">1.5</output>
+    </label>
+    <label class="row">
+      <span>最大像素</span>
+      <input type="range" id="maxPixel" min="0" max="200" step="2" value="0">
+      <output id="maxPixel-v">关</output>
+    </label>
+  </section>
+
+</aside>
+
+<!-- 右下诊断 -->
+<div id="diag">
+  <div class="diag-title">诊断</div>
+  <dl>
+    <dt>帧率</dt><dd id="d-fps">—</dd>
+    <dt>粒子</dt><dd id="d-count">—</dd>
+    <dt>包围盒</dt><dd id="d-bbox">—</dd>
+    <dt>平均散布</dt><dd id="d-spread">—</dd>
+  </dl>
+  <div class="diag-actions">
+    <button id="btn-reset">重置偏移</button>
+    <button id="btn-pause">暂停</button>
+    <button id="btn-cam">停止环绕</button>
+  </div>
+</div>
+
+<!-- 底部提示 -->
+<div id="hint">拖拽旋转 · 滚轮缩放 · 空格暂停</div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

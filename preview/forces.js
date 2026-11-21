@@ -1,0 +1,348 @@
+// 力场与形状：与 mod/src/client/java/com/isgk/pc/client/engine/ 下的 Java 实现逐行对应。
+//
+// 这里重新实现一遍是有意的：预览页要在浏览器里跑同一套算术，两边公式一旦不一致，
+// 预览看到的效果就说明不了游戏里的效果。凡是 Java 那边带注释「为什么这么写」的地方，
+// 这里都保留同一段理由 —— 那些理由是实测逼出来的，不是推导出来的。
+//
+// 时间步固定 20Hz，与 Minecraft 的 tick 一致。所以「重力 0.05 格/tick²」这种参数
+// 在两边的手感是同一个。
+
+/** 切向线速度上限（格/tick）。约 0.55 格/tick 对应 9 格半径 5.5 秒一圈。 */
+export const MAX_TANGENT = 0.55;
+/** 一秒多少个仿真步，与 Minecraft 的 tick 一致。 */
+export const TICK_RATE = 20;
+
+/**
+ * 正弦「波」的位移（格），沿世界上方。
+ *
+ * 它**不是加速度**，而是直接作用在位置上的往复位移。这一点在游戏里踩过坑：
+ * 把 amp*sin(ωt+φ) 当加速度两次积分，位置会多出 (1/ω)·t 的线性漂移，
+ * 10 秒里整圈粒子从 y≈-10 掉到 y≈-134，看着像在下坠而不是在波动。
+ */
+export function waveOffset(amp, speed, phase, age) {
+  if (amp === 0) return 0;
+  return amp * Math.sin(age * speed + phase);
+}
+
+/**
+ * 把当前所有力累加成加速度，写进 out。
+ *
+ * 全部是线性叠加 —— 这是构造出来的性质：每一项只往 out 上加，不覆盖。
+ * 唯一例外是阻力，它在积分那一步乘系数，本来就不是可加的。
+ */
+export function accumulate(out, px, py, pz, f) {
+  let ax = f.windX;
+  let ay = f.windY - f.gravity;
+  let az = f.windZ;
+
+  if (f.attractorOn) {
+    const dx = f.attractorX - px;
+    const dy = f.attractorY - py;
+    const dz = f.attractorZ - pz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const d = Math.sqrt(d2);
+    if (d > 0.05) {
+      // 1/r² 在大距离上趋近 0、在小距离上爆炸，两端都不可用；
+      // 除以 (d+1) 让近处有限、远处仍按 1/d 衰减，观感上更接近磁力。
+      const k = f.attractorStrength / (d2 + d * 0.5);
+      ax += (dx / d) * k;
+      ay += (dy / d) * k;
+      az += (dz / d) * k;
+    }
+  }
+
+  out[0] = ax;
+  out[1] = ay;
+  out[2] = az;
+}
+
+/**
+ * 绕轴涡流：把「位置 + 速度」一起绕轴转一个小角度，写进 out 的前 6 个格。
+ *
+ * 为什么不是加速度 —— 前六版都写成加速度（切向加速度恒定 → 速度控制器 →
+ * 速度控制器 + 补离心项），每版只能把扩散压到一个倍数：30 秒跨度 2.83 倍、
+ * 补滞后项 2.32 倍、系数拉满 1.94 倍。根因是一阶控制器有稳态滞后：
+ * 目标速度每 tick 转 θ=spin/rlen，速度矢量总落后 δ≈θ/gain，投影到径向就是
+ * 恒定向外的 vr≈spin²/(rlen·gain)。代码里补的 spin²/(2rlen) 只是勾股弦项，
+ * 量级差 1/gain 倍；按解析式补又会因为 gain 随半径衰减到 0 而发散
+ * （实测半径 7.7 反缩到 4.8）。两条路都堵死。
+ *
+ * 旋转天然保持到轴的垂距，不靠控制也不需补偿 —— 实测半径偏离 1.09 → 0.0000，
+ * 且转角与完全不衰减一致。
+ *
+ * 速度也一起转：只转位置会擦掉粒子在流场内的惯性（表达式/重力给的速度被每 tick 覆盖，
+ * 粒子看起来"粘"住）；速度一起转保留 |v|（旋转不改长度），离开作用范围时还带着切向速度。
+ *
+ * soft 衰减：内圈全速、只在靠外一半距离内线性收到 0。线性 1-r/reach 会把内圈转速
+ * 也压掉一半（同样 20 秒转角 802° → 579°）；soft 内圈与不衰减一致，到 reach 又是软边界，
+ * 不会出现「越过 reach 突然停转」的圆环断层。
+ *
+ * @param out 6 个格：[x, y, z, vx, vy, vz]
+ */
+export function vortexAngleStep(px, py, pz, axisX, axisY, axisZ, strength, radius, pivotX, pivotY, pivotZ) {
+  const x0 = px - pivotX, y0 = py - pivotY, z0 = pz - pivotZ;
+  const d = x0 * axisX + y0 * axisY + z0 * axisZ;
+  const rx = x0 - axisX * d, ry = y0 - axisY * d, rz = z0 - axisZ * d;
+  const rlen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+  const reach = radius * 4.0;
+  if (rlen < 1e-4 || rlen >= reach) return 0;
+  const soft = Math.max(0, Math.min(1, (reach - rlen) / (reach * 0.5)));
+  if (soft <= 0) return 0;
+  const spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+  return (strength < 0 ? -1 : 1) * (spin / rlen) * soft;
+}
+
+/**
+ * 绕轴把点旋转给定角度，写 3 个格到 out。
+ * 与 vortexAngleStep 配对使用 —— 角是累积的，点由角算出，中间不产生位移残差。
+ */
+export function vortexRotatePoint(out, px, py, pz, axisX, axisY, axisZ, theta, pivotX, pivotY, pivotZ) {
+  const x0 = px - pivotX, y0 = py - pivotY, z0 = pz - pivotZ;
+  const d = x0 * axisX + y0 * axisY + z0 * axisZ;
+  const rx = x0 - axisX * d, ry = y0 - axisY * d, rz = z0 - axisZ * d;
+  const c = Math.cos(theta), s = Math.sin(theta);
+  out[0] = pivotX + axisX * d + rx * c + (axisY * rz - axisZ * ry) * s;
+  out[1] = pivotY + axisY * d + ry * c + (axisZ * rx - axisX * rz) * s;
+  out[2] = pivotZ + axisZ * d + rz * c + (axisX * ry - axisY * rx) * s;
+}
+
+/** @deprecated 保留是为了让旧的对照脚本还能跑；新代码用 vortexAngleStep + vortexRotatePoint。 */
+export function vortexRotate(out, px, py, pz, vx, vy, vz,
+  axisX, axisY, axisZ, strength, radius, pivotX, pivotY, pivotZ) {
+  out[0] = px; out[1] = py; out[2] = pz;
+  out[3] = vx; out[4] = vy; out[5] = vz;
+  // 轴必须过「涡流中心」，不是世界原点 —— 按过原点算的时候，
+  // 摆在偏离原点位置的团会被拉到世界轴上，看起来像被甩飞。
+  const x0 = px - pivotX;
+  const y0 = py - pivotY;
+  const z0 = pz - pivotZ;
+  // 拆成「沿轴分量 d」+「垂直轴分量 r」，旋转只动后者 —— 这正是半径守恒的来源。
+  const d = x0 * axisX + y0 * axisY + z0 * axisZ;
+  const rx = x0 - axisX * d;
+  const ry = y0 - axisY * d;
+  const rz = z0 - axisZ * d;
+  const rlen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+  const reach = radius * 4.0;
+  if (rlen < 1e-4 || rlen >= reach) return;
+
+  const soft = Math.max(0, Math.min(1, (reach - rlen) / (reach * 0.5)));
+  if (soft <= 0) return;
+
+  // 切向线速度必须与半径成正比：常量切向速度对心形这种"外缘 9.6 格、内层 0.5 格"
+  // 的造型是灾难 —— 内层 0.55 格/tick 在半径 0.5 处是 63 度/tick，是原地被甩飞而不是绕圈。
+  const spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+  const theta = (strength < 0 ? -1 : 1) * (spin / rlen) * soft;
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  // Rodrigues：v' = axis·(axis·v) + (v − axis·(axis·v))·cosθ + (axis×v)·sinθ
+  out[0] = pivotX + axisX * d + rx * c + (axisY * rz - axisZ * ry) * s;
+  out[1] = pivotY + axisY * d + ry * c + (axisZ * rx - axisX * rz) * s;
+  out[2] = pivotZ + axisZ * d + rz * c + (axisX * ry - axisY * rx) * s;
+  const vd = vx * axisX + vy * axisY + vz * axisZ;
+  const vrx = vx - axisX * vd;
+  const vry = vy - axisY * vd;
+  const vrz = vz - axisZ * vd;
+  out[3] = axisX * vd + vrx * c + (axisY * vrz - axisZ * vry) * s;
+  out[4] = axisY * vd + vry * c + (axisZ * vrx - axisX * vrz) * s;
+  out[5] = axisZ * vd + vrz * c + (axisX * vry - axisY * vrx) * s;
+}
+
+/** 一套力场参数的默认值。字段名与 Java 里的 Config 对应。 */
+export function defaultField() {
+  return {
+    gravity: 0,
+    windX: 0, windY: 0, windZ: 0,
+    waveAmp: 0, waveSpeed: 0.10,
+    attractorOn: false,
+    attractorX: 0, attractorY: 0, attractorZ: 0, attractorStrength: 0.3,
+    vortexOn: false,
+    vortexAxisX: 0, vortexAxisY: 1, vortexAxisZ: 0,
+    vortexStrength: 0.4, vortexRadius: 4,
+    vortexPivotX: 0, vortexPivotY: 0, vortexPivotZ: 0,
+    drag: 0.96,
+  };
+}
+
+// ------------------------------------------------------------------ 形状生成
+
+/** 确定性随机：同一份配置每次重生成形状完全一样，方便反复对比。 */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 暖色渐变：内白 → 金 → 橙 → 品红。与 EngineParticles 的 rampColor 同一套观感。 */
+const RAMP = [
+  [1.00, 0.98, 0.88],
+  [1.00, 0.80, 0.42],
+  [1.00, 0.52, 0.22],
+  [0.96, 0.30, 0.55],
+];
+function ramp(t) {
+  const x = Math.min(0.9999, Math.max(0, t)) * (RAMP.length - 1);
+  const i = Math.floor(x);
+  const f = x - i;
+  const a = RAMP[i];
+  const b = RAMP[Math.min(RAMP.length - 1, i + 1)];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+export const SHAPES = [
+  { id: 'shell', label: '球壳', hint: '斐波那契球，分布均匀' },
+  { id: 'ring', label: '环带', hint: '绕 Y 轴的圆，带厚度' },
+  { id: 'spiral', label: '螺旋', hint: '双臂，差速旋转' },
+  { id: 'nebula', label: '星云', hint: '高斯团块，中心密' },
+  { id: 'heart', label: '心形', hint: '参数曲线，压轮廓' },
+  { id: 'star', label: '星形', hint: '直边取点，中心留空' },
+];
+
+/**
+ * 生成形状的基准位置。
+ *
+ * 返回的每个粒子带四样东西：base（基准位置）、size（世界半径）、rgb（颜色）、
+ * spin（是否参与形状自转）与 roll（朝向）。基准位置与力场偏移在仿真里是分开的
+ * —— 这与 Java 端 EngineParticle 的 base/off 分离是同一个设计，否则重力会覆盖掉自转。
+ */
+export function buildShape(kind, count, radius) {
+  const rnd = mulberry32(
+    kind === 'shell' ? 11 : kind === 'ring' ? 22 : kind === 'spiral' ? 33
+      : kind === 'nebula' ? 44 : kind === 'heart' ? 55 : 66,
+  );
+  const n = count;
+  const base = new Float32Array(n * 3);
+  const size = new Float32Array(n);
+  const color = new Float32Array(n * 3);
+  const spinRadius = new Float32Array(n);
+  const spinAngle = new Float32Array(n);
+  const spinSpeed = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    let x = 0, y = 0, z = 0;
+    let polar = 0.5;
+    let sr = 0, sa = 0, ss = 0;
+
+    if (kind === 'shell') {
+      // 斐波那契球：点分布均匀，不会在两极挤成一坨。
+      const k = i + 0.5;
+      const phi = Math.acos(1 - (2 * k) / n);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * k;
+      polar = phi / Math.PI;
+      const r = radius * (0.985 + 0.015 * rnd());
+      x = r * Math.sin(phi) * Math.cos(theta);
+      y = r * Math.cos(phi);
+      z = r * Math.sin(phi) * Math.sin(theta);
+    } else if (kind === 'ring') {
+      const t = (i / n) * Math.PI * 2;
+      const jitter = 1 + (rnd() - 0.5) * 0.06;
+      const thick = (rnd() - 0.5) * radius * 0.10;
+      polar = 0.5;
+      x = Math.cos(t) * radius * jitter;
+      y = thick;
+      z = Math.sin(t) * radius * jitter;
+      sr = Math.hypot(x, z);
+      sa = Math.atan2(z, x);
+      ss = 0.030 * (1 + 0.10 * (rnd() - 0.5));
+    } else if (kind === 'spiral') {
+      // 双臂，差速：每条臂的角速度略有不同，转起来会错开。
+      const arms = 2;
+      const turns = 3;
+      const arm = i % arms;
+      const t = Math.floor(i / arms) / Math.max(1, Math.floor(n / arms));
+      const angle = t * turns * Math.PI * 2 + (arm * Math.PI * 2) / arms;
+      const r = radius * (0.18 + 0.82 * t);
+      const thick = (rnd() - 0.5) * radius * 0.06;
+      polar = t;
+      x = Math.cos(angle) * r;
+      y = thick;
+      z = Math.sin(angle) * r;
+      sr = r;
+      sa = angle;
+      ss = 0.022 * (1.0 + 0.18 * arm);
+    } else if (kind === 'nebula') {
+      // 高斯团块：四段均匀和减二，近似正态。
+      const g = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.5;
+      const s = radius * 0.62;
+      x = g() * s * 1.6;
+      y = g() * s;
+      z = g() * s * 1.6;
+      polar = Math.min(1, Math.hypot(x, y, z) / (radius * 1.1));
+      sr = Math.hypot(x, z);
+      sa = Math.atan2(z, x);
+      // 差速：内圈转得快、外圈慢，团块才会被拧出旋臂感。
+      ss = 0.012 * (1.6 - 1.2 * Math.min(1, sr / radius));
+    } else if (kind === 'heart') {
+      // 经典心形曲线。归一化后再以**重心**为中心径向填充 ——
+      // 原点落在顶部凹口上，从那儿放射填充会把右下留空，读成"带洞的偏块"。
+      const t = (i / n) * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(t), 3);
+      const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      const nx = hx / 16;
+      const ny = (hy + 2.4) / 16;
+      // 七成五压轮廓、两成五铺面内，面内那部分往边缘挤。
+      const s = i % 100 < 75 ? 0.97 + 0.03 * rnd() : 0.45 + 0.50 * Math.sqrt(rnd());
+      const cx = 0.0, cy = -0.22;
+      const lx = (cx + (nx - cx) * s) * radius;
+      const ly = (cy + (ny - cy) * s) * radius;
+      x = lx;
+      y = ly;
+      z = (rnd() - 0.5) * radius * 0.04;
+      polar = Math.min(1, Math.hypot(lx, ly) / radius);
+      sr = Math.hypot(lx, ly);
+      sa = Math.atan2(ly, lx);
+      ss = 0.006;
+    } else {
+      // 星形：必须在直角坐标里按 2k 条**直边**取点。
+      // 按角度撒点再乘边界半径得到的是花瓣（角上被摊薄、宽段被堆厚）。
+      const k = 5;
+      const s2 = (Math.PI * 2) / k;
+      const h = s2 / 2;
+      const inner = 0.30;
+      const pick = rnd() * 2 * k;
+      const edgeIdx = Math.floor(pick);
+      const u = pick - edgeIdx;
+      const outwardFirst = edgeIdx % 2 === 0;
+      const a1 = Math.floor(edgeIdx / 2) * s2 + (outwardFirst ? 0 : h);
+      const a2 = a1 + h;
+      const r1 = outwardFirst ? 1 : inner;
+      const r2 = outwardFirst ? inner : 1;
+      const bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
+      const by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
+      // 七成压边、中心留空：均匀铺满时中间那团会把五个尖淹掉，读成五瓣花。
+      const fill = i % 10 < 7 ? 0.92 + 0.08 * rnd() : 0.55 + 0.45 * Math.sqrt(rnd());
+      const rr = radius * Math.hypot(bx, by) * fill;
+      const a = Math.atan2(by, bx);
+      x = Math.cos(a) * rr;
+      y = Math.sin(a) * rr;
+      z = (rnd() - 0.5) * radius * 0.04;
+      polar = Math.min(1, Math.hypot(bx, by));
+      sr = rr;
+      sa = a;
+      ss = 0.006;
+    }
+
+    base[i * 3] = x;
+    base[i * 3 + 1] = y;
+    base[i * 3 + 2] = z;
+
+    const c = ramp(kind === 'shell' ? (1 - polar) * 0.9 + 0.05 : polar * 0.9 + 0.05);
+    color[i * 3] = c[0];
+    color[i * 3 + 1] = c[1];
+    color[i * 3 + 2] = c[2];
+
+    // 单颗世界半径（格）。心形/星形是"线"，点要更小，否则轮廓被点本身糊成粗带。
+    size[i] = kind === 'heart' || kind === 'star' ? 0.055
+      : kind === 'nebula' ? 0.050 : 0.070;
+
+    spinRadius[i] = sr;
+    spinAngle[i] = sa;
+    spinSpeed[i] = ss;
+  }
+
+  return { base, size, color, spinRadius, spinAngle, spinSpeed };
+}
