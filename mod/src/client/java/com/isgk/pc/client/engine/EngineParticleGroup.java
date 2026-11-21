@@ -63,6 +63,21 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     }
 
     /**
+     * 对在场每颗粒子做一件事，返回处理了几颗。
+     *
+     * <p>力场与生命周期是<b>事后可改</b>的：粒子已经铺好了，还能再给它加重力、改寿命曲线。
+     * 这样调参不必反复重铺粒子 —— 重铺会换一批随机相位，两次截图之间连"同一颗"都对不上。
+     */
+    public int forEach(java.util.function.Consumer<EngineParticle> action) {
+        int n = 0;
+        for (EngineParticle particle : this.particles) {
+            action.accept(particle);
+            n++;
+        }
+        return n;
+    }
+
+    /**
      * 覆盖原版的容量闸门。
      *
      * <p>父类的 `particles` 是 `protected final Queue<P>`，可以照用。注意它只在这一处被写入，

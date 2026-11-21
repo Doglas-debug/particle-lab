@@ -48,14 +48,18 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
     private static boolean depthSort = true;
 
     /**
-     * 单颗光点在屏幕上的最大直径（像素），0 = 不限制。
+     * 单颗光点在屏幕上的最大直径（像素），0 = 不限制（默认）。
      *
-     * <p>站在光云内部时，最近的粒子也在 3.5 格外，一颗直径 0.93 格的粒子在那个距离上
-     * 摊成约 90 像素 —— 画面就是一堆盘子。真实的光不会因为走近就糊满视野，
-     * 所以这里给屏幕尺寸封顶：超过就把这颗的 world 尺寸按比例收小，
-     * 远处（本来就小于上限）完全不受影响。
+     * <p>这个夹取曾经默认开着 28 像素，用来防止"走进光云时满屏盘子"。但它有个致命副作用：
+     * <b>越走近，光点反而被压得越小</b>，因为世界尺寸被按 {@code maxPixelSize / 投影直径}
+     * 缩掉了。走进去看到的是"近处的小点、远处的大点"，与透视完全相反 —— 这就是
+     * 「凑近了近处光点变小」的直接原因。
+     *
+     * <p>正确做法不是压尺寸而是压不透明度：尺寸照透视走（走近就变大，这是对的），
+     * 只有在屏幕上大到快糊住视野时才让 alpha 退场，见 {@link #COVER_FADE_START}。
+     * 所以这里默认关闭，保留开关只为做对照实验。
      */
-    private static float maxPixelSize = 28.0f;
+    private static float maxPixelSize = 0.0f;
 
     public static void setMaxPixelSize(float pixels) {
         maxPixelSize = Math.max(0.0f, Math.min(400.0f, pixels));
@@ -65,10 +69,66 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         return maxPixelSize;
     }
 
-    /** 近处淡出的起止距离（格）：比 START 更近的完全透明，超过 END 完全不淡。 */
-    private static final float NEAR_FADE_START = 0.4f;
+    /**
+     * 按<b>屏幕覆盖率</b>淡出的阈值，单位是"占窗口高度的几分之几"。
+     *
+     * <p>以前这里是按距离淡出（0.4~1.6 格），结果是贴着相机的光点直接消失 ——
+     * 而那个距离上，一颗 0.35 格的光点其实只有几十像素，根本不需要淡出。
+     * 距离不是问题，屏幕占比才是：只有真的一颗光点摊到半屏以上，才该退场。
+     *
+     * <p>取值依据：0.55 屏高约等于"这颗光点比半个画面还高"，这时它已经不读作光点
+     * 而是读作一片雾，用 alpha 退场比用尺寸压缩自然；1.20 屏高（比屏幕还高）时完全透明。
+     */
+    private static final float COVER_FADE_START = 0.55f;
 
-    private static final float NEAR_FADE_END = 1.6f;
+    private static final float COVER_FADE_END = 1.20f;
+
+    /**
+     * 距离衰减的参考距离（格）。0 表示关闭。
+     *
+     * <p>要解决的是「远处的光点比眼前的光点还亮、直接把近处盖住」。加法混合下，
+     * 每颗粒子的核心都是饱和白，远近一样白 —— 屏幕上就没有前后关系了，看着像一层层堆着。
+     * 真实世界里同一个光源离得越远越暗，这里按 {@code 1/(1+d/ref)} 压一下亮度，
+     * 近处仍是满亮度，远处（ref 的 4 倍处约 0.2）退成淡淡的背景，层次才回得来。
+     *
+     * <p>用 1/d 而不是 1/d²：光点的<b>投影面积</b>本身就按 1/d² 缩，
+     * 再按 1/d² 压亮度会让近处亮到炸、远处直接消失，那是两次衰减。1/d 只做一次，
+     * 与"屏幕上的单位面积亮度"这个直觉一致。
+     */
+    private static float depthAttenRef = 12.0f;
+    private static float coverFadeStart = COVER_FADE_START;
+
+    private static float coverFadeEnd = COVER_FADE_END;
+
+    public static void setCoverFade(float start, float end) {
+        coverFadeStart = Math.max(0.05f, Math.min(4.0f, start));
+        coverFadeEnd = Math.max(coverFadeStart + 0.05f, Math.min(6.0f, end));
+    }
+
+    /** 距离衰减参考距离（格），0 = 关闭。 */
+    public static void setDepthAtten(float ref) {
+        depthAttenRef = Math.max(0.0f, Math.min(200.0f, ref));
+    }
+
+    public static float depthAttenRef() {
+        return depthAttenRef;
+    }
+
+    /** 距离衰减系数：近处 1.0，远处趋 0（但永不为 0，否则远处会整片消失）。 */
+    private static float depthAtten(float depth) {
+        if (depthAttenRef <= 0.0f) {
+            return 1.0f;
+        }
+        return 1.0f / (1.0f + Math.max(0.0f, depth) / depthAttenRef);
+    }
+
+    public static float coverFadeStart() {
+        return coverFadeStart;
+    }
+
+    public static float coverFadeEnd() {
+        return coverFadeEnd;
+    }
 
     /** 深度排序开关：关掉可以对照「原版的提交顺序」长什么样。 */
     public static void setDepthSort(boolean value) {
@@ -249,19 +309,23 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         // 不做补偿时正面粒子在屏幕上比背面大一倍多，看着就是"凹凸不平、密度不均"。
         // 补偿后屏幕大小一致；而人整体走远时中心距离一起变大，整体照常按透视缩小。
         float base = p.size() * lookSizeMul;            // 半边长；quad.add 的 scale 是全边长
+        // 生命周期曲线：淡入淡出与首尾尺寸是独立乘子，与任何 alpha/尺寸来源相乘，
+        // 所以「散开变淡 + 呼吸」同时开不会互相覆盖（这是 P4 的验收判据）。
+        base *= p.lifeScale();
         // 这里曾经有一段「按 depth/centerDistance 补偿」的代码，把球背面（离相机远）的粒子
         // 放大到和正面一样，为的是消除球面上的大小不均。副作用是<b>远处整片粒子也一起变大</b>：
         // 形状缩小的同时粒子不变小，看起来就是"远处一堆大点糊在一起"。
         // 透视就该整体一起缩 —— 原版 end_rod 走远了也是变小，没有谁去补偿。
         // 真的出现大小不均，那是形状抖动造成的，应该在生成端解决，不是在这里放大。
-        if (maxPixelSize > 0.0f) {
-            double depth = Math.sqrt(x * x + y * y + z * z);
-            if (depth > 0.05) {
-                float apparent = (float) (base * 2.0 / depth) * focalPixels();
-                if (apparent > maxPixelSize) {
-                    base *= maxPixelSize / apparent;
-                }
-            }
+        // 投影直径（像素）。既用来做可选的尺寸封顶，也用来决定「要不要因为太大而退场」。
+        // 注意这里算的是<b>全边长</b>的投影，不是半径。
+        double depth = Math.sqrt(x * x + y * y + z * z);
+        float apparent = depth > 0.05
+                ? (float) (base * 2.0 / depth) * focalPixels()
+                : Float.MAX_VALUE;
+        if (maxPixelSize > 0.0f && apparent > maxPixelSize) {
+            base *= maxPixelSize / apparent;
+            apparent = maxPixelSize;
         }
         float r = p.red();
         float g = p.green();
@@ -271,13 +335,19 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float a = lookAlpha >= 0.0f
                 ? lookAlpha * clamp01(p.alphaValue())
                 : p.alphaValue();
-        // 近处淡出：站进光云内部时，贴着相机的那几颗会摊成整屏的圆盘，
-        // 把后面的东西全糊住。按距离把 0.4~1.6 格内的 alpha 线性压到 0，
-        // 走进去就是「穿过一层光」，而不是「撞上一堵盘子墙」。
-        float nearFade = Math.min(1.0f, Math.max(0.0f,
-                (float) Math.sqrt(x * x + y * y + z * z) - NEAR_FADE_START)
-                / (NEAR_FADE_END - NEAR_FADE_START));
-        a *= nearFade;
+        // 生命周期曲线的 alpha 乘子：与上面的来源相乘，不替换任何一方。
+        a *= p.lifeAlpha();
+        // 距离衰减：远处的光点不该和眼前的一样亮，否则加法混合下前后关系就没了。
+        a *= depthAtten((float) depth);
+        // 按屏幕覆盖率淡出（取代原来的按距离淡出）。
+        // 原来的 0.4~1.6 格是把"贴脸"当问题，实测那个距离上一颗光点只有几十像素，
+        // 结果是站在光云里时眼前一片空白、光点一个都不剩。真正该退场的是"一颗光点
+        // 大到快糊满屏幕"那一刻，而那由屏幕占比决定，与距离没有固定关系。
+        float screenHeight = Minecraft.getInstance().getWindow().getHeight();
+        float cover = screenHeight > 0.0f ? apparent / screenHeight : 0.0f;
+        float coverFade = cover <= coverFadeStart ? 1.0f
+                : Math.max(0.0f, 1.0f - (cover - coverFadeStart) / (coverFadeEnd - coverFadeStart));
+        a *= coverFade;
         if (glowLayers >= 3) {
             // 三层的意思不是"叠亮度"，是拆开一件东西的两个职责：
             // 核心负责「亮」（小而实，撑住 bloom 需要的亮源尺寸），

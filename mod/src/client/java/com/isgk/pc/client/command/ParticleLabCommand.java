@@ -650,6 +650,167 @@ public final class ParticleLabCommand {
                                     return on;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> gravity =
+                ClientCommands.literal("gravity")
+                        .then(ClientCommands.argument("accel",
+                                        DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.05))
+                                .executes(ctx -> {
+                                    double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05);
+                                    int n = EngineParticles.applyGravity(accel);
+                                    ClientMessages.info(n == 0
+                                            ? "场上没有引擎粒子，重力没地方加。"
+                                            : "重力 " + accel + " 格/tick²，作用到 " + n + " 颗");
+                                    return n;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> drag =
+                ClientCommands.literal("drag")
+                        .then(ClientCommands.argument("keep",
+                                        DefaultedArgumentType.DoubleArg.of(0.50, 1.0, 0.96))
+                                .executes(ctx -> {
+                                    double keep = DefaultedArgumentType.DoubleArg.get(ctx, "keep", 0.96);
+                                    int n = EngineParticles.applyDrag(keep);
+                                    ClientMessages.info("阻力：每 tick 保留 " + keep + "，作用到 " + n + " 颗");
+                                    return n;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> wind =
+                ClientCommands.literal("wind")
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.02))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.0))
+                                        .then(ClientCommands.argument("z",
+                                                        DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.0))
+                                                .executes(ctx -> {
+                                                    double x = DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02);
+                                                    double y = DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0);
+                                                    double z = DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0);
+                                                    int n = EngineParticles.applyWind(x, y, z);
+                                                    ClientMessages.info("风场 (" + x + ", " + y + ", " + z
+                                                            + ")，作用到 " + n + " 颗");
+                                                    return n;
+                                                }))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> wave =
+                ClientCommands.literal("wave")
+                        .then(ClientCommands.argument("accel",
+                                        DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.04))
+                                .then(ClientCommands.argument("speed",
+                                                DefaultedArgumentType.DoubleArg.of(0.01, 1.0, 0.10))
+                                        .executes(ctx -> {
+                                            double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04);
+                                            double speed = DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10);
+                                            int n = EngineParticles.applyWave(accel, speed);
+                                            ClientMessages.info("正弦波 " + accel + " @ " + speed
+                                                    + "，作用到 " + n + " 颗");
+                                            return n;
+                                        })));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> attract =
+                ClientCommands.literal("attract")
+                        .then(ClientCommands.argument("strength",
+                                        DefaultedArgumentType.DoubleArg.of(-2.0, 2.0, 0.30))
+                                .executes(ctx -> {
+                                    double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30);
+                                    Minecraft mc = Minecraft.getInstance();
+                                    if (mc.player == null) {
+                                        ClientMessages.warn("不在世界里。");
+                                        return 0;
+                                    }
+                                    // 吸引点放在视线前方 6 格：放在玩家脚下的话，
+                                    // 所有粒子都往脚下掉，看起来只是"重力大了一点"，看不出是中心。
+                                    Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+                                    int n = EngineParticles.applyAttractor(center, strength);
+                                    ClientMessages.info((strength >= 0 ? "吸引" : "排斥") + "点 "
+                                            + String.format("%.1f,%.1f,%.1f", center.x, center.y, center.z)
+                                            + " 强度 " + strength + "，作用到 " + n + " 颗");
+                                    return n;
+                                }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> vortex =
+                ClientCommands.literal("vortex")
+                        .then(ClientCommands.argument("strength",
+                                        DefaultedArgumentType.DoubleArg.of(-2.0, 2.0, 0.40))
+                                .then(ClientCommands.argument("radius",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 20.0, 4.0))
+                                        .then(ClientCommands.argument("reach",
+                                                        DefaultedArgumentType.DoubleArg.of(0.5, 200.0, 12.0))
+                                                .executes(ctx -> {
+                                                    double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40);
+                                                    double radius = DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0);
+                                                    double reach = DefaultedArgumentType.DoubleArg.get(ctx, "reach", 12.0);
+                                                    // 轴取世界上方：竖直涡流从地面望过去是一圈绕柱子的环流，
+                                                    // 看得最清楚。取视线当轴的话，粒子会绕着"看的方向"转，
+                                                    // 投影下来几乎不动 —— 第一版就是这个错。
+                                                    //
+                                                    // 轴还必须过「这团粒子自己的中心」而不是世界原点：
+                                                    // 按过原点算时，摆在 (x=-9, z=62) 的星云会被拉到世界Y轴上
+                                                    // （实测整团从 z≈62 飞到 z≈6.8）。reach 再限制只卷这一团，
+                                                    // 否则展示墙上六个形状会被同一个涡流一起带走。
+                                                    Vec3 pivot = EngineParticles.centerOf();
+                                                    if (pivot == null) {
+                                                        ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
+                                                        return 0;
+                                                    }
+                                                    int n = EngineParticles.applyVortexAround(
+                                                            new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
+                                                    ClientMessages.info("涡流 绕Y轴 强度 " + strength + " 半径 " + radius
+                                                            + " 作用半径 " + reach + "，中心 "
+                                                            + String.format("%.1f,%.1f,%.1f", pivot.x, pivot.y, pivot.z)
+                                                            + "，卷住 " + n + " 颗");
+                                                    return n;
+                                                }))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> forces =
+                ClientCommands.literal("forces")
+                        .then(ClientCommands.literal("clear").executes(ctx -> {
+                            int n = EngineParticles.clearForces();
+                            ClientMessages.info("力场已清空（位置保持不动），处理 " + n + " 颗");
+                            return n;
+                        }))
+                        .then(ClientCommands.literal("check").executes(ctx -> {
+                            ClientMessages.info(EngineParticles.verifyAdditivity());
+                            return 1;
+                        }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> life =
+                ClientCommands.literal("life")
+                        .executes(ctx -> applyLife(600, 40, 120, 1.0, 0.35))
+                        .then(ClientCommands.argument("ticks", DefaultedArgumentType.IntArg.of(20, 12000, 600))
+                                .then(ClientCommands.argument("fadein", DefaultedArgumentType.IntArg.of(0, 2000, 40))
+                                        .then(ClientCommands.argument("fadeout",
+                                                        DefaultedArgumentType.IntArg.of(0, 2000, 120))
+                                                .then(ClientCommands.argument("endscale",
+                                                                DefaultedArgumentType.DoubleArg.of(0.05, 3.0, 0.35))
+                                                        .executes(ctx -> applyLife(
+                                                                DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "fadein", 40),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "fadeout", 120),
+                                                                1.0,
+                                                                DefaultedArgumentType.DoubleArg.get(ctx,
+                                                                        "endscale", 0.35)))))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> expr =
+                ClientCommands.literal("expr")
+                        .then(ClientCommands.literal("clear").executes(ctx -> {
+                            int n = EngineParticles.clearExpression();
+                            ClientMessages.info("表达式已摘掉，处理 " + n + " 颗");
+                            return n;
+                        }))
+                        .then(ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(0.01, 10.0, 1.0))
+                                .then(ClientCommands.argument("source", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            double step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 1.0);
+                                            String source = StringArgumentType.getString(ctx, "source");
+                                            int n = EngineParticles.applyExpression(source, step);
+                                            if (n == 0) {
+                                                ClientMessages.warn("场上没有引擎粒子，或表达式编译失败：" + source);
+                                            } else {
+                                                ClientMessages.info("表达式已挂到 " + n + " 颗：t 步长 "
+                                                        + step + "，" + source);
+                                            }
+                                            return n;
+                                        })));
+
         LiteralArgumentBuilder<FabricClientCommandSource> look =
                 ClientCommands.literal("look")
                         .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
@@ -715,6 +876,19 @@ public final class ParticleLabCommand {
                                     ClientMessages.info("拖影：" + segments + " 段（0 = 关）");
                                     return 1;
                                 }));
+        LiteralArgumentBuilder<FabricClientCommandSource> atten =
+                ClientCommands.literal("atten")
+                        .then(ClientCommands.argument("ref",
+                                        DefaultedArgumentType.DoubleArg.of(0.0, 200.0, 12.0))
+                                .executes(ctx -> {
+                                    double ref = DefaultedArgumentType.DoubleArg.get(ctx, "ref", 12.0);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setDepthAtten((float) ref);
+                                    ClientMessages.info(ref <= 0.0
+                                            ? "距离衰减已关闭（远近一样亮）"
+                                            : "距离衰减参考距离 " + ref + " 格（远处按 1/(1+d/" + ref + ") 变暗）");
+                                    return (int) Math.round(ref);
+                                }));
+
         LiteralArgumentBuilder<FabricClientCommandSource> maxpx =
                 ClientCommands.literal("maxpx")
                         .then(ClientCommands.argument("pixels",
@@ -789,8 +963,23 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(trail).then(bbox)
-                .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
+                .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
+                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
+                .then(life).then(expr);
+    }
+
+    /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */
+    private static int applyLife(int ticks, int fadeIn, int fadeOut, double startScale, double endScale) {
+        int n = EngineParticles.applyLife(ticks, (float) fadeIn, (float) fadeOut,
+                (float) startScale, (float) endScale);
+        if (n == 0) {
+            ClientMessages.warn("场上没有引擎粒子。");
+            return 0;
+        }
+        ClientMessages.info("生命周期：" + ticks + " tick，淡入 " + fadeIn + " / 淡出 " + fadeOut
+                + "，尺寸 " + startScale + " → " + endScale + "，作用到 " + n + " 颗");
+        return n;
     }
 
     /**

@@ -81,6 +81,10 @@ public class EngineParticle extends Particle {
         this.xd = 0.0;
         this.yd = 0.0;
         this.zd = 0.0;
+        // 基准位置就是出生点；之后轨道运动改写它，力场偏移另算
+        this.baseX = x;
+        this.baseY = y;
+        this.baseZ = z;
     }
 
     /** 呼吸：绕中心点的归一化方向，长度 1。{x,y,z} 与 {@link #shellRadius} 一起决定位置。 */
@@ -142,6 +146,362 @@ public class EngineParticle extends Particle {
     private boolean hasOrbit;
     private float pulsePhase;
 
+    // ------------------------------------------------------------------ P5 力场
+
+    /**
+     * 力场作用在<b>速度</b>上，速度再积分成位移，位移叠在轨道位置之上。
+     *
+     * <p>为什么不直接改位置：环带/螺旋/球壳的位置是每 tick 由角度算出来的绝对量，
+     * 力场如果再 {@code setPos} 一次就会把它整个覆盖掉 —— 两套运动只能二选一。
+     * 拆成「基准位置（轨道给的）+ 偏移（力场积分的）」，两者才能同时开，
+     * 而且偏移是独立累加的，所以多种力叠在一起时，位移正好等于各自位移之和。
+     */
+    private double velX;
+    private double velY;
+    private double velZ;
+    private double offX;
+    private double offY;
+    private double offZ;
+
+    /** 基准位置：没有轨道运动时就是出生点。{@link #setPos} 最终写的是它加偏移。 */
+    private double baseX;
+    private double baseY;
+    private double baseZ;
+
+    private double gravityAccel;
+    private double dragFactor = 1.0;
+    private double windX;
+    private double windY;
+    private double windZ;
+    private double waveAccel;
+    private double waveSpeed;
+    private double wavePhase;
+    private double attractorX;
+    private double attractorY;
+    private double attractorZ;
+    private double attractorStrength;
+    private boolean hasAttractor;
+    private double vortexX;
+    private double vortexY;
+    private double vortexZ;
+    private double vortexStrength;
+    private double vortexRadius;
+    private double vortexPivotX;
+    private double vortexPivotY;
+    private double vortexPivotZ;
+    private boolean hasVortex;
+
+    /**
+     * 加速度复用缓冲区。
+     *
+     * <p>{@link EngineForces#accumulate} 每 tick 每颗都要写三个 double，返回数组就是
+     * 每颗每 tick 一个 {@code new double[3]}。两万颗 × 20 tick/s 是每秒四十万次分配，
+     * 这个量级已经不是「可忽略」了，所以由调用方持有缓冲。
+     */
+    private final double[] acc = new double[3];
+
+    // ------------------------------------------------------------------ P4 生命周期曲线
+
+    /** 有限寿命（tick），&lt;0 表示永生。 */
+    private int lifeTicks = -1;
+    private float fadeInTicks;
+    private float fadeOutTicks;
+    /** 出生/临终时的尺寸倍率，整数 1 表示不缩放。 */
+    private float sizeStart = 1.0f;
+    private float sizeEnd = 1.0f;
+
+    // ------------------------------------------------------------------ 表达式
+
+    /**
+     * 逐颗表达式（与模组其它粒子共用同一套语义）。
+     *
+     * <p>接进引擎粒子这件事的意义不在于"多一种控制方式"，而在于<b>它和造型/力场不打架</b>：
+     * 表达式读写的是一个独立 struct，位置先由轨道+力场算完，再把结果交给表达式，
+     * 表达式给回的速度作为<b>增量</b>叠上去。原版粒子里表达式是"唯一的位置来源"，
+     * 于是任何造型都被它冲掉；这里两者可以同时用。
+     */
+    private com.isgk.pc.expr.IExecutable expression;
+    private double expressionStep = 1.0;
+    private double expressionT;
+    private boolean expressionCenterSet;
+
+    /** 表达式每 tick 调一次，结果写回速度/尺寸/颜色。 */
+    private void applyExpression() {
+        if (this.expression == null) {
+            return;
+        }
+        com.isgk.pc.expr.ParticleStruct data = this.expression.getData();
+        if (!this.expressionCenterSet) {
+            this.expressionCenterSet = true;
+            data.cx = this.baseX;
+            data.cy = this.baseY;
+            data.cz = this.baseZ;
+        }
+        data.vx = this.velX;
+        data.vy = this.velY;
+        data.vz = this.velZ;
+        data.x = this.baseX + this.offX - data.cx;
+        data.y = this.baseY + this.offY - data.cy;
+        data.z = this.baseZ + this.offZ - data.cz;
+        data.dx = data.x;
+        data.dy = data.y;
+        data.dz = data.z;
+        data.dis = Math.sqrt(data.x * data.x + data.y * data.y + data.z * data.z);
+        data.s1 = Math.atan2(data.z, data.x);
+        data.s2 = Math.atan2(data.y, Math.hypot(data.x, data.z));
+        data.size = this.size;
+        data.cr = this.red;
+        data.cg = this.green;
+        data.cb = this.blue;
+        data.alpha = this.alpha;
+        data.light = this.lightMode == LIGHT_FULL ? 1.0 : 0.0;
+        data.age = this.age;
+        data.t = this.expressionT;
+        this.expressionT += this.expressionStep;
+        int code = this.expression.invoke();
+        double dx = data.destroy != 0.0 ? Double.NaN : data.vx - this.velX;
+        double dy = data.vy - this.velY;
+        double dz = data.vz - this.velZ;
+        if (Double.isNaN(dx)) {
+            this.remove();
+            return;
+        }
+        // 表达式给的是"这一 tick 的速度增量"，而不是绝对速度：绝对值会覆盖掉力场，
+        // 增量才能与力场共存（这正是本类相对于原版粒子接入方式的差别）。
+        if (!Double.isNaN(dx)) {
+            this.velX += dx;
+        }
+        if (!Double.isNaN(dy)) {
+            this.velY += dy;
+        }
+        if (!Double.isNaN(dz)) {
+            this.velZ += dz;
+        }
+        if (!Double.isNaN(data.size) && data.size > 0.0) {
+            this.size = (float) data.size;
+        }
+        this.red = (float) clamp01(data.cr);
+        this.green = (float) clamp01(data.cg);
+        this.blue = (float) clamp01(data.cb);
+        this.alpha = (float) clamp01(data.alpha);
+        this.packed = packArgb(this.red, this.green, this.blue, this.alpha);
+        if (data.destroy != 0.0) {
+            this.remove();
+        }
+    }
+
+    private static double clamp01(double value) {
+        return value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    }
+
+    private static int packArgb(float r, float g, float b, float a) {
+        return (Math.round(a * 255.0f) << 24) | (Math.round(r * 255.0f) << 16)
+                | (Math.round(g * 255.0f) << 8) | Math.round(b * 255.0f);
+    }
+
+    /** 把一个表达式挂到这颗粒子上（{@code step} 是表达式里 t 每次递增多少）。 */
+    public void setExpression(com.isgk.pc.expr.IExecutable expression, double step) {
+        this.expression = expression;
+        this.expressionStep = step;
+        this.expressionCenterSet = false;
+    }
+
+    public boolean hasExpression() {
+        return this.expression != null;
+    }
+
+    // ------------------------------------------------------------------ 力场 / 生命周期 的公开入口
+
+    /** 恒定向下加速度（格/tick²）。0 = 无重力。 */
+    public void setGravityAccel(double accel) {
+        this.gravityAccel = accel;
+    }
+
+    /**
+     * 阻力：每 tick 速度保留多少比例，1 = 无阻力。
+     *
+     * <p>与其它力不同，阻力不是可加的：两个阻力叠在一起是两次相乘（0.9×0.9=0.81），
+     * 不是相加。所以可加性判据只覆盖线性力（重力/风/波/引力/涡流），阻力单独报。
+     */
+    public void setDrag(double keep) {
+        this.dragFactor = Math.max(0.0, Math.min(1.0, keep));
+    }
+
+    /** 恒定风场（格/tick²），三个分量。 */
+    public void setWind(double x, double y, double z) {
+        this.windX = x;
+        this.windY = y;
+        this.windZ = z;
+    }
+
+    /** 正弦加速度：沿世界上方来回推，{@code speed} 是角速度。 */
+    public void setWave(double accel, double speed, double phase) {
+        this.waveAccel = accel;
+        this.waveSpeed = speed;
+        this.wavePhase = phase;
+    }
+
+    /** 点吸引/排斥：{@code strength} 为正时被吸过去，为负时被推开。 */
+    public void setAttractor(double x, double y, double z, double strength) {
+        this.attractorX = x;
+        this.attractorY = y;
+        this.attractorZ = z;
+        this.attractorStrength = strength;
+        this.hasAttractor = strength != 0.0;
+    }
+
+    /** 绕轴涡流：切向加速度，同时把粒子往 {@code radius} 那个壳层上拉（轴过粒子自己现在的位置）。 */
+    public void setVortex(double axisX, double axisY, double axisZ, double strength, double radius) {
+        this.setVortex(axisX, axisY, axisZ, strength, radius,
+                this.xPos(), this.yPos(), this.zPos());
+    }
+
+    /**
+     * 绕轴涡流，轴过 {@code pivot}。
+     *
+     * <p>轴必须过涡流中心而不是世界原点：按过原点算的时候，一个摆在 (x=-9, z=62) 的
+     * 星云会被拉到世界 Y 轴上去 —— 实测整团从 z≈62 飞到 z≈6.8、x 从 -9 拉到 -79。
+     * 那不是"被甩飞"，只是因为它离世界原点有 60 多格，切向半径就等于 60 多格。
+     */
+    public void setVortex(double axisX, double axisY, double axisZ, double strength, double radius,
+                          double pivotX, double pivotY, double pivotZ) {
+        double len = Math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ);
+        if (len < 1.0E-9 || strength == 0.0) {
+            this.hasVortex = false;
+            return;
+        }
+        this.vortexX = axisX / len;
+        this.vortexY = axisY / len;
+        this.vortexZ = axisZ / len;
+        this.vortexStrength = strength;
+        this.vortexRadius = Math.max(0.05, radius);
+        this.vortexPivotX = pivotX;
+        this.vortexPivotY = pivotY;
+        this.vortexPivotZ = pivotZ;
+        this.hasVortex = true;
+    }
+
+    /** 生命周期曲线：寿命、淡入/淡出时长、首尾尺寸倍率。{@code ticks &lt; 0} 表示永生。 */
+    public void setLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale) {
+        this.lifeTicks = ticks;
+        this.fadeInTicks = Math.max(0.0f, fadeIn);
+        this.fadeOutTicks = Math.max(0.0f, fadeOut);
+        this.sizeStart = Math.max(0.01f, startScale);
+        this.sizeEnd = Math.max(0.01f, endScale);
+        if (ticks >= 0) {
+            this.lifetime = ticks;
+            // 年龄必须归零：粒子是在「粒子上限设 -1」的情况下铺出来的，跑了一会儿才设寿命，
+            // 此时 age 早已超过新寿命，isAlive() 立刻为假 —— 表现是「设完寿命粒子瞬间消失」。
+            // 归零等于「从现在开始算这一段生命」，也是操作者看到命令生效的直觉预期。
+            this.age = 0;
+        } else {
+            this.lifetime = Integer.MAX_VALUE;
+        }
+    }
+
+    /**
+     * 生命周期带来的不透明度倍率：淡入段线性升、淡出段线性降，中间是 1。
+     *
+     * <p>以前"散开变淡"是写在表达式里的，于是它和呼吸/脉动抢同一个 alpha 字段，
+     * 谁最后写谁赢。现在它是独立的乘子，和任何 alpha 来源都不冲突。
+     */
+    public float lifeAlpha() {
+        if (this.lifeTicks < 0) {
+            return 1.0f;
+        }
+        float age = this.age;
+        float in = 1.0f;
+        if (this.fadeInTicks > 0.0f && age < this.fadeInTicks) {
+            in = age / this.fadeInTicks;
+        }
+        float out = 1.0f;
+        float remain = this.lifeTicks - age;
+        if (this.fadeOutTicks > 0.0f && remain < this.fadeOutTicks) {
+            out = remain / this.fadeOutTicks;
+        }
+        return Math.max(0.0f, Math.min(1.0f, Math.min(in, out)));
+    }
+
+    /** 生命周期带来的尺寸倍率（首尾线性插值）。 */
+    public float lifeScale() {
+        if (this.lifeTicks < 0) {
+            return 1.0f;
+        }
+        float t = Math.max(0.0f, Math.min(1.0f, this.age / (float) this.lifeTicks));
+        return this.sizeStart + (this.sizeEnd - this.sizeStart) * t;
+    }
+
+    public boolean hasLife() {
+        return this.lifeTicks >= 0;
+    }
+
+    /**
+     * 把这一 tick 所有力累加成加速度，再积分成速度与偏移。
+     *
+     * <p>加速度是<b>求和</b>的，所以"两种力同时开 == 各自位移之和"是构造出来的性质，
+     * 不是碰巧成立 —— 这也是 P5 相对"每种运动各写一段 setPos"的价值所在。
+     */
+    private void stepForces() {
+        EngineForces.accumulate(this.acc, this.baseX + this.offX, this.baseY + this.offY, this.baseZ + this.offZ,
+                this.velX, this.velY, this.velZ,
+                this.gravityAccel, this.windX, this.windY, this.windZ,
+                this.hasAttractor, this.attractorX, this.attractorY, this.attractorZ, this.attractorStrength,
+                this.hasVortex, this.vortexX, this.vortexY, this.vortexZ,
+                this.vortexStrength, this.vortexRadius,
+                this.vortexPivotX, this.vortexPivotY, this.vortexPivotZ);
+        double ax = this.acc[0];
+        double ay = this.acc[1];
+        double az = this.acc[2];
+        this.velX = (this.velX + ax * this.dragFactor) * this.dragFactor;
+        this.velY = (this.velY + ay * this.dragFactor) * this.dragFactor;
+        this.velZ = (this.velZ + az * this.dragFactor) * this.dragFactor;
+        this.offX += this.velX;
+        this.offY += this.velY;
+        this.offZ += this.velZ;
+    }
+
+    /** 当前沿世界上方的正弦位移（格）。见 {@link EngineForces#waveOffset} 里为什么不是加速度。 */
+    private double waveOffset() {
+        return EngineForces.waveOffset(this.waveAccel, this.waveSpeed, this.wavePhase, (float) this.age);
+    }
+
+    /**
+     * 有没有「需要积分」的力。
+     *
+     * <p>正弦波不在这里：它是位移而不是加速度（见 {@link EngineForces#waveOffset}），
+     * 直接加在最终位置上，不参与速度积分，所以它自己不需要让积分跑起来。
+     */
+    private boolean forceActive() {
+        return this.gravityAccel != 0.0 || this.dragFactor != 1.0
+                || this.windX != 0.0 || this.windY != 0.0 || this.windZ != 0.0
+                || this.hasAttractor || this.hasVortex;
+    }
+
+    /** 力场当前的速度（诊断用：可加性验证直接读它）。 */
+    public double velocityX() {
+        return this.velX;
+    }
+
+    public double velocityY() {
+        return this.velY;
+    }
+
+    public double velocityZ() {
+        return this.velZ;
+    }
+
+    public double offsetX() {
+        return this.offX;
+    }
+
+    public double offsetY() {
+        return this.offY;
+    }
+
+    public double offsetZ() {
+        return this.offZ;
+    }
+
     /**
      * 让粒子绕 {@code center} 以恒定角速度公转，竖直偏移固定。
      *
@@ -187,9 +547,10 @@ public class EngineParticle extends Particle {
         }
         double c = Math.cos(this.spinAngle) * radius;
         double s = Math.sin(this.spinAngle) * radius;
-        this.setPos(this.spinCenterX + this.spinUX * c + this.spinVX * s,
-                this.spinCenterY + this.spinUY * c + this.spinVY * s + this.spinHeight,
-                this.spinCenterZ + this.spinUZ * c + this.spinVZ * s);
+        // 只写基准位置；力场偏移在 tick() 里统一叠上去（见 stepForces）
+        this.baseX = this.spinCenterX + this.spinUX * c + this.spinVX * s;
+        this.baseY = this.spinCenterY + this.spinUY * c + this.spinVY * s + this.spinHeight;
+        this.baseZ = this.spinCenterZ + this.spinUZ * c + this.spinVZ * s;
     }
 
     /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */
@@ -280,10 +641,23 @@ public class EngineParticle extends Particle {
             }
             if (scale != 1.0) {
                 double r = this.shellRadius * scale;
-                this.setPos(this.orbitCenterX + this.dirX * r,
-                        this.orbitCenterY + this.dirY * r,
-                        this.orbitCenterZ + this.dirZ * r);
+                this.baseX = this.orbitCenterX + this.dirX * r;
+                this.baseY = this.orbitCenterY + this.dirY * r;
+                this.baseZ = this.orbitCenterZ + this.dirZ * r;
             }
+        }
+        // 表达式在力场之前跑：它读的是「轨道位置 + 当前偏移」，给回的增量再交给力场积分。
+        // 顺序反过来会让表达式看到上一帧的旧速度，自激。
+        this.applyExpression();
+        // 表达式写的是速度，速度必须被积分成位移，否则表达式等于没接 ——
+        // stepForces 在没有任何力场时加速度为 0，正好只做「速度 → 位移」这一步，
+        // 所以这两条路走同一个积分函数，不必为表达式单独写一份。
+        if (this.forceActive() || this.expression != null) {
+            this.stepForces();
+        }
+        if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit || this.waveAccel != 0.0) {
+            this.setPos(this.baseX + this.offX, this.baseY + this.offY + this.waveOffset(),
+                    this.baseZ + this.offZ);
         }
     }
 

@@ -136,6 +136,273 @@ public final class EngineParticles {
         return 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500.0);
     }
 
+    // ------------------------------------------------------------------ P5 力场 / P4 生命周期
+
+    /** 力场对「已铺好的粒子」生效：返回实际改到的颗数，0 表示场上没粒子。 */
+    public static int applyGravity(double accel) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setGravityAccel(accel));
+    }
+
+    public static int applyDrag(double keep) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setDrag(keep));
+    }
+
+    public static int applyWind(double x, double y, double z) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setWind(x, y, z));
+    }
+
+    public static int applyWave(double accel, double speed) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setWave(accel, speed, (float) (noise((int) (accel * 1000.0), 91) * Math.PI * 2.0)));
+    }
+
+    /** 吸引/排斥点：{@code strength} 正为吸引、负为排斥。0 关闭。 */
+    public static int applyAttractor(Vec3 center, double strength) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setAttractor(center.x, center.y, center.z, strength));
+    }
+
+    public static int applyVortex(Vec3 axis, double strength, double radius) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setVortex(axis.x, axis.y, axis.z, strength, radius));
+    }
+
+    /**
+     * 涡流，轴过 {@code pivot} 且只作用于 {@code radius} 内的粒子 —— 让一组涡流只卷一个形状。
+     *
+     * <p>没有这道半径过滤的话，展示墙上六个形状会被同一个涡流一起卷走；
+     * 而没有 pivot 的话，离世界原点远的那个形状会被拉到世界轴上去（见 EngineParticle#setVortex）。
+     */
+    public static int applyVortexAround(Vec3 axis, double strength, double radius, Vec3 pivot, double reach) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        double r2 = reach * reach;
+        return group.forEach(p -> {
+            double dx = p.xPos() - pivot.x;
+            double dy = p.yPos() - pivot.y;
+            double dz = p.zPos() - pivot.z;
+            if (dx * dx + dy * dy + dz * dz > r2) {
+                return;
+            }
+            p.setVortex(axis.x, axis.y, axis.z, strength, radius, pivot.x, pivot.y, pivot.z);
+        });
+    }
+
+    /** 场上粒子的包围盒中心；没有粒子时返回 {@code null}。 */
+    public static Vec3 centerOf() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return null;
+        }
+        double[] box = new double[]{Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE,
+                -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+        int[] count = new int[]{0};
+        group.forEach(p -> {
+            count[0]++;
+            box[0] = Math.min(box[0], p.xPos());
+            box[1] = Math.min(box[1], p.yPos());
+            box[2] = Math.min(box[2], p.zPos());
+            box[3] = Math.max(box[3], p.xPos());
+            box[4] = Math.max(box[4], p.yPos());
+            box[5] = Math.max(box[5], p.zPos());
+        });
+        if (count[0] == 0) {
+            return null;
+        }
+        return new Vec3((box[0] + box[3]) * 0.5, (box[1] + box[4]) * 0.5, (box[2] + box[5]) * 0.5);
+    }
+
+    /** 清掉所有力场（保位置不动，只撤加速度），返回处理颗数。 */
+    public static int clearForces() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> {
+            p.setGravityAccel(0.0);
+            p.setDrag(1.0);
+            p.setWind(0.0, 0.0, 0.0);
+            p.setWave(0.0, 0.0, 0.0);
+            p.setAttractor(0.0, 0.0, 0.0, 0.0);
+            p.setVortex(0.0, 0.0, 0.0, 0.0, 1.0);
+        });
+    }
+
+    /**
+     * 生命周期曲线：给在场每颗粒子设寿命与首尾尺寸。
+     *
+     * <p>用它之后「散开变淡」和「呼吸」可以同时开 —— 前者是 alpha 乘子、后者是半径，
+     * 两者不再抢同一个字段。串在表达式里做的话，最后写的那个赢。
+     */
+    public static int applyLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale));
+    }
+
+    /**
+     * 把一条表达式派给在场每颗粒子，返回处理颗数。
+     *
+     * <p>表达式给的是<b>速度增量</b>，不是绝对速度，所以它能和重力、自转同时开；
+     * 原版粒子里表达式是唯一的位置来源，于是任何造型都被它冲掉。
+     */
+    public static int applyExpression(String source, double step) {
+        if (source == null || source.isEmpty() || "null".equals(source)) {
+            return 0;
+        }
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        // 只编译一次，所有粒子共享同一个隐藏类（ClassExpression 内部按表达式原文缓存）
+        com.isgk.pc.expr.IExecutable compiled = com.isgk.pc.expr.ExpressionUtil.parse(source);
+        if (compiled == null) {
+            return 0;
+        }
+        final double finalStep = step;
+        int n = group.forEach(p -> p.setExpression(compiled, finalStep));
+        expressionSource = source;
+        expressionStep = step;
+        return n;
+    }
+
+    public static int clearExpression() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setExpression(null, 1.0));
+    }
+
+    private static String expressionSource = "(无)";
+    private static double expressionStep = 1.0;
+
+    public static String expressionSource() {
+        return expressionSource;
+    }
+
+    public static double expressionStep() {
+        return expressionStep;
+    }
+
+    /**
+     * 力场可加性自检：把「单独开 A」「单独开 B」「同时开」三条轨迹算出来，返回一行结论。
+     *
+     * <p>之所以要能自检，是因为判据是「同时开 == 各自之和」，而这在白盒里是个等式，
+     * 在截图里却看不出来 —— 两个力叠在一起，肉眼只能判断"像不像"，判断不了"是不是和"。
+     * 直接跑 {@link EngineForces#simulate} 就能给出数值证据。
+     */
+    /**
+     * 可加性自检：把「哪些力可加、哪些不可加」变成两条会红的判据。
+     *
+     * <p>可加的只有<b>既与位置无关、又与速度无关</b>的力：重力、风、正弦波。
+     * 它们在 {@link EngineForces#accumulate} 里都往同一个 {@code ax/ay/az} 上累加，
+     * 所以「两种同时开 == 各自位移之和」是构造出来的性质、残差必然为 0。
+     * 一旦有人把某个力改成「直接覆盖速度」或「直接写位置」，这条立刻变红。
+     *
+     * <p>不可加的有两类，<b>必须</b>不可加：
+     * <ul>
+     *   <li><b>位置相关</b>（吸引点、涡流的径向项）：别的力把粒子挪走之后，
+     *       它看到的距离就变了，力本身跟着变 —— 轨迹一变，位移就不可能等于各自之和。
+     *       实测「重力+吸引」残差 7.2e1 格，这个数是<b>对的</b>，不是 bug。</li>
+     *   <li><b>乘法</b>（阻力）：0.9×0.9=0.81 不等于 0.9+0.9。</li>
+     * </ul>
+     * 把这些算进「可加」是假命题。所以这里对它们做<b>反向判据</b>：
+     * 必须显著不为 0，否则说明该力悄悄退化了（比如吸引点算错成常量力）。
+     */
+    public static String verifyAdditivity() {
+        int ticks = 60;
+        StringBuilder log = new StringBuilder();
+        boolean allPass = true;
+
+        // ① 可加：重力 + 风
+        EngineForces.Config g = EngineForces.Config.NONE.withGravity(0.05);
+        EngineForces.Config w = EngineForces.Config.NONE.withWind(0.03, 0.0, -0.02);
+        EngineForces.Config gw = EngineForces.Config.NONE.withGravity(0.05).withWind(0.03, 0.0, -0.02);
+        allPass &= checkAdditive(log, "重力+风", g, w, gw, ticks);
+
+        // ② 可加：风 + 正弦波（波是位移，走另一条加法路径）
+        EngineForces.Config wave = EngineForces.Config.NONE.withWave(0.10, 0.08);
+        EngineForces.Config wv = EngineForces.Config.NONE.withWind(0.03, 0.0, -0.02).withWave(0.10, 0.08);
+        allPass &= checkAdditive(log, "风+波", w, wave, wv, ticks);
+
+        // ③ 不可加（位置相关）：重力 + 吸引点，必须显著不为 0
+        EngineForces.Config at = EngineForces.Config.NONE.withAttractor(4.0, 2.0, 4.0, 0.30);
+        EngineForces.Config gat = EngineForces.Config.NONE.withGravity(0.05)
+                .withAttractor(4.0, 2.0, 4.0, 0.30);
+        allPass &= checkNotAdditive(log, "重力+吸引(位置相关)", g, at, gat, ticks);
+
+        // ④ 不可加（乘法）：阻力，必须显著不为 0
+        EngineForces.Config drag = new EngineForces.Config(0, 0, 0, 0, 0, 0, 0,
+                false, 0, 0, 0, 0, false, 0, 0, 0, 0, 1.0, 0, 0, 0, 0.90);
+        EngineForces.Config gd = new EngineForces.Config(0.05, 0, 0, 0, 0, 0, 0,
+                false, 0, 0, 0, 0, false, 0, 0, 0, 0, 1.0, 0, 0, 0, 0.90);
+        allPass &= checkNotAdditive(log, "阻力(乘法)", g, drag, gd, ticks);
+
+        log.append("\n§7可加 = 位置无关且速度无关；位置相关与乘法力按设计不可加，反向判据要求它们显著偏离。");
+        return log.toString();
+    }
+
+    private static double[] residual(EngineForces.Config a, EngineForces.Config b,
+                                     EngineForces.Config ab, int ticks) {
+        double[] ra = EngineForces.simulate(a, ticks, 0.0, 0.0, 0.0);
+        double[] rb = EngineForces.simulate(b, ticks, 0.0, 0.0, 0.0);
+        double[] rab = EngineForces.simulate(ab, ticks, 0.0, 0.0, 0.0);
+        double worst = 0.0;
+        for (int i = 0; i < 6; i++) {
+            worst = Math.max(worst, Math.abs(rab[i] - (ra[i] + rb[i])));
+        }
+        return new double[]{worst, rab[4]};
+    }
+
+    private static boolean checkAdditive(StringBuilder log, String label,
+                                         EngineForces.Config a, EngineForces.Config b,
+                                         EngineForces.Config ab, int ticks) {
+        double[] r = residual(a, b, ab, ticks);
+        boolean pass = r[0] < 1.0E-9;
+        log.append(String.format("\n%s可加 %s：残差 %.3e → %s",
+                pass ? "§a" : "§c", label, r[0], pass ? "通过" : "不通过"));
+        return pass;
+    }
+
+    private static boolean checkNotAdditive(StringBuilder log, String label,
+                                            EngineForces.Config a, EngineForces.Config b,
+                                            EngineForces.Config ab, int ticks) {
+        double[] r = residual(a, b, ab, ticks);
+        // 阈值取 1e-3 格：只要不是严格相等就算"如预期地不可加"。
+        // 真正要防的是"这个力退化成了与位置无关的常量力"，那时残差会变成 0。
+        boolean pass = r[0] > 1.0E-3;
+        log.append(String.format("\n%s不可加 %s：残差 %.3e（%.1f 格）→ %s",
+                pass ? "§a" : "§c", label, r[0], Math.abs(r[1]),
+                pass ? "如预期" : "异常：该力似乎退化成常量力"));
+        return pass;
+    }
+
     public static int spawnShell(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                  double sizeScale, int lightMode) {
         if (count <= 0) {
