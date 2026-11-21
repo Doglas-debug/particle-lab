@@ -5,7 +5,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
@@ -62,6 +64,32 @@ public final class EnginePipeline {
     private static RenderType renderType;
     private static boolean initialized;
     private static String failure;
+    /**
+     * 第二条管线：术语上仍是原版粒子管线，<b>唯一差别是关掉深度写入</b>。
+     *
+     * <p>为什么必须要它：{@code RenderPipelines.PARTICLE_SNIPPET} 用的是
+     * {@code DepthStencilState.DEFAULT}（{@code writeDepth = true}），于是一颗粒子只要它的
+     * 片元 alpha ≥ 0.1，就把它那片 quad 的深度写进去；后面同像素的粒子被
+     * {@code GREATER_THAN_OR_EQUAL} 拒掉。半透明粒子的"尾巴"本来就又大又淡，
+     * 结果就是**每颗光点都在替后面的光点做遮挡**——叠起来是一块块暗斑，
+     * 转动视角时亮的是正对相机那几颗，整体像"看向哪部分哪部分才发光"。
+     *
+     * <p>关掉深度写之后，粒子之间只剩 alpha 混合，谁先画谁后画不再决定可见性。
+     *
+     * <p>难处在于：自建管线进不了 Iris 的白名单（{@code IrisPipelines.coreShaderMap} 只登记了
+     * 原版的 {@code OPAQUE_PARTICLE} / {@code TRANSLUCENT_PARTICLE}），光影开着时拿到 null 程序、
+     * 整条不画。解法用 {@code IrisPipelines.copyPipeline(TRANSLUCENT_PARTICLE, ours)}
+     * —— 它把我们的管线映射到 {@code TRANSLUCENT_PARTICLE} 同一个 {@code ShaderKey.PARTICLES_TRANS}，
+     * 而 Iris 的 {@code iris$createInfo} 是**从我们的管线取深度状态**的，
+     * 所以"用光影的程序渲染 + 我们自己的深度状态"两件事同时成立。
+     */
+    private static RenderPipeline noDepthPipeline;
+    private static CompiledRenderPipeline noDepthCompiled;
+    private static boolean noDepthInitialized;
+    private static String noDepthFailure;
+    private static final String NO_DEPTH_NAME = "particlex_engine_nodepth";
+    private static final Identifier NO_DEPTH_LOCATION =
+            Identifier.fromNamespaceAndPath("particlex", "engine_nodepth");
 
     private EnginePipeline() {
     }
@@ -128,6 +156,117 @@ public final class EnginePipeline {
         Method create = RenderType.class.getDeclaredMethod("create", String.class, RenderSetup.class);
         create.setAccessible(true);
         return (RenderType) create.invoke(null, NAME, setup);
+    }
+
+    /**
+     * 关掉深度写入的粒子管线；初始化失败返回 {@code null}，调用方用原版 Layer。
+     *
+     * <p>它和 {@link #additive()} 是两件事：加法通道解决"叠得越多越亮"，这条解决
+     * "谁先画谁挡谁"。两条都要，但在光影下只有这条能活（加法通道进不了 Iris 白名单）。
+     */
+    public static RenderPipeline noDepthPipeline() {
+        if (!noDepthInitialized) {
+            noDepthInitialized = true;
+            try {
+                createNoDepth();
+            } catch (Throwable t) {
+                noDepthFailure = t.getClass().getSimpleName() + ": " + t.getMessage();
+                LOG.error("引擎粒子无深度管线初始化失败，回落原版 Layer", t);
+                noDepthPipeline = null;
+                noDepthCompiled = null;
+            }
+        }
+        return noDepthPipeline;
+    }
+
+    public static String noDepthFailure() {
+        return noDepthFailure;
+    }
+
+    /**
+     * 提交前确认无深度管线还在缓存里；不在就补插。
+     *
+     * <p>和 {@link #ensureReady()} 同样的道理：Iris 的注入点直接对返回值解引用，
+     * 查表拿到 null 就是一次崩溃而不是"不画"。
+     */
+    public static boolean ensureNoDepthReady() {
+        if (noDepthPipeline == null || noDepthCompiled == null) {
+            return false;
+        }
+        try {
+            if (RenderSystem.getCompiledPipelineNullable(noDepthPipeline) != null) {
+                return true;
+            }
+            insertEverywhere(noDepthPipeline, noDepthCompiled);
+            return RenderSystem.getCompiledPipelineNullable(noDepthPipeline) != null;
+        } catch (Throwable t) {
+            noDepthFailure = t.getClass().getSimpleName() + ": " + t.getMessage();
+            LOG.warn("无深度管线查表失败，本条通道停用", t);
+            return false;
+        }
+    }
+
+    private static void createNoDepth() throws Exception {
+        // 模板就是原版那条半透明粒子管线：顶点格式、绑定组、图元、混合方式全都照抄，
+        // 只把 DepthStencilState 从 DEFAULT（writeDepth = true）换成不写深度。
+        RenderPipeline base = RenderPipelines.TRANSLUCENT_PARTICLE;
+
+        RenderPipeline.Builder builder = RenderPipeline.builder();
+        for (BindGroupLayout layout : base.getBindGroupLayouts()) {
+            builder.withBindGroupLayout(layout);
+        }
+        DepthStencilState original = base.getDepthStencilState();
+        DepthStencilState noDepth = new DepthStencilState(
+                original == null ? CompareOp.GREATER_THAN_OR_EQUAL : original.depthTest(), false);
+
+        RenderPipeline created = builder
+                .withLocation(NO_DEPTH_LOCATION)
+                .withVertexShader("core/particle")
+                .withFragmentShader("core/particle")
+                .withVertexBinding(0, com.mojang.blaze3d.vertex.DefaultVertexFormat.PARTICLE)
+                .withPrimitiveTopology(base.getPrimitiveTopology())
+                .withDepthStencilState(noDepth)
+                .withCull(false)
+                .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT),
+                        com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR))
+                .build();
+
+        // 着色器用原版 core/particle（和模板同一份，走 ShaderManager 的常规资源），
+        // 所以这里的 ShaderSource 只需要能读到它即可 —— 复用已有的读资源逻辑。
+        ResourceShaderSource source = new ResourceShaderSource(Minecraft.getInstance(), created);
+        CompiledRenderPipeline compiled = RenderSystem.getDevice()
+                .compilePipeline(created, source, Runnable::run)
+                .join()
+                .finishCompile();
+
+        insertEverywhere(created, compiled);
+
+        // 关键：把自己挂到 Iris 的白名单上，复用 TRANSLUCENT_PARTICLE 的 ShaderKey。
+        // 这一步只在装了 Iris 时有意义；没装 Iris 时它是无害的空操作（类找不到就跳过）。
+        registerWithIris(created);
+
+        noDepthPipeline = created;
+        noDepthCompiled = compiled;
+    }
+
+    /**
+     * 让 Iris 认识我们的管线。
+     *
+     * <p>用反射而不是编译期依赖：Iris 是可选模组，装了才需要这一步。
+     * {@code copyPipeline} 只是往静态 map 里放一条映射，不会自己绘制任何东西，
+     * 所以重复调用是安全的（同 key 覆盖同一个 Function）。
+     */
+    private static void registerWithIris(RenderPipeline ours) {
+        try {
+            Class<?> clazz = Class.forName("net.irisshaders.iris.pipeline.IrisPipelines");
+            Method copy = clazz.getMethod("copyPipeline", RenderPipeline.class, RenderPipeline.class);
+            copy.invoke(null, RenderPipelines.TRANSLUCENT_PARTICLE, ours);
+            LOG.info("无深度粒子管线已挂到 Iris 白名单（复用 TRANSLUCENT_PARTICLE 的 ShaderKey）");
+        } catch (ClassNotFoundException e) {
+            LOG.info("没装 Iris，无深度管线不需要白名单登记");
+        } catch (Throwable t) {
+            LOG.warn("挂 Iris 白名单失败，光影下这条管线不会绘制", t);
+        }
     }
 
     private static void insertEverywhere(RenderPipeline pipeline, CompiledRenderPipeline compiled) throws Exception {

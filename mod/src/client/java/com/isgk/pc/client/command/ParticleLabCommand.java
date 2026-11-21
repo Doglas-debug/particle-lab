@@ -983,11 +983,35 @@ public final class ParticleLabCommand {
                             return 1;
                         }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> nodepth =
+                ClientCommands.literal("nodepth")
+                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
+                                .executes(ctx -> setNoDepth(DefaultedArgumentType.IntArg.get(ctx, "on", 1))))
+                        .executes(ctx -> setNoDepth(1));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
-                .then(life).then(expr).then(probe);
+                .then(life).then(expr).then(nodepth).then(probe);
+    }
+
+    /**
+     * 切换"不写深度"的粒子管线。
+     *
+     * <p>{@code on = 0} 回到原版 {@code TRANSLUCENT_PARTICLE}（写深度，会出暗斑），
+     * 用来在同一帧、同一相机下做 A/B —— 跨构建比较会因为相机与相位不同而失效。
+     */
+    private static int setNoDepth(int on) {
+        com.isgk.pc.client.engine.EngineSprite.setNoDepth(on != 0);
+        String state = on != 0 ? "开（不写深度）" : "关（原版写深度）";
+        String extra = "";
+        if (on != 0) {
+            String failure = com.isgk.pc.client.engine.EnginePipeline.noDepthFailure();
+            extra = failure == null ? "，管线就绪" : "，管线失败：" + failure;
+        }
+        ClientMessages.info("粒子深度写入：" + state + extra + "。已重置贴图层的管线，下一帧生效。");
+        return 1;
     }
 
     /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */
