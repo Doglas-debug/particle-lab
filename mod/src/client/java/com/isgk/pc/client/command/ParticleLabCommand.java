@@ -560,6 +560,19 @@ public final class ParticleLabCommand {
                     return managed;
                 });
 
+        LiteralArgumentBuilder<FabricClientCommandSource> bbox =
+                ClientCommands.literal("bbox").executes(ctx -> {
+                    EngineParticleGroup group = EngineParticleGroup.current();
+                    Minecraft mc = Minecraft.getInstance();
+                    Vec3 eye = mc.player == null ? Vec3.ZERO : mc.player.getEyePosition();
+                    Vec3 look = mc.player == null ? Vec3.ZERO : mc.player.getLookAngle();
+                    ClientMessages.info("包围盒 " + (group == null ? "无组" : group.describeBounds())
+                            + " | 眼(" + String.format("%.2f,%.2f,%.2f", eye.x, eye.y, eye.z)
+                            + ") 视线(" + String.format("%.2f,%.2f,%.2f", look.x, look.y, look.z)
+                            + ") pitch=" + String.format("%.1f", mc.player == null ? 0.0 : mc.player.getXRot()));
+                    return 1;
+                });
+
         LiteralArgumentBuilder<FabricClientCommandSource> clear =
                 ClientCommands.literal("clear").executes(ctx -> {
                     EngineParticleGroup group = EngineParticleGroup.current();
@@ -739,9 +752,33 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
                                                 1))));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> heart =
+                ClientCommands.literal("heart")
+                        .executes(ctx -> spawnShape("heart", 700, 3.0, 5))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                        .executes(ctx -> spawnShape("heart",
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                5))));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> star =
+                ClientCommands.literal("star")
+                        .executes(ctx -> spawnShape("star", 700, 3.0, 5))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                        .then(ClientCommands.argument("points",
+                                                        DefaultedArgumentType.IntArg.of(3, 12, 5))
+                                                .executes(ctx -> spawnShape("star",
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "points", 5))))));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx)
-                .then(ring).then(spiral).then(nebula).then(pulse).then(pulsewave);
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(bbox)
+                .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave);
     }
 
     /**
@@ -759,25 +796,41 @@ public final class ParticleLabCommand {
             return 0;
         }
         double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
-        // 2.6 倍实测下来形状只占屏幕中间一小块（本实例的水平视野比预期宽），
-        // 收到 1.9 倍：环带能撑满大半个画面，螺旋的纵深也还看得清。
-        double distance = radius * 1.9;
-        // 抬高 1.05R：环带下半圈原本整个埋在地下，屏幕上只剩顶上一条弧；抬到一个半径以上才是一个完整的环。
+        // 距离与抬高必须一起解，两条约束：
+        //   ① 形状下缘不入地 —— 抬高 ≥ R - 眼高，取 0.90R；
+        //   ② 形状上缘不出画面 —— atan(0.90/k) + atan(1/k) ≤ 竖直半视野(35°)，
+        //      k=3.2 时 15.1° + 17.4° = 32.5°，留了余量。
+        // 抬高 0.90R 后中心在视线之上约 15°，这是"完整 + 不埋地 + 尽量大"的交点；
+        // 想再大只能转视角，但直接改 LocalPlayer 的 yaw/pitch 会被服务端同步覆盖回去（实测无效），
+        // 所以这里只靠几何，不碰视角。
+        // 先把俯仰拉平：上一组形状留在地上的视角经常是俯视 20°~30°，
+        // 此时"前方"直接钻到地下，抬高 0.9R 也补不回来（实测中心落在地面以下 5.6 格）。
+        // 只改 pitch 不改 yaw —— 朝哪个方向放是随玩家意的，但必须水平看过去。
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
+        double distance = radius * 3.2;
         Vec3 center = mc.player.getEyePosition()
                 .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 1.05, 0.0);
+                .add(0.0, radius * 0.90, 0.0);
         int spawned = switch (kind) {
             case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.030);
             case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 2, Math.max(1, turns),
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
+            // 0.002 rad/tick ≈ 2.4°/秒：原来 0.006 时截图总会赶上转到 70° 的姿势，读不出心形
+            case "heart" -> EngineParticles.spawnHeart(mc.level, center, radius, count,
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.002);
+            case "star" -> EngineParticles.spawnStar(mc.level, center, radius, count, Math.max(3, turns),
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.006);
             // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾
             default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 8,
                     EngineParticles.MODE_BILLBOARD, sizeScale * 0.45, EngineParticle.LIGHT_FULL, 0.012);
         };
         ClientMessages.info("自研引擎：" + switch (kind) {
                     case "ring" -> "环带";
-                    case "spiral" -> "螺旋（" + Math.max(1, turns) + " 圈，3 条臂）";
+                    case "spiral" -> "螺旋（" + Math.max(1, turns) + " 圈，差速旋臂）";
+                    case "heart" -> "心形";
+                    case "star" -> "星形（" + Math.max(3, turns) + " 角）";
                     default -> "星云";
                 } + " 前方 " + String.format("%.1f", distance) + " 格 " + spawned
                 + " 颗，半径 " + String.format("%.1f", radius)
@@ -797,8 +850,15 @@ public final class ParticleLabCommand {
         // 粒子放大后要同步放大半径，否则它们会挤成一片糊掉 ——
         // 按面积的平方根缩放正好保持壳面覆盖率不变。
         double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale);
+        // 和形状同一套取景规则（见 spawnShape）：拉平俯仰、3.2R 距离、抬高 0.9R。
+        // 之前只有"前方 3.2R"没有抬高，俯视 20° 时球心直接落到地面以下，
+        // 屏幕上只剩顶上薄薄一层壳 —— 看起来像"球消失了"，其实是埋在地里。
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
         double distance = radius * 3.2;
-        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
+        Vec3 center = mc.player.getEyePosition()
+                .add(mc.player.getLookAngle().scale(distance))
+                .add(0.0, radius * 0.90, 0.0);
         int spawned = EngineParticles.spawnShell(mc.level, center, radius, count, mode, sizeScale, lightMode);
         ClientMessages.info("自研引擎：前方 " + String.format("%.1f", distance) + " 格铺了 " + spawned
                 + " 颗，半径 " + String.format("%.1f", radius) + "（mode="

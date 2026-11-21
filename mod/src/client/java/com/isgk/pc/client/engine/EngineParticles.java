@@ -175,6 +175,7 @@ public final class EngineParticles {
             p.setOrbit(center.x, center.y, center.z,
                     sinPhi * Math.cos(theta), cosPhi, sinPhi * Math.sin(theta),
                     shell, (float) (noise(i, 4) * Math.PI * 2.0), breatheAmplitude, 0.05f);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(theta));
             // 冷极（淡青）→ 赤道（金橙）→ 暖极（品红）的三段渐变，再叠一点逐颗色相扰动。
             // 不用 HSV 绕圈：色相环首尾都是红，贴在球面上就是一道接缝，
             // 而那道接缝在球壳正对相机时正好落在画面中央，整颗球看着就是一团红。
@@ -272,7 +273,10 @@ public final class EngineParticles {
             double height = (t - 0.5) * radius * 1.7 + (noise(i, 23) - 0.5) * radius * 0.03;
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(rampColor((float) t + (noise(i, 24) - 0.5f) * 0.05f, 0.95f, 0.10f));
-            p.setSpin(center.x, center.y, center.z, r, angle, speed, height);
+            // 差速旋臂：每条臂自己的角速度不同（第一条 1.0 倍，后面每条快 18%）。
+            // 同速的话整条螺旋是刚体，转起来像一张贴图在转；差速才会让臂与臂之间慢慢错开。
+            double armSpeed = speed * (1.0 + 0.18 * arm);
+            p.setSpin(center.x, center.y, center.z, r, angle, armSpeed, height);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -301,6 +305,103 @@ public final class EngineParticles {
             p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
+            Minecraft.getInstance().particleEngine.add(p);
+        }
+        return n;
+    }
+
+    /**
+     * 心形：经典心形曲线（x=16sin³t, y=13cos t−5cos2t−2cos3t−cos4t）铺在屏幕平面上。
+     *
+     * <p>铺法不是只画轮廓 —— 纯轮廓在粒子数量少时像虚线。这里按 sqrt 分布在面内取样，
+     * 越靠外越密：中心留一点空，边缘成为一条实的亮带，才读得出"心"。
+     * 位置存成 (半径, 相位) 交给 setSpin，所以这个形状也能整体旋转，和环带共用一套运动。
+     */
+    public static int spawnHeart(ClientLevel level, Vec3 center, double radius, int count, int mode,
+                                 double sizeScale, int lightMode, double speed) {
+        int n = Math.max(1, count);
+        double[] b = facingBasis();
+        for (int i = 0; i < n; i++) {
+            double t = noise(i, 71) * Math.PI * 2.0;
+            double st = Math.sin(t);
+            double hx = 16.0 * st * st * st;
+            double hy = 13.0 * Math.cos(t) - 5.0 * Math.cos(2.0 * t)
+                    - 2.0 * Math.cos(3.0 * t) - Math.cos(4.0 * t);
+            // 曲线 x∈[-16,16]、y∈[-17,12]；归一化后再把重心挪到 0（不然心尖沉在下面）
+            double nx = hx / 16.0;
+            double ny = (hy + 2.4) / 16.0;
+            // 六成压在轮廓上、四成铺在里面：心形靠"边缘"读出来，
+            // 纯面积均匀填充时内部那团亮得把心尖的细窄处盖掉，看着是一块云。
+            double s = (i % 10 < 6)
+                    ? 0.96 + 0.04 * noise(i, 72)
+                    : 0.35 + 0.60 * Math.sqrt(noise(i, 72));
+            // 以**重心**为中心做径向填充，不是以原点（原点落在心形顶部凹口上，
+            // 从那儿放射出去会把右下那片区域留空 —— 之前渲染出来是个带洞的偏块）。
+            double cxN = 0.0, cyN = -0.22;
+            double lx = (cxN + (nx - cxN) * s) * radius;
+            double ly = (cyN + (ny - cyN) * s) * radius;
+            double rr = Math.hypot(lx, ly) * (1.0 + (noise(i, 73) - 0.5) * 0.03);
+            double angle = Math.atan2(ly, lx);
+            EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+            p.setColor(dim(rampColor((float) s * 0.9f + (noise(i, 74) - 0.5f) * 0.08f, 0.95f, 0.10f),
+                    0.80f + 0.40f * noise(i, 75)));
+            p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
+            p.setSpin(center.x, center.y, center.z, rr, angle, speed, 0.0);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
+            Minecraft.getInstance().particleEngine.add(p);
+        }
+        return n;
+    }
+
+    /**
+     * 星形：{@code points} 角星铺在屏幕平面上，外顶点到内顶点之间按直线插值。
+     *
+     * <p>内顶点取外顶点的 0.42 倍 —— 这是五角星的标准比例；改大就变成"齿轮"，改小变成"炸开的刺"。
+     * 和心形一样，位置存成 (半径, 相位)，所以能整体旋转。
+     */
+    public static int spawnStar(ClientLevel level, Vec3 center, double radius, int count, int points, int mode,
+                                double sizeScale, int lightMode, double speed) {
+        int n = Math.max(1, count);
+        int k = Math.max(3, points);
+        double[] b = facingBasis();
+        // 一个完整扇区 = 相邻两个外顶点之间 = 2π/k，中间那个坑是内顶点。
+        // 之前写成 π/k（半个扇区）→ 一圈出现 2k 个尖，五角星长成了十瓣蒲公英。
+        // 星形的边界是 2k 条**直边**：外顶点 → 内顶点 → 下一个外顶点。
+        // 用「半径随角度线性变化」画出来是花瓣不是星 —— 半径线性变化得到的是向外凸的弧，
+        // 而直边在极坐标里是 r = (R·r_i·sin(h)) / (r_i·sin(h-θ) + R·sin θ) 那种曲线。
+        // 所以这里直接在直角坐标里取边上的点，再换算成 (半径, 相位) 交给 setSpin。
+        double s2 = Math.PI * 2.0 / k;          // 一个扇区 = 相邻两个外顶点
+        double h = s2 / 2.0;                    // 外顶点到内顶点的夹角
+        double inner = 0.30;                    // 内顶点半径比（0.42 是五角星标准比例，这里收更尖）
+        for (int i = 0; i < n; i++) {
+            double pick = noise(i, 81) * 2.0 * k;   // 2k 条边里挑一条
+            int edgeIdx = (int) pick;
+            if (edgeIdx >= 2 * k) {
+                edgeIdx = 2 * k - 1;
+            }
+            double u = pick - edgeIdx;
+            boolean outwardFirst = edgeIdx % 2 == 0;
+            double a1 = (edgeIdx / 2) * s2 + (outwardFirst ? 0.0 : h);
+            double a2 = a1 + h;
+            double r1 = outwardFirst ? 1.0 : inner;
+            double r2 = outwardFirst ? inner : 1.0;
+            double bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
+            double by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
+            // 面积填充：三成粒子压在边界上勾轮廓，七成按 sqrt 铺在面内（星形关于中心是星形区域，
+            // 沿半径缩放就是从中心往外填，不会越界）
+            // 七成压在边上勾轮廓、三成铺在 0.55~1.0 之间 —— 中心必须留空。
+            // 之前按 sqrt 均匀铺满时，中间那团把五个角的细尖淹掉了，整颗读出来是一朵五瓣花。
+            double fill = (i % 10 < 7)
+                    ? 0.92 + 0.08 * noise(i, 85)
+                    : 0.55 + 0.45 * Math.sqrt(noise(i, 82));
+            double rr = radius * Math.hypot(bx, by) * fill;
+            double a = Math.atan2(by, bx);
+            EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+            p.setColor(dim(rampColor((float) (1.0 - Math.hypot(bx, by)), 0.95f, 0.10f),
+                    0.82f + 0.36f * noise(i, 83)));
+            p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
+            p.setSpin(center.x, center.y, center.z, rr * (1.0 + (noise(i, 84) - 0.5) * 0.03), a, speed, 0.0);
+            p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(a));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;

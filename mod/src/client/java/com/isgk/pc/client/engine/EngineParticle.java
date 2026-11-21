@@ -104,6 +104,7 @@ public class EngineParticle extends Particle {
         this.phase = phase;
         this.breatheAmplitude = amplitude;
         this.breatheSpeed = speed;
+        this.hasOrbit = true;
     }
 
     private double orbitCenterX;
@@ -129,6 +130,8 @@ public class EngineParticle extends Particle {
     private double spinVZ = 1.0;
     private float pulseAmp;
     private float pulseSpeed;
+    /** setOrbit 是否设过；没设过就不该每 tick 去算半径。 */
+    private boolean hasOrbit;
     private float pulsePhase;
 
     /**
@@ -213,12 +216,24 @@ public class EngineParticle extends Particle {
         if (this.spinning) {
             this.spinAngle += this.spinSpeed;
             this.applySpin();
-        } else if (this.breatheAmplitude > 0.0f) {
-            double wave = Math.sin(this.age * (double) this.breatheSpeed + (double) this.phase);
-            double r = this.shellRadius * (1.0 + (double) this.breatheAmplitude * wave);
-            this.setPos(this.orbitCenterX + this.dirX * r,
-                    this.orbitCenterY + this.dirY * r,
-                    this.orbitCenterZ + this.dirZ * r);
+        } else if (this.hasOrbit) {
+            // 呼吸与脉动共用一条半径：呼吸是"整壳一起进出"，脉动是"每颗按自己的相位胀缩"。
+            // 两者都没有时不做任何位置写入（否则每 tick 白算一次，还会跟服务端位置打架）。
+            double scale = 1.0;
+            if (this.breatheAmplitude > 0.0f) {
+                scale += (double) this.breatheAmplitude
+                        * Math.sin(this.age * (double) this.breatheSpeed + (double) this.phase);
+            }
+            if (this.pulseAmp > 0.0f) {
+                scale += (double) this.pulseAmp
+                        * Math.sin(this.age * (double) this.pulseSpeed + (double) this.pulsePhase);
+            }
+            if (scale != 1.0) {
+                double r = this.shellRadius * scale;
+                this.setPos(this.orbitCenterX + this.dirX * r,
+                        this.orbitCenterY + this.dirY * r,
+                        this.orbitCenterZ + this.dirZ * r);
+            }
         }
     }
 

@@ -36,6 +36,28 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
         current = this;
     }
 
+    /** 调试用：本组粒子的世界坐标包围盒（排版问题只能靠实测坐标定位，别靠截图猜）。 */
+    public String describeBounds() {
+        if (this.particles.isEmpty()) {
+            return "空";
+        }
+        double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE;
+        double minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+        double minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        for (EngineParticle p : this.particles) {
+            double px = p.xPos(), py = p.yPos(), pz = p.zPos();
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+            if (pz < minZ) minZ = pz;
+            if (pz > maxZ) maxZ = pz;
+        }
+        return String.format("n=%d x[%.2f,%.2f] w=%.2f y[%.2f,%.2f] h=%.2f z[%.2f,%.2f] d=%.2f 中心(%.2f,%.2f,%.2f)",
+                this.particles.size(), minX, maxX, maxX - minX, minY, maxY, maxY - minY,
+                minZ, maxZ, maxZ - minZ, (minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0);
+    }
+
     public static EngineParticleGroup current() {
         return current;
     }
