@@ -12,6 +12,11 @@ package com.isgk.pc.client.engine;
  * 顺手读粒子上的其它状态，测试就得造假粒子，测的就不再是同一个函数了。
  */
 final class EngineForces {
+
+    /** 切向线速度上限（格/tick）。约 0.5 格/tick 对应 9 格半径 6 秒一圈。 */
+    private static final double MAX_TANGENT = 0.55;
+    /** 径向回拉速度上限（格/tick），超过就会把涡流拉成径向收缩。 */
+    private static final double MAX_RADIAL = 0.20;
     private EngineForces() {
     }
 
@@ -93,14 +98,26 @@ final class EngineForces {
                 double tz = vortexX * ry - vortexY * rx;
                 double tlen = Math.sqrt(tx * tx + ty * ty + tz * tz);
                 if (tlen > 1.0E-9) {
-                    // 切向目标速度：角速度恒定，但半径超过 2R 就不再加速，
-                    // 否则越飞越快的粒子会被自己"甩"出作用范围（实测炸到 507 格）。
-                    double omega = Math.abs(vortexStrength) * 0.20;
-                    double spin = omega * Math.min(rlen, vortexRadius * 2.0);
-                    // 径向目标速度：把粒子弹簧式地拉回 vortexRadius 那层壳。
-                    // 系数 0.20 让「差 4 格」＝ 0.8 格/tick 的回拉，几 tick 就归位；
-                    // 只有 0.05 时抵不过切向直行造成的离心（实测从 21 格涨到 232 格）。
-                    double inward = Math.max(-1.5, Math.min(1.5, (vortexRadius - rlen) * 0.20));
+                    // 切向**线速度**必须跟半径成正比，不能是常量。
+                    //
+                    // 这一条是第四次改才想明白的。前几版都写成 spin = min(常量, MAX_TANGENT)，
+                    // 对心形这种"既有外缘 9.6 格、又有内层 0.5 格"的扁平造型是灾难：
+                    // 内层粒子每 tick 还是走 0.55 格，而在半径 0.5 处那就是 63 度/tick ——
+                    // 不是绕圈，是原地被甩飞。实测心形 30 秒 sqrt(w²+d²) 从 24 涨到 68。
+                    //
+                    // 正确形式：先给角速度 omega（弧度/tick），乘半径得线速度，再按
+                    // MAX_TANGENT 封顶。这样外层 9.6 格得 0.55 格/tick（约 5.5 秒一圈），
+                    // 内层 0.5 格只得 0.03 格/tick（同样约 5.5 秒一圈）—— 整块一起转。
+                    double omega = Math.abs(vortexStrength) * 0.07;
+                    double spin = Math.min(MAX_TANGENT, omega * rlen);
+                    // 径向项：抵消"沿切向走一步"带来的离心漂移，再阻尼掉实测的径向分量。
+                    //
+                    // 只补几何离心项（spin²/2r）不够 —— 速度控制器有滞后，切向方向每 tick
+                    // 转 spin/r 弧度，速度矢量总落后一点点，投影到径向就是恒定向外的分量。
+                    // 所以额外读当前速度的实际径向分量按 0.85 抵掉。
+                    double vr = velX * rx / rlen + velY * ry / rlen + velZ * rz / rlen;
+                    double drift = spin * spin / (2.0 * Math.max(0.5, rlen));
+                    double inward = -Math.max(-MAX_RADIAL, Math.min(MAX_RADIAL, drift + vr * 0.85));
                     double txN = tx / tlen;
                     double tyN = ty / tlen;
                     double tzN = tz / tlen;

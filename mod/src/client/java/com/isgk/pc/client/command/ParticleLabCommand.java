@@ -7,6 +7,7 @@ import com.isgk.pc.client.bench.BenchRunner;
 import com.isgk.pc.client.bench.ExprBench;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleGroup;
+import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.command.arg.ClientVec3Argument;
 import com.isgk.pc.client.command.arg.Color4ArgumentType;
@@ -699,15 +700,12 @@ public final class ParticleLabCommand {
                                         DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.04))
                                 .then(ClientCommands.argument("speed",
                                                 DefaultedArgumentType.DoubleArg.of(0.01, 1.0, 0.10))
-                                        .executes(ctx -> {
-                                            double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04);
-                                            double speed = DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10);
-                                            int n = EngineParticles.applyWave(accel, speed);
-                                            ClientMessages.info("正弦波 " + accel + " @ " + speed
-                                                    + "，作用到 " + n + " 颗");
-                                            return n;
-                                        })));
-
+                                        .executes(ctx -> applyWave(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10)))
+                                        .executes(ctx -> applyWave(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04), 0.10)))
+                        .executes(ctx -> applyWave(0.04, 0.10)));
         LiteralArgumentBuilder<FabricClientCommandSource> attract =
                 ClientCommands.literal("attract")
                         .then(ClientCommands.argument("strength",
@@ -737,32 +735,15 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.of(0.5, 20.0, 4.0))
                                         .then(ClientCommands.argument("reach",
                                                         DefaultedArgumentType.DoubleArg.of(0.5, 200.0, 12.0))
-                                                .executes(ctx -> {
-                                                    double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40);
-                                                    double radius = DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0);
-                                                    double reach = DefaultedArgumentType.DoubleArg.get(ctx, "reach", 12.0);
-                                                    // 轴取世界上方：竖直涡流从地面望过去是一圈绕柱子的环流，
-                                                    // 看得最清楚。取视线当轴的话，粒子会绕着"看的方向"转，
-                                                    // 投影下来几乎不动 —— 第一版就是这个错。
-                                                    //
-                                                    // 轴还必须过「这团粒子自己的中心」而不是世界原点：
-                                                    // 按过原点算时，摆在 (x=-9, z=62) 的星云会被拉到世界Y轴上
-                                                    // （实测整团从 z≈62 飞到 z≈6.8）。reach 再限制只卷这一团，
-                                                    // 否则展示墙上六个形状会被同一个涡流一起带走。
-                                                    Vec3 pivot = EngineParticles.centerOf();
-                                                    if (pivot == null) {
-                                                        ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
-                                                        return 0;
-                                                    }
-                                                    int n = EngineParticles.applyVortexAround(
-                                                            new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
-                                                    ClientMessages.info("涡流 绕Y轴 强度 " + strength + " 半径 " + radius
-                                                            + " 作用半径 " + reach + "，中心 "
-                                                            + String.format("%.1f,%.1f,%.1f", pivot.x, pivot.y, pivot.z)
-                                                            + "，卷住 " + n + " 颗");
-                                                    return n;
-                                                }))));
-
+                                                .executes(ctx -> applyVortex(
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "reach", 12.0))))
+                                        .executes(ctx -> applyVortex(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0), 12.0)))
+                                .executes(ctx -> applyVortex(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40), 4.0, 12.0)));
         LiteralArgumentBuilder<FabricClientCommandSource> forces =
                 ClientCommands.literal("forces")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -790,8 +771,17 @@ public final class ParticleLabCommand {
                                                                 DefaultedArgumentType.IntArg.get(ctx, "fadeout", 120),
                                                                 1.0,
                                                                 DefaultedArgumentType.DoubleArg.get(ctx,
-                                                                        "endscale", 0.35)))))));
-
+                                                                        "endscale", 0.35))))
+                                                .executes(ctx -> applyLife(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "fadein", 40),
+                                                        120, 1.0, 0.35)))
+                                        .executes(ctx -> applyLife(
+                                                DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
+                                                40, 120, 1.0, 0.35)))
+                                .executes(ctx -> applyLife(
+                                        DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
+                                        40, 120, 1.0, 0.35)));
         LiteralArgumentBuilder<FabricClientCommandSource> expr =
                 ClientCommands.literal("expr")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -820,20 +810,15 @@ public final class ParticleLabCommand {
                                 .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(2, 100, 0))
                                         .then(ClientCommands.argument("whiten",
                                                         DefaultedArgumentType.IntArg.of(0, 100, 12))
-                                                .executes(ctx -> {
-                                                    int size = DefaultedArgumentType.IntArg.get(ctx, "size", 100);
-                                                    int alpha = DefaultedArgumentType.IntArg.get(ctx, "alpha", 0);
-                                                    int whiten = DefaultedArgumentType.IntArg.get(ctx, "whiten", 12);
-                                                    com.isgk.pc.client.engine.EngineParticleRenderState.setLook(
-                                                            size / 100.0f,
-                                                            alpha <= 0 ? -1.0f : alpha / 100.0f,
-                                                            whiten / 100.0f);
-                                                    ClientMessages.info("观感：尺寸 ×" + (size / 100.0)
-                                                            + " | alpha " + (alpha <= 0 ? "跟随粒子" : alpha + "%")
-                                                            + " | 白化 " + whiten + "%");
-                                                    return size;
-                                                }))));
-
+                                                .executes(ctx -> applyLook(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "size", 100),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "alpha", 0),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "whiten", 12))))
+                                        .executes(ctx -> applyLook(
+                                                DefaultedArgumentType.IntArg.get(ctx, "size", 100),
+                                                DefaultedArgumentType.IntArg.get(ctx, "alpha", 0), 12)))
+                                .executes(ctx -> applyLook(
+                                        DefaultedArgumentType.IntArg.get(ctx, "size", 100), 0, 12)));
         LiteralArgumentBuilder<FabricClientCommandSource> sprite =
                 ClientCommands.literal("sprite")
                         .then(ClientCommands.argument("profile", DefaultedArgumentType.IntArg.of(
@@ -917,8 +902,9 @@ public final class ParticleLabCommand {
                                         .executes(ctx -> spawnShape("ring",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 400),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
-                                                1))));
-
+                                                1)))
+                                .executes(ctx -> spawnShape("ring",
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 400), 3.0, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> spiral =
                 ClientCommands.literal("spiral")
                         .executes(ctx -> spawnShape("spiral", 600, 3.0, 3))
@@ -930,8 +916,12 @@ public final class ParticleLabCommand {
                                                 .executes(ctx -> spawnShape("spiral",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 600),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
-                                                        DefaultedArgumentType.IntArg.get(ctx, "turns", 3))))));
-
+                                                        DefaultedArgumentType.IntArg.get(ctx, "turns", 3))))
+                                        .executes(ctx -> spawnShape("spiral",
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 600),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0), 3)))
+                                .executes(ctx -> spawnShape("spiral",
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 600), 3.0, 3)));
         LiteralArgumentBuilder<FabricClientCommandSource> nebula =
                 ClientCommands.literal("nebula")
                         .executes(ctx -> spawnShape("nebula", 700, 3.0, 1))
@@ -941,8 +931,9 @@ public final class ParticleLabCommand {
                                         .executes(ctx -> spawnShape("nebula",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
-                                                1))));
-
+                                                1)))
+                                .executes(ctx -> spawnShape("nebula",
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> heart =
                 ClientCommands.literal("heart")
                         .executes(ctx -> spawnShape("heart", 700, 3.0, 5))
@@ -952,8 +943,9 @@ public final class ParticleLabCommand {
                                         .executes(ctx -> spawnShape("heart",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
-                                                5))));
-
+                                                5)))
+                                .executes(ctx -> spawnShape("heart",
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 5)));
         LiteralArgumentBuilder<FabricClientCommandSource> star =
                 ClientCommands.literal("star")
                         .executes(ctx -> spawnShape("star", 700, 3.0, 5))
@@ -965,8 +957,12 @@ public final class ParticleLabCommand {
                                                 .executes(ctx -> spawnShape("star",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
-                                                        DefaultedArgumentType.IntArg.get(ctx, "points", 5))))));
-
+                                                        DefaultedArgumentType.IntArg.get(ctx, "points", 5))))
+                                        .executes(ctx -> spawnShape("star",
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0), 5)))
+                                .executes(ctx -> spawnShape("star",
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 5)));
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
@@ -995,6 +991,43 @@ public final class ParticleLabCommand {
     }
 
     /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */
+    /** 正弦波（位移式）：{@code accel} 是摆幅、{@code speed} 是角速度。 */
+    private static int applyWave(double accel, double speed) {
+        int n = EngineParticles.applyWave(accel, speed);
+        if (n == 0) {
+            ClientMessages.warn("场上没有引擎粒子。");
+            return 0;
+        }
+        ClientMessages.info("正弦波：摆幅 " + accel + " @ 速度 " + speed + "，作用到 " + n + " 颗");
+        return n;
+    }
+
+    /** 观感三件套：尺寸倍率、alpha 上限（&lt;=0 表示跟随粒子）、白化比例。 */
+    private static int applyLook(int size, int alpha, int whiten) {
+        EngineParticleRenderState.setLook(size / 100.0f,
+                alpha <= 0 ? -1.0f : alpha / 100.0f,
+                whiten / 100.0f);
+        ClientMessages.info("观感：尺寸 x" + (size / 100.0)
+                + " | alpha " + (alpha <= 0 ? "跟随粒子" : alpha + "%")
+                + " | 白化 " + whiten + "%");
+        return size;
+    }
+
+    /** 竖直涡流，轴过这团粒子自己的中心；{@code reach} 限制只卷这一团。 */
+    private static int applyVortex(double strength, double radius, double reach) {
+        Vec3 pivot = EngineParticles.centerOf();
+        if (pivot == null) {
+            ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
+            return 0;
+        }
+        int n = EngineParticles.applyVortexAround(new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
+        ClientMessages.info("涡流 绕Y轴 强度 " + strength + " 半径 " + radius
+                + " 作用半径 " + reach + "，中心 "
+                + String.format("%.1f,%.1f,%.1f", pivot.x, pivot.y, pivot.z)
+                + "，卷住 " + n + " 颗");
+        return n;
+    }
+
     private static int applyLife(int ticks, int fadeIn, int fadeOut, double startScale, double endScale) {
         int n = EngineParticles.applyLife(ticks, (float) fadeIn, (float) fadeOut,
                 (float) startScale, (float) endScale);

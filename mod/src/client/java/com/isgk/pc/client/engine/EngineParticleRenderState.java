@@ -91,9 +91,10 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * 真实世界里同一个光源离得越远越暗，这里按 {@code 1/(1+d/ref)} 压一下亮度，
      * 近处仍是满亮度，远处（ref 的 4 倍处约 0.2）退成淡淡的背景，层次才回得来。
      *
-     * <p>用 1/d 而不是 1/d²：光点的<b>投影面积</b>本身就按 1/d² 缩，
-     * 再按 1/d² 压亮度会让近处亮到炸、远处直接消失，那是两次衰减。1/d 只做一次，
-     * 与"屏幕上的单位面积亮度"这个直觉一致。
+     * <p>指数是<b>平方</b>，理由见 {@link #depthAtten(float)} 里的实测表：
+     * 一团粒子投影面积 ∝ 1/d²，每像素叠的颗数 ∝ d²，所以单颗必须 ∝ 1/d² 才能让
+     * 屏幕上的累计亮度不随距离变。一开始以为是"两次衰减"而用了 1/d，
+     * 结果实测远/近比 1.13（远处仍然更亮）—— 那个直觉是错的。
      *
      * <p>参考距离从 12 抬到 60，是因为 12 在当时能解决问题，靠的是<b>顺手把亮度压下来了</b>：
      * 我们默认把粒子摆在 26~31 格外（{@code spawnShape} 用 radius*3.2），
@@ -129,7 +130,19 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         if (depthAttenRef <= 0.0f) {
             return 1.0f;
         }
-        return 1.0f / (1.0f + Math.max(0.0f, depth) / depthAttenRef);
+        float d = Math.max(0.0f, depth) / depthAttenRef;
+        // 平方而不是一次方，是实测逼出来的。一团 N 颗粒子在距离 d 处投影到屏幕上的
+        // 面积 ∝ 1/d²，于是"每个像素上叠了几颗" ∝ d²。要让每像素的累计亮度不随距离
+        // 变化，单颗贡献就必须 ∝ 1/d² —— 一次方只能抵掉一半，远处照样更亮。
+        //
+        // 实测（同一团 400 颗，站近 d=6 与站远 d=40，取窗口 p99.9）：
+        //   atten=60 一次方：近 204 / 远 231 → 远/近 1.13（远处更亮）
+        //   atten=40 一次方：188 / 220 → 1.17
+        //   atten=30 一次方：204 / 213 → 1.04
+        //   atten=20 一次方：204 / 204 → 1.00（刚好打平，但整体已经压暗）
+        // 一次方要靠把 ref 压到 20 才追平，代价是整幅画面暗掉四成。
+        // 平方之后 1/(1+d/ref)² 在 d=6/ref=60 得 0.83，d=40 得 0.36，比 1.13 反过来。
+        return 1.0f / ((1.0f + d) * (1.0f + d));
     }
 
     public static float coverFadeStart() {
