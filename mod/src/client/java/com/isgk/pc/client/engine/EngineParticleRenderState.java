@@ -105,6 +105,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      */
     public static final int CHANNEL_QUAD = 0;
     public static final int CHANNEL_CUSTOM = 1;
+    /**
+     * 加法混合通道：自己编译一条 {@code BlendFunction.ADDITIVE} 的管线来画（见 {@link EnginePipeline}）。
+     * 它不经过 {@code ShaderManager}，所以 Iris 接管不到它 —— 光影开着也能跑。
+     */
+    public static final int CHANNEL_ADDITIVE = 2;
 
     private static int channel = CHANNEL_QUAD;
 
@@ -191,7 +196,7 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             this.rotationFor(p, camera);
             this.addGlow(p, cam, partialTickTime, centerDistance);
         }
-        if (channel == CHANNEL_CUSTOM) {
+        if (channel == CHANNEL_CUSTOM || channel == CHANNEL_ADDITIVE) {
             this.snapshotRaw(particles, cam, partialTickTime);
         }
     }
@@ -234,10 +239,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         // 不做补偿时正面粒子在屏幕上比背面大一倍多，看着就是"凹凸不平、密度不均"。
         // 补偿后屏幕大小一致；而人整体走远时中心距离一起变大，整体照常按透视缩小。
         float base = p.size() * lookSizeMul;            // 半边长；quad.add 的 scale 是全边长
-        if (centerDistance > 0.01f) {
-            float depth = (float) Math.sqrt(x * x + y * y + z * z);
-            base *= Math.max(0.55f, Math.min(1.80f, depth / centerDistance));
-        }
+        // 这里曾经有一段「按 depth/centerDistance 补偿」的代码，把球背面（离相机远）的粒子
+        // 放大到和正面一样，为的是消除球面上的大小不均。副作用是<b>远处整片粒子也一起变大</b>：
+        // 形状缩小的同时粒子不变小，看起来就是"远处一堆大点糊在一起"。
+        // 透视就该整体一起缩 —— 原版 end_rod 走远了也是变小，没有谁去补偿。
+        // 真的出现大小不均，那是形状抖动造成的，应该在生成端解决，不是在这里放大。
         if (maxPixelSize > 0.0f) {
             double depth = Math.sqrt(x * x + y * y + z * z);
             if (depth > 0.05) {
@@ -393,7 +399,7 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      */
     @Override
     public void submit(SubmitNodeCollector collector, CameraRenderState camera) {
-        if (channel == CHANNEL_CUSTOM) {
+        if (channel == CHANNEL_CUSTOM || channel == CHANNEL_ADDITIVE) {
             this.submitCustom(collector);
             return;
         }
@@ -414,7 +420,16 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         if (n == 0) {
             return;
         }
-        collector.submitCustomGeometry(this.poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
+        // 加法通道用自己编译的管线（RenderType 走反射创建，见 EnginePipeline）；
+        // 编译失败就退回原版 debugQuads，不会因为一条渲染实验把粒子整体搞没。
+        net.minecraft.client.renderer.rendertype.RenderType type = RenderTypes.debugQuads();
+        if (channel == CHANNEL_ADDITIVE) {
+            net.minecraft.client.renderer.rendertype.RenderType additive = EnginePipeline.additive();
+            if (additive != null) {
+                type = additive;
+            }
+        }
+        collector.submitCustomGeometry(this.poseStack, type, (pose, buffer) -> {
             for (int i = 0; i < n; i++) {
                 this.writeQuad(buffer, i);
             }

@@ -118,6 +118,15 @@ public final class EngineParticles {
         return pulseWave;
     }
 
+    /** 把颜色整体压暗/提亮一个系数，用于「颗颗亮度不一样」。 */
+    private static int dim(int argb, float factor) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = Math.round(((argb >> 16) & 0xFF) * factor);
+        int g = Math.round(((argb >> 8) & 0xFF) * factor);
+        int b = Math.round((argb & 0xFF) * factor);
+        return (a << 24) | (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
+    }
+
     /** 每颗粒子的脉动相位。整体呼吸时全为 0；波纹模式才按角度错开。 */
     private static float pulsePhaseFor(double angle) {
         return pulseWave ? (float) angle : 0.0f;
@@ -172,7 +181,7 @@ public final class EngineParticles {
             // 色相沿南北极走（k 从 0 到 1），不是沿 |cosPhi| —— 球面上 |cosPhi| 大部分区域都接近 1，
             // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
             float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
-            p.setColor(rampColor((float) k + hueJitter, 0.95f, 0.10f));
+            p.setColor(dim(rampColor((float) k + hueJitter, 0.95f, 0.10f), 0.78f + 0.44f * noise(i, 7)));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;

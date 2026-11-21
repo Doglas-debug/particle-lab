@@ -574,13 +574,17 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> channel =
                 ClientCommands.literal("channel")
-                        .then(ClientCommands.argument("id", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                        .then(ClientCommands.argument("id", DefaultedArgumentType.IntArg.of(0, 2, 0))
                                 .executes(ctx -> {
                                     int id = DefaultedArgumentType.IntArg.get(ctx, "id", 0);
                                     com.isgk.pc.client.engine.EngineParticleRenderState.setChannel(id);
-                                    ClientMessages.info("渲染通道：" + (id == 0
-                                            ? "0 原版 quad（光影下正常，有光照）"
-                                            : "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）"));
+                                    ClientMessages.info(switch (id) {
+                                        case 1 -> "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）";
+                                        case 2 -> "2 加法混合（自编译管线，绕开 Iris）"
+                                                + (com.isgk.pc.client.engine.EnginePipeline.failure() == null
+                                                ? "" : " —— 初始化失败：" + com.isgk.pc.client.engine.EnginePipeline.failure());
+                                        default -> "0 原版 quad（光影下正常，有光照）";
+                                    });
                                     return id;
                                 }));
 

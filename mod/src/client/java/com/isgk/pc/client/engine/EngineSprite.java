@@ -31,13 +31,16 @@ public final class EngineSprite {
     public static final int PROFILE_PLATEAU = 1;   // 实心中心 + 平滑外沿
     public static final int PROFILE_GAUSS = 2;     // 高斯衰减：最柔，但半透明区最宽
     public static final int PROFILE_GLOW = 3;      // 双瓣高斯：亮核 + 宽晕，自己就是一个光点
-    public static final int PROFILE_SOFT = 4;      // 宽平滑衰减：没有平台段，叠起来不留边
+    public static final int PROFILE_SOFT = 4;
+    /** 亮核 + 快速衰减 + 长尾，当前默认。 */
+    public static final int PROFILE_LIGHT = 5;      // 宽平滑衰减：没有平台段，叠起来不留边
 
-    private static final String[] PROFILE_NAMES = {"实心圆盘", "实心中心+平滑外沿", "高斯衰减", "亮核+宽晕", "宽平滑衰减"};
-    private static final int PROFILES = 5;
+    private static final String[] PROFILE_NAMES = {"实心圆盘", "实心中心+平滑外沿", "高斯衰减", "亮核+宽晕",
+            "宽平滑衰减", "自然光点（亮核+长尾）"};
+    private static final int PROFILES = 6;
 
     private static final SingleQuadParticle.Layer[] LAYERS = new SingleQuadParticle.Layer[PROFILES];
-    private static int current = PROFILE_SOFT;
+    private static int current = PROFILE_LIGHT;
 
     private EngineSprite() {
     }
@@ -98,6 +101,7 @@ public final class EngineSprite {
 
     private static float alphaAt(int profile, float r) {
         return switch (profile) {
+            case PROFILE_LIGHT -> lightProfile(r);
             case PROFILE_DISC -> {
                 // 0.80 以内满不透明，0.96 归零：中间只有约 2.5 个像素的过渡
                 yield ramp(r, 0.80f, 0.96f, false);
@@ -126,6 +130,24 @@ public final class EngineSprite {
                 yield 0.85f * core + 0.55f * halo;
             }
         };
+    }
+
+    /**
+     * 自然光点：中心一段接近实心的高亮核，外面快速掉到很低的尾巴。
+     *
+     * <p>和 {@link #PROFILE_SOFT}（整张都是缓慢衰减）的区别就在这段核：软轮廓没有"中心"，
+     * 每一圈都在渐弱，放大了就是一团糊；有核才像灯，糊的感觉来自核心不够亮不够小。
+     */
+    private static float lightProfile(float r) {
+        if (r >= 1.0f) {
+            return 0.0f;
+        }
+        if (r < 0.26f) {
+            return 1.0f;
+        }
+        float t = (r - 0.26f) / 0.74f;
+        float core = 1.0f - t;
+        return core * core * core * 0.55f;
     }
 
     private static float ramp(float r, float core, float edge, boolean smooth) {
