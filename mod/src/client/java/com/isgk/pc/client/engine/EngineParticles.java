@@ -181,8 +181,10 @@ public final class EngineParticles {
             // 而那道接缝在球壳正对相机时正好落在画面中央，整颗球看着就是一团红。
             // 色相沿南北极走（k 从 0 到 1），不是沿 |cosPhi| —— 球面上 |cosPhi| 大部分区域都接近 1，
             // 用它当色相参数会让整颗球落在渐变的一端，看上去是一片单色。
-            float hueJitter = (noise(i, 3) - 0.5f) * 0.12f;
-            p.setColor(dim(rampColor((float) k + hueJitter, 0.95f, 0.10f), 0.78f + 0.44f * noise(i, 7)));
+            // 球壳用暖色系（暖白→金→橙红），不用整条色相环：
+            // 色相环铺到球面上，前后两层混在一起看就是"一把彩纸"，读不出"一团光"。
+            // 形状（环带/螺旋/心形/星形）仍用 rampColor 的全色相 —— 那里轮廓清楚，彩虹是加分。
+            p.setColor(dim(warmRamp((float) k, 0.95f), 0.78f + 0.44f * noise(i, 7)));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return count;
@@ -486,6 +488,43 @@ public final class EngineParticles {
      * 四分之一是全亮的，放大后亮核太小，容易被 bloom 摊平。
      */
     private static String[] SPRITE_CANDIDATES = { "flash", "glitter_7", "glow", "spark_0" };
+
+    /**
+     * 暖色系渐变：暖白 → 金 → 橙红，只在球壳上用。
+     *
+     * <p>球壳是几百颗前后叠在一起的体积，用整条色相环（青→金→品红）时，前后两层一混，
+     * 读起来是"一把彩纸"；同一套亮度归一之后再收成暖色，才像"一团光"。
+     * 形状类（环带/螺旋/心形/星形）轮廓分明，仍走 {@link #rampColor} 的全色相。
+     */
+    private static int warmRamp(float t, float alpha) {
+        float u = Math.max(0.0f, Math.min(1.0f, t));
+        float r;
+        float g;
+        float b;
+        if (u < 0.5f) {
+            float w = u * 2.0f;
+            r = 1.00f;
+            g = lerp(0.96f, 0.80f, w);
+            b = lerp(0.88f, 0.26f, w);
+        } else {
+            float w = (u - 0.5f) * 2.0f;
+            r = 1.00f;
+            g = lerp(0.80f, 0.48f, w);
+            b = lerp(0.26f, 0.16f, w);
+        }
+        float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+        if (lum > 0.01f) {
+            float k = targetLuminance / lum;
+            r = Math.min(1.0f, r * k);
+            g = Math.min(1.0f, g * k);
+            b = Math.min(1.0f, b * k);
+        }
+        int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
+        return (a << 24)
+                | (Math.round(r * 255.0f) << 16)
+                | (Math.round(g * 255.0f) << 8)
+                | Math.round(b * 255.0f);
+    }
 
     private static int rampColor(float polar, float alpha, float whiten) {
         float t = Math.max(0.0f, Math.min(1.0f, polar));

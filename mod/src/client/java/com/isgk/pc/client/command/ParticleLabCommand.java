@@ -706,6 +706,15 @@ public final class ParticleLabCommand {
                                     return on;
                                 }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> trail =
+                ClientCommands.literal("trail")
+                        .then(ClientCommands.argument("segments", DefaultedArgumentType.IntArg.of(0, 4, 0))
+                                .executes(ctx -> {
+                                    int segments = DefaultedArgumentType.IntArg.get(ctx, "segments", 0);
+                                    com.isgk.pc.client.engine.EngineParticleRenderState.setTrailCount(segments);
+                                    ClientMessages.info("拖影：" + segments + " 段（0 = 关）");
+                                    return 1;
+                                }));
         LiteralArgumentBuilder<FabricClientCommandSource> maxpx =
                 ClientCommands.literal("maxpx")
                         .then(ClientCommands.argument("pixels",
@@ -777,7 +786,7 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.IntArg.get(ctx, "points", 5))))));
 
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(bbox)
+                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave);
     }
 

@@ -122,7 +122,9 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
     // 观感参数（运行时可用 /particlex engine look 调，便于同一场景下逐组对比）
     private static float lookSizeMul = 2.5f;    // 粒子尺寸倍率：13 格外约 25 像素，梯度看得清
     private static float lookAlpha = 0.60f;     // <0 表示用粒子自身 alpha
-    private static float lookWhiten = 0.10f;    // 向白靠多少：越高越亮，但颜色越淡
+    private static float lookWhiten = 0.10f;
+    /** 拖影段数，0 = 不画。段数是「往回取几个 tick 的位置」，不是像素长度。 */
+    private static int trailCount = 0;    // 向白靠多少：越高越亮，但颜色越淡
 
     public static void setLook(float sizeMul, float alpha, float whiten) {
         lookSizeMul = Math.max(0.05f, Math.min(8.0f, sizeMul));
@@ -132,6 +134,14 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     public static float lookSizeMul() { return lookSizeMul; }
     public static float lookAlpha() { return lookAlpha; }
+    public static void setTrailCount(int count) {
+        trailCount = Math.max(0, Math.min(EngineParticle.TRAIL_MAX, count));
+    }
+
+    public static int trailCount() {
+        return trailCount;
+    }
+
     public static float lookWhiten() { return lookWhiten; }
 
     private static int glowLayers = 1;
@@ -291,6 +301,19 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
                     base * 2.0f, u0, u1, v0, v1,
                     pack(lerp(r, 1.0f, lookWhiten), lerp(g, 1.0f, lookWhiten), lerp(b, 1.0f, lookWhiten),
                             Math.min(1.0f, a)), light);
+        }
+        // 拖影：把前几个 tick 的位置也各画一张，越旧越淡、越小。
+        // 静止时它们和本体完全重叠（看不出任何变化），一旦运动就拉出短尾 ——
+        // 这正是「静止是珠、运动是流」里那条"流"的最便宜实现，
+        // 代价只是每颗粒子多画 1~4 张 quad（远景建议关掉，否则远处会糊成一片）。
+        int tail = Math.min(trailCount, p.trailCount());
+        for (int t = 1; t <= tail; t++) {
+            float fade = 1.0f - (float) t / (float) (tail + 1);
+            this.quad.add(layer,
+                    (float) (p.trailX(t) - cam.x), (float) (p.trailY(t) - cam.y), (float) (p.trailZ(t) - cam.z),
+                    qx, qy, qz, qw,
+                    base * 2.0f * (0.55f + 0.45f * fade), u0, u1, v0, v1,
+                    pack(r, g, b, a * fade * 0.55f), light);
         }
     }
 

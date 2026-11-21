@@ -19,6 +19,14 @@ import net.minecraft.client.particle.ParticleRenderType;
  */
 public class EngineParticle extends Particle {
 
+    /** 拖影最多保留几段历史位置。比这更长的尾巴在 20 tick 的尺度上已经没有信息量。 */
+    public static final int TRAIL_MAX = 4;
+
+    private final double[] trailX = new double[TRAIL_MAX];
+    private final double[] trailY = new double[TRAIL_MAX];
+    private final double[] trailZ = new double[TRAIL_MAX];
+    private int trailCount = 0;
+
     private final int mode;
     private float roll;
     private float rollSpeed;
@@ -204,7 +212,49 @@ public class EngineParticle extends Particle {
      * 这里转一手，保证每 tick 走的还是本类的那套位置更新。
      */
     public void customTick() {
+        this.pushTrail();
         this.tick();
+    }
+
+    /**
+     * 把当前世界坐标压进拖影历史。
+     *
+     * <p>在 {@link #tick()} 之前记录，所以 {@code trail(0)} 就是这一帧开始时粒子所在处，
+     * 和渲染用的插值位置只差一个 tick，用来做 1~4 tick 的短尾足够了。
+     */
+    private void pushTrail() {
+        for (int i = TRAIL_MAX - 1; i > 0; i--) {
+            this.trailX[i] = this.trailX[i - 1];
+            this.trailY[i] = this.trailY[i - 1];
+            this.trailZ[i] = this.trailZ[i - 1];
+        }
+        this.trailX[0] = this.xPos();
+        this.trailY[0] = this.yPos();
+        this.trailZ[0] = this.zPos();
+        if (this.trailCount < TRAIL_MAX) {
+            this.trailCount++;
+        }
+    }
+
+    /** 目前攒了几段历史位置（刚生成时是 0，之后每 tick 加一，封顶 {@link #TRAIL_MAX}）。 */
+    public int trailCount() {
+        return this.trailCount;
+    }
+
+    public double trailX(int index) {
+        return this.trailX[clampTrail(index)];
+    }
+
+    public double trailY(int index) {
+        return this.trailY[clampTrail(index)];
+    }
+
+    public double trailZ(int index) {
+        return this.trailZ[clampTrail(index)];
+    }
+
+    private static int clampTrail(int index) {
+        return Math.max(0, Math.min(TRAIL_MAX - 1, index));
     }
 
     @Override
