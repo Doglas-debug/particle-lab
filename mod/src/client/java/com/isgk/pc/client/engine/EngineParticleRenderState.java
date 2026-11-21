@@ -322,12 +322,14 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float qy = this.rotation.y;
         float qz = this.rotation.z;
         float qw = this.rotation.w;
-        // 用自建贴图（整张图就是一个圆盘），所以 UV 固定铺满
+        // UV 跟着档位走：自建贴图整张就是一个圆盘（0..1），
+        // 而 end_rod 那一档借的是原版图集里 glitter_7 的那一小格。
         SingleQuadParticle.Layer layer = EngineSprite.layer();
-        float u0 = 0.0f;
-        float u1 = 1.0f;
-        float v0 = 0.0f;
-        float v1 = 1.0f;
+        float[] uv = EngineSprite.uv();
+        float u0 = uv[0];
+        float u1 = uv[1];
+        float v0 = uv[2];
+        float v1 = uv[3];
         int light = p.getLightCoords(partialTickTime);
         // 深度补偿用的是「相对形状中心」的比例，不是绝对距离：球正面离相机近、背面远，
         // 不做补偿时正面粒子在屏幕上比背面大一倍多，看着就是"凹凸不平、密度不均"。

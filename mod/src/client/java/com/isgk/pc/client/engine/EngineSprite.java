@@ -4,7 +4,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -42,13 +44,38 @@ public final class EngineSprite {
      * 跨构建比较会因为相机与粒子相位不同而失效（实测同一份代码两次测出的 edge 能差一倍）。
      */
     public static final int PROFILE_LIGHT_OLD = 6;
+    /**
+     * 直接用原版图集里的 {@code glitter_7} —— 也就是 end_rod 粒子本该用的那一帧。
+     *
+     * <p>用户提过「或者用着 end_rod 粒子」。这一档就是那个做法的对照实现：
+     * 不走自建贴图，而是把 Layer 换回 {@link SingleQuadParticle.Layer#TRANSLUCENT}
+     * （= 粒子图集 + 原版管线），UV 取 {@code glitter_7} 在图集里的那 8×8 格子。
+     *
+     * <p>为什么值得单独留一档：{@code glitter_7} 是一整块 alpha 全 255 的实心方块，
+     * 放大后是马赛克而不是柔和光点 —— 原版之所以看不出马赛克，是因为它的 quad 只有
+     * 0.075 格、在屏幕上常常不到 5 个像素。「end_rod 好看」和「end_rod 的贴图好看」
+     * 是两件事，这一档就是为了把这件事量出来。
+     */
+    public static final int PROFILE_VANILLA_END_ROD = 7;
+    /**
+     * 更大的实心核心：核心占 45% 半径，外侧同样归一化三次。
+     *
+     * <p>来自 end_rod 对照实验的结论：{@code glitter_7} 是一整块实心方块，
+     * 远景下反而比我们的柔和剖面更"实"、更亮。柔和剖面在核心那一圈掉得太快，
+     * 远看就散成雾。这一档把核心从 26% 放大到 45%，同时保持外侧连续无台阶。
+     */
+    public static final int PROFILE_LIGHT_WIDE = 8;
 
     private static final String[] PROFILE_NAMES = {"实心圆盘", "实心中心+平滑外沿", "高斯衰减", "亮核+宽晕",
-            "宽平滑衰减", "自然光点（亮核+长尾）", "旧版光点（有台阶，对照用）"};
-    private static final int PROFILES = 7;
+            "宽平滑衰减", "自然光点（亮核+长尾）", "旧版光点（有台阶，对照用）", "原版 end_rod（glitter_7）",
+            "大核心光点（核心 45%）"};
+    private static final int PROFILES = 9;
 
     private static final SingleQuadParticle.Layer[] LAYERS = new SingleQuadParticle.Layer[PROFILES];
-    private static int current = PROFILE_LIGHT;
+    /**
+     * 当前默认档：大核心（45%）。26% 那一版在远景下太散，是跟原版 end_rod 对照之后改的。
+     */
+    private static int current = PROFILE_LIGHT_WIDE;
 
     private EngineSprite() {
     }
@@ -62,6 +89,12 @@ public final class EngineSprite {
         SingleQuadParticle.Layer existing = LAYERS[index];
         if (existing != null) {
             return existing;
+        }
+        // end_rod 那一档不建贴图：它直接借原版粒子图集 + 原版管线，
+        // 连 Layer 都是现成的 Layer.TRANSLUCENT。
+        if (index == PROFILE_VANILLA_END_ROD) {
+            LAYERS[index] = SingleQuadParticle.Layer.TRANSLUCENT;
+            return LAYERS[index];
         }
         NativeImage image = buildImage(index);
         DynamicTexture texture = new DynamicTexture(() -> "particlex engine dot " + index, image);
@@ -77,6 +110,59 @@ public final class EngineSprite {
     public static void setProfile(int profile) {
         current = Math.max(0, Math.min(PROFILES - 1, profile));
     }
+
+    /**
+     * 当前档位该用的 UV 矩形（{@code u0, u1, v0, v1}）。
+     *
+     * <p>自建贴图是整张图一个圆盘，所以永远是 0..1；end_rod 那一档要的是
+     * {@code glitter_7} 在粒子图集里的那一小格。图集没就绪时退回 0..1
+     * （画出来是整张图集，很丑但不会崩，只可能发生在进世界之前）。
+     */
+    public static float[] uv() {
+        return uv(current);
+    }
+
+    public static float[] uv(int profile) {
+        int index = Math.max(0, Math.min(PROFILES - 1, profile));
+        if (index != PROFILE_VANILLA_END_ROD) {
+            return FULL_UV;
+        }
+        TextureAtlasSprite sprite = endRodSprite();
+        if (sprite == null) {
+            return FULL_UV;
+        }
+        return new float[]{sprite.getU0(), sprite.getU1(), sprite.getV0(), sprite.getV1()};
+    }
+
+    /**
+     * 原版 end_rod 用的那一帧 {@code glitter_7}。
+     *
+     * <p>26.3 的 {@code Minecraft} 没有 {@code getTextureAtlas(Identifier)}，
+     * 只能从 TextureManager 拿到 {@link TextureAtlas} 再 {@code getSprite}。
+     * 用 {@code contents() == missingSprite().contents()} 判断是否真的命中 ——
+     * 名字写错时不会抛异常，只会静默返回 missing，那样画出来是紫黑格。
+     */
+    private static TextureAtlasSprite endRodSprite() {
+        if (endRodResolved) {
+            return endRodSprite;
+        }
+        endRodResolved = true;
+        if (!(Minecraft.getInstance().getTextureManager()
+                .getTexture(TextureAtlas.LOCATION_PARTICLES) instanceof TextureAtlas atlas)) {
+            return null;
+        }
+        TextureAtlasSprite missing = atlas.missingSprite();
+        TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace("glitter_7"));
+        if (candidate.contents() == missing.contents()) {
+            return null;
+        }
+        endRodSprite = candidate;
+        return candidate;
+    }
+
+    private static final float[] FULL_UV = {0.0f, 1.0f, 0.0f, 1.0f};
+    private static boolean endRodResolved;
+    private static TextureAtlasSprite endRodSprite;
 
     public static int profile() {
         return current;
@@ -110,6 +196,7 @@ public final class EngineSprite {
     private static float alphaAt(int profile, float r) {
         return switch (profile) {
             case PROFILE_LIGHT -> lightProfile(r);
+            case PROFILE_LIGHT_WIDE -> lightWideProfile(r);
             case PROFILE_LIGHT_OLD -> lightProfileOld(r);
             case PROFILE_DISC -> {
                 // 0.80 以内满不透明，0.96 归零：中间只有约 2.5 个像素的过渡
@@ -171,6 +258,25 @@ public final class EngineSprite {
         float t = (1.0f - r) / (1.0f - 0.26f);
         // r < 0.26 时 t > 1，夹回 1.0 —— 这一夹就形成核心那段满不透明的平台，
         // 而平台内部处处等于 1、没有梯度，所以它本身不会显影成边。
+        return t >= 1.0f ? 1.0f : t * t * t;
+    }
+
+    /**
+     * 大核心版：核心占 45% 半径（{@link #PROFILE_LIGHT} 是 26%），外侧同样归一化。
+     *
+     * <p>为什么要这一档：和原版 end_rod 的 {@code glitter_7}（一整块实心方块）
+     * 对照时发现，核心 26% 那一版在远景下明显更"散"、更暗 —— 核心占的面积太小，
+     * 屏幕上一缩小就只剩外面那圈半透明，读出来是一团雾而不是一颗光点。
+     *
+     * <p>台阶仍然消失：{@code r=0.45} 时 t=1 接上平台，两段同值。
+     * 180×180 单位圆解析（核心 45%）：最大梯度台阶 0.098、面积能量 9828.4、
+     * alpha>0.5 占比 27.5% —— 能量比 26% 核心版高 45%，台阶只从 0.079 涨到 0.098。
+     */
+    private static float lightWideProfile(float r) {
+        if (r >= 1.0f) {
+            return 0.0f;
+        }
+        float t = (1.0f - r) / (1.0f - 0.45f);
         return t >= 1.0f ? 1.0f : t * t * t;
     }
 
