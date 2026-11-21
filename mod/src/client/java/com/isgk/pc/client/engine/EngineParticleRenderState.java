@@ -180,7 +180,16 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * 三层那种"半透明大圈"在暗背景上只会变成灰，达不到发光的效果。
      */
     // 观感参数（运行时可用 /particlex engine look 调，便于同一场景下逐组对比）
-    private static float lookSizeMul = 2.5f;    // 粒子尺寸倍率：13 格外约 25 像素，梯度看得清
+    /**
+     * 粒子尺寸倍率。
+     *
+     * <p>从 2.5 降到 2.2 是跟着 {@code EngineSprite.lightProfile} 一起改的：新剖面
+     * 把外侧三次曲线的起点拉回 1.0，alpha>0.1 的可见范围从占圆盘 33.8% 涨到 43.1%
+     * （面积 +27%），同样的 2.5 倍会让每颗光点在屏幕上明显变胖一圈 ——
+     * 而"光点看起来像一颗小珠子"依赖的正是"小而亮"，不是"大而柔"。
+     * 参考原版 end_rod：quadSize 0.1 再乘 0.75 = 0.075 格，比我们小得多。
+     */
+    private static float lookSizeMul = 2.2f;    // 粒子尺寸倍率：13 格外约 22 像素，梯度看得清
     private static float lookAlpha = 0.60f;     // <0 表示用粒子自身 alpha
     private static float lookWhiten = 0.10f;
     /** 拖影段数，0 = 不画。段数是「往回取几个 tick 的位置」，不是像素长度。 */
@@ -230,6 +239,21 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
     private float[] rawRoll = new float[0];
     private int[] rawMode = new int[0];
     private int[] rawColor = new int[0];
+    /**
+     * 每颗粒子的朝向四元数。
+     *
+     * <p>自建通道曾经只按 {@code roll} 绕 Y 转、完全不跟随相机 —— 于是 {@code MODE_BILLBOARD}
+     * 在那个通道里根本不正对镜头，侧看就退化成一条线。朝向必须和 quad 通道用同一个四元数，
+     * 两个通道的观感才能对得上，所以这里把 {@link #rotationFor} 的结果一并快照下来。
+     */
+    private float[] rawQx = new float[0];
+    private float[] rawQy = new float[0];
+    private float[] rawQz = new float[0];
+    private float[] rawQw = new float[0];
+    /** {@link #rotateBasis} 的输出槽位，避免每颗粒子每帧分配一个向量。 */
+    private float basisX;
+    private float basisY;
+    private float basisZ;
     private int rawCount;
 
     /** 自建通道的 PoseStack；{@code submitCustomGeometry} 会在提交时 {@code last().copy()} 快照。 */
@@ -267,7 +291,7 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             this.addGlow(p, cam, partialTickTime, centerDistance);
         }
         if (channel == CHANNEL_CUSTOM || channel == CHANNEL_ADDITIVE) {
-            this.snapshotRaw(particles, cam, partialTickTime);
+            this.snapshotRaw(particles, cam, camera, partialTickTime);
         }
     }
 
@@ -403,8 +427,15 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         return from + (to - from) * t;
     }
 
-    /** 自建通道用的扁平快照：只存位置/尺寸/自转/朝向/颜色，顶点在 submit 里现算。 */
-    private void snapshotRaw(List<EngineParticle> particles, Vec3 cam, float partialTickTime) {
+    /**
+     * 自建通道用的扁平快照：只存位置/尺寸/朝向/颜色，顶点在 submit 里现算。
+     *
+     * <p>每颗的朝向在这里**重新算一次**，不能复用 {@link #capture} 那个循环留下的
+     * {@link #rotation} —— 那个字段只保留最后一颗粒子的值，于是所有粒子会拿到同一个四元数，
+     * 三种朝向在自建通道里看不出区别（实测 mode 0/1/2 的 mean 差 0.04，等于没生效）。
+     * {@code rotationFor} 只读相机与粒子自身字段，重算是幂等的。
+     */
+    private void snapshotRaw(List<EngineParticle> particles, Vec3 cam, Camera camera, float partialTickTime) {
         int n = particles.size();
         this.ensureRawCapacity(n);
         for (int i = 0; i < n; i++) {
@@ -416,6 +447,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             this.rawRoll[i] = p.roll();
             this.rawMode[i] = p.mode();
             this.rawColor[i] = p.argb();
+            this.rotationFor(p, camera);
+            this.rawQx[i] = this.rotation.x;
+            this.rawQy[i] = this.rotation.y;
+            this.rawQz[i] = this.rotation.z;
+            this.rawQw[i] = this.rotation.w;
         }
         this.rawCount = n;
     }
@@ -432,6 +468,10 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         this.rawRoll = new float[capacity];
         this.rawMode = new int[capacity];
         this.rawColor = new int[capacity];
+        this.rawQx = new float[capacity];
+        this.rawQy = new float[capacity];
+        this.rawQz = new float[capacity];
+        this.rawQw = new float[capacity];
     }
 
     @Override
@@ -537,6 +577,10 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
     /**
      * 加法通道的顶点：{@code POSITION_COLOR} 换成 {@code PARTICLE}（多一个 UV0），
      * UV 从 (0,0) 到 (1,1)，片元着色器拿它在单位圆里算径向剖面 —— 这样不需要任何贴图。
+     *
+     * <p>四个角由「朝向四元数转出来的两条基向量」张成，与 quad 通道同一个四元数。
+     * 旧版这里只按 roll 绕 Y 转、不跟随相机，所以 {@code MODE_BILLBOARD} 在这个通道里
+     * 侧看会退化成一条线 —— 两个通道观感对不上，对照实验的结论也就不可信。
      */
     private void writeQuadTextured(VertexConsumer buffer, PoseStack.Pose pose, int i) {
         float cx = this.rawX[i];
@@ -544,14 +588,35 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         float cz = this.rawZ[i];
         float s = this.rawSize[i];
         int argb = this.rawColor[i];
-        float cos = (float) Math.cos(this.rawRoll[i]);
-        float sin = (float) Math.sin(this.rawRoll[i]);
-        float ax = cos * s;
-        float az = sin * s;
-        texturedVertex(buffer, pose, cx - ax, cy - s, cz - az, 0.0f, 0.0f, argb);
-        texturedVertex(buffer, pose, cx + ax, cy - s, cz + az, 1.0f, 0.0f, argb);
-        texturedVertex(buffer, pose, cx + ax, cy + s, cz + az, 1.0f, 1.0f, argb);
-        texturedVertex(buffer, pose, cx - ax, cy + s, cz - az, 0.0f, 1.0f, argb);
+        // 两颗基向量：四元的旋转是线性的，转 (s,0,0) 与 (0,s,0) 再线性组合即可，
+        // 比逐角转四次省一半。基向量与位置都在相机相对坐标系里，朝向已经含了相机旋转。
+        this.rotateBasis(i, s, 0.0f);
+        float axx = this.basisX;
+        float axy = this.basisY;
+        float axz = this.basisZ;
+        this.rotateBasis(i, 0.0f, s);
+        float ayx = this.basisX;
+        float ayy = this.basisY;
+        float ayz = this.basisZ;
+        texturedVertex(buffer, pose, cx - axx - ayx, cy - axy - ayy, cz - axz - ayz, 0.0f, 0.0f, argb);
+        texturedVertex(buffer, pose, cx + axx - ayx, cy + axy - ayy, cz + axz - ayz, 1.0f, 0.0f, argb);
+        texturedVertex(buffer, pose, cx + axx + ayx, cy + axy + ayy, cz + axz + ayz, 1.0f, 1.0f, argb);
+        texturedVertex(buffer, pose, cx - axx + ayx, cy - axy + ayy, cz - axz + ayz, 0.0f, 1.0f, argb);
+    }
+
+    /** 用第 i 颗的四元数旋转 (x, y, 0)，结果落在 basis 三个字段里（避免逐颗分配对象）。 */
+    private void rotateBasis(int i, float x, float y) {
+        float qx = this.rawQx[i];
+        float qy = this.rawQy[i];
+        float qz = this.rawQz[i];
+        float qw = this.rawQw[i];
+        // t = 2 * (q_vec × v)，v' = v + qw * t + q_vec × t
+        float tx = 2.0f * (qy * 0.0f - qz * y);
+        float ty = 2.0f * (qz * x - qx * 0.0f);
+        float tz = 2.0f * (qx * y - qy * x);
+        this.basisX = x + qw * tx + (qy * tz - qz * ty);
+        this.basisY = y + qw * ty + (qz * tx - qx * tz);
+        this.basisZ = qw * tz + (qx * ty - qy * tx);
     }
 
     private static void texturedVertex(VertexConsumer buffer, PoseStack.Pose pose,

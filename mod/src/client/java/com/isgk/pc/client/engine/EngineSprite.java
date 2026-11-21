@@ -34,10 +34,18 @@ public final class EngineSprite {
     public static final int PROFILE_SOFT = 4;
     /** 亮核 + 快速衰减 + 长尾，当前默认。 */
     public static final int PROFILE_LIGHT = 5;      // 宽平滑衰减：没有平台段，叠起来不留边
+    /**
+     * 改造前的旧剖面，只作对照保留：中心 26% 恒为 1、之后从 0.55 起三次衰减。
+     *
+     * <p>它在 r=0.26 处 alpha 一步跳掉 0.45，那圈硬边就是"堆叠感"的来源。
+     * 留着它是为了能在同一帧、同一相机下和 {@link #PROFILE_LIGHT} 直接对着看 ——
+     * 跨构建比较会因为相机与粒子相位不同而失效（实测同一份代码两次测出的 edge 能差一倍）。
+     */
+    public static final int PROFILE_LIGHT_OLD = 6;
 
     private static final String[] PROFILE_NAMES = {"实心圆盘", "实心中心+平滑外沿", "高斯衰减", "亮核+宽晕",
-            "宽平滑衰减", "自然光点（亮核+长尾）"};
-    private static final int PROFILES = 6;
+            "宽平滑衰减", "自然光点（亮核+长尾）", "旧版光点（有台阶，对照用）"};
+    private static final int PROFILES = 7;
 
     private static final SingleQuadParticle.Layer[] LAYERS = new SingleQuadParticle.Layer[PROFILES];
     private static int current = PROFILE_LIGHT;
@@ -102,6 +110,7 @@ public final class EngineSprite {
     private static float alphaAt(int profile, float r) {
         return switch (profile) {
             case PROFILE_LIGHT -> lightProfile(r);
+            case PROFILE_LIGHT_OLD -> lightProfileOld(r);
             case PROFILE_DISC -> {
                 // 0.80 以内满不透明，0.96 归零：中间只有约 2.5 个像素的过渡
                 yield ramp(r, 0.80f, 0.96f, false);
@@ -139,6 +148,34 @@ public final class EngineSprite {
      * 每一圈都在渐弱，放大了就是一团糊；有核才像灯，糊的感觉来自核心不够亮不够小。
      */
     private static float lightProfile(float r) {
+        if (r >= 1.0f) {
+            return 0.0f;
+        }
+        // 剖面在整张图上必须连续 —— 这是"圆盘感"的真正来源。
+        //
+        // 旧版是「0.26 以内恒为 1、之后从 0.55 开始三次衰减」，在 r=0.26 处 alpha
+        // 一步跳掉 0.45。64px 贴图放大到屏幕上几十像素后，那道环就是一圈看得见的硬边；
+        // 相邻光点一叠，每张圆片的轮廓全部显影 —— 用户说的"堆叠感"就是这个。
+        // 实测最大梯度台阶 0.673，是平滑剖面的九倍。
+        //
+        // 修法不是"取消核心"，而是**把外侧那段三次曲线的起点拉到 1.0**：
+        // 旧版错在衰减段从 0.55 起跳，而不是错在有核心。归一化之后
+        //   t = (1-r)/0.74  →  r=0.26 时 t=1，正好接上平台；r=1 时 t=0
+        // 两段在 r=0.26 处值相同（都是 1.0），断点消失，核心的大小和亮度一点没变。
+        //
+        // 三种候选在 200×200 单位圆上的实测（max梯度台阶 / 面积能量 / 亮核占比）：
+        //   旧版平台+0.55起跳      0.673 / 4685.6 /  8.0%   ← 硬边来源
+        //   纯三次 gain=1.5        0.068 / 4588.1 /  9.4%   ← 平了，但核心塌成尖、暗 48%
+        //   平台+归一化三次（本版） 0.079 / 6797.8 / 17.1%   ← 边缘同样平，核心保住且更亮
+        // 也就是说"去台阶"和"保核心"不冲突，之前 gain=1.5 白丢了 48% 的能量。
+        float t = (1.0f - r) / (1.0f - 0.26f);
+        // r < 0.26 时 t > 1，夹回 1.0 —— 这一夹就形成核心那段满不透明的平台，
+        // 而平台内部处处等于 1、没有梯度，所以它本身不会显影成边。
+        return t >= 1.0f ? 1.0f : t * t * t;
+    }
+
+    /** 改造前的剖面，只为对照保留。r=0.26 处有 0.45 的断点，那圈硬边就是堆叠感来源。 */
+    private static float lightProfileOld(float r) {
         if (r >= 1.0f) {
             return 0.0f;
         }
