@@ -759,8 +759,13 @@ public final class ParticleLabCommand {
             return 0;
         }
         double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
-        double distance = radius * 2.6;
-        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(distance));
+        // 2.6 倍实测下来形状只占屏幕中间一小块（本实例的水平视野比预期宽），
+        // 收到 1.9 倍：环带能撑满大半个画面，螺旋的纵深也还看得清。
+        double distance = radius * 1.9;
+        // 抬高 1.05R：环带下半圈原本整个埋在地下，屏幕上只剩顶上一条弧；抬到一个半径以上才是一个完整的环。
+        Vec3 center = mc.player.getEyePosition()
+                .add(mc.player.getLookAngle().scale(distance))
+                .add(0.0, radius * 1.05, 0.0);
         int spawned = switch (kind) {
             case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.030);
@@ -768,7 +773,7 @@ public final class ParticleLabCommand {
                     EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
             // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾
             default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 8,
-                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.20, EngineParticle.LIGHT_FULL, 0.012);
+                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.45, EngineParticle.LIGHT_FULL, 0.012);
         };
         ClientMessages.info("自研引擎：" + switch (kind) {
                     case "ring" -> "环带";

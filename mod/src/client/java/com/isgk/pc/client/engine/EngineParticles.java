@@ -203,6 +203,22 @@ public final class EngineParticles {
         return p;
     }
 
+    /** 屏幕平面的一组正交基：u 向右、v 向上，都垂直于视线。 */
+    private static double[] facingBasis() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null) {
+            return new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+        }
+        net.minecraft.world.phys.Vec3 look = mc.player.getLookAngle();
+        net.minecraft.world.phys.Vec3 right = new net.minecraft.world.phys.Vec3(0.0, 1.0, 0.0).cross(look);
+        if (right.lengthSqr() < 1.0E-6) {
+            right = new net.minecraft.world.phys.Vec3(1.0, 0.0, 0.0);
+        }
+        right = right.normalize();
+        net.minecraft.world.phys.Vec3 up = right.cross(look).normalize();
+        return new double[]{right.x, right.y, right.z, up.x, up.y, up.z};
+    }
+
     /** 四段均匀分布之和减二，近似标准正态。省一个 Random，也保证同一个 i 每次生成一致。 */
     private static double gauss(int i, int salt) {
         return (noise(i, salt) + noise(i, salt + 1) + noise(i, salt + 2) + noise(i, salt + 3)) - 2.0;
@@ -217,6 +233,9 @@ public final class EngineParticles {
     public static int spawnRing(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                 double sizeScale, int lightMode, double speed) {
         int n = Math.max(1, count);
+        // 环带做成「正对镜头」的竖直圆环：水平环从地面平视过去是侧着的一条线，什么都看不出。
+        // u = 视线×世界上方（屏幕右），v = u×视线（屏幕上），两者张开的就是屏幕平面。
+        double[] basis = facingBasis();
         for (int i = 0; i < n; i++) {
             double base = (double) i / n;
             double angle = base * Math.PI * 2.0 + (noise(i, 11) - 0.5) * 0.06;
@@ -224,6 +243,7 @@ public final class EngineParticles {
             double height = (noise(i, 13) - 0.5) * radius * 0.14;
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(rampColor((float) base + (noise(i, 14) - 0.5f) * 0.05f, 0.95f, 0.10f));
+            p.setSpinBasis(basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
             p.setSpin(center.x, center.y, center.z, r, angle, speed * (0.85 + 0.30 * noise(i, 15)), height);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
@@ -277,7 +297,7 @@ public final class EngineParticles {
             double localSpeed = speed * (1.6 - 1.2 * fraction);
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             // 中心亮、外缘淡：没有这个梯度时整团是一块均匀的亮斑，看着像一坨而不是星云
-            float alpha = 0.16f + 0.80f * (1.0f - (float) fraction);
+            float alpha = 0.30f + 0.65f * (1.0f - (float) fraction);
             p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));

@@ -4,10 +4,10 @@
 
 #include <minecraft:dynamictransforms.glsl>
 
-in vec2 vUv;
-in vec4 vColor;
+layout(location = 0) in vec2 vUv;
+layout(location = 1) in vec4 vColor;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 // 不用贴图，光点的形状在片元里算。
 //

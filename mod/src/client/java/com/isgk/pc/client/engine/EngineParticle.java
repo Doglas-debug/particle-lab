@@ -119,6 +119,14 @@ public class EngineParticle extends Particle {
     private double spinAngle;
     private double spinSpeed;
     private double spinHeight;
+    // 公转所在平面的两个基向量。默认 u=(1,0,0)、v=(0,0,1) 是水平圆环；
+    // 环带要"正对镜头"就必须能换基，否则站在地面平视时它是侧着的一条线，等于看不见。
+    private double spinUX = 1.0;
+    private double spinUY = 0.0;
+    private double spinUZ = 0.0;
+    private double spinVX = 0.0;
+    private double spinVY = 0.0;
+    private double spinVZ = 1.0;
     private float pulseAmp;
     private float pulseSpeed;
     private float pulsePhase;
@@ -130,6 +138,22 @@ public class EngineParticle extends Particle {
      * 自己算 sine/cosine。这里把「半径 + 相位 + 角速度 + 高度」存成四个数，每 tick 只做一次
      * 旋转，环带、星云、螺旋臂全都由它搭出来。
      */
+    /** 设定公转平面的两个基向量（会被归一化，正交性由调用方保证）。 */
+    public void setSpinBasis(double ux, double uy, double uz, double vx, double vy, double vz) {
+        double lu = Math.sqrt(ux * ux + uy * uy + uz * uz);
+        if (lu > 1.0E-9) {
+            this.spinUX = ux / lu;
+            this.spinUY = uy / lu;
+            this.spinUZ = uz / lu;
+        }
+        double lv = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (lv > 1.0E-9) {
+            this.spinVX = vx / lv;
+            this.spinVY = vy / lv;
+            this.spinVZ = vz / lv;
+        }
+    }
+
     public void setSpin(double centerX, double centerY, double centerZ,
                         double radius, double angle, double speed, double height) {
         this.spinning = true;
@@ -150,9 +174,11 @@ public class EngineParticle extends Particle {
             double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
             radius *= 1.0 + (double) this.pulseAmp * wave;
         }
-        this.setPos(this.spinCenterX + Math.cos(this.spinAngle) * radius,
-                this.spinCenterY + this.spinHeight,
-                this.spinCenterZ + Math.sin(this.spinAngle) * radius);
+        double c = Math.cos(this.spinAngle) * radius;
+        double s = Math.sin(this.spinAngle) * radius;
+        this.setPos(this.spinCenterX + this.spinUX * c + this.spinVX * s,
+                this.spinCenterY + this.spinUY * c + this.spinVY * s + this.spinHeight,
+                this.spinCenterZ + this.spinUZ * c + this.spinVZ * s);
     }
 
     /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */
