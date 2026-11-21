@@ -48,6 +48,14 @@ public class EngineParticle extends Particle {
      * 是几十万次浮点乘加，而颜色在两帧之间通常完全不变 —— 存一份比每帧重算便宜。
      */
     private int packed = 0xFFFFFFFF;
+    /**
+     * 亮度倍率，随 {@code /particlex engine lum} 变化。
+     *
+     * <p>存成每颗一份而不是从 {@link EngineParticles} 读静态字段：
+     * {@code argb()} 在渲染循环里被调用十万次，读自己的字段比读另一个类的
+     * 静态字段少一次类初始化检查。改亮度时统一 {@link #repackColor()} 一次即可。
+     */
+    private float colorGain = 1.0f;
 
     /** 图集上的 UV 矩形。原版每颗 quad 都是同一个 sprite，我们保留逐颗独立。 */
     private float u0 = 0.0f;
@@ -294,9 +302,17 @@ public class EngineParticle extends Particle {
         return value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
     }
 
+    private static float clamp01(float value) {
+        return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+    }
+
+    /**
+     * 打包 ARGB。三个颜色通道各自夹到 0..1 —— 不加夹会让
+     * {@code Math.round(1.4 * 255) = 357} 溢出到下一个通道里，颜色变得莫名其妙。
+     */
     private static int packArgb(float r, float g, float b, float a) {
-        return (Math.round(a * 255.0f) << 24) | (Math.round(r * 255.0f) << 16)
-                | (Math.round(g * 255.0f) << 8) | Math.round(b * 255.0f);
+        return (Math.round(clamp01(a) * 255.0f) << 24) | (Math.round(clamp01(r) * 255.0f) << 16)
+                | (Math.round(clamp01(g) * 255.0f) << 8) | Math.round(clamp01(b) * 255.0f);
     }
 
     /** 把一个表达式挂到这颗粒子上（{@code step} 是表达式里 t 每次递增多少）。 */
@@ -729,12 +745,55 @@ public class EngineParticle extends Particle {
         this.alpha = ((argb >> 24) & 0xFF) / 255.0f;
     }
 
+    /**
+     * 重新按当前 {@code colorGain} 打包颜色。
+     *
+     * <p>为什么不在 {@code argb()} 里现算：一帧要取十万次，
+     * 每次三个乘法和一次向下取整在渲染线程上是实打实的开销。
+     * 而 {@code colorGain} 只在 {@code /particlex engine lum} 时变一次，
+     * 那时把全场粒子扫一遍重打包，比每帧每颗都算便宜得多。
+     */
+    public void repackColor() {
+        this.packed = packArgb(this.red * this.colorGain, this.green * this.colorGain,
+                this.blue * this.colorGain, this.alpha);
+    }
+
+    /** 设置亮度倍率并立刻重打包，供 {@code /particlex engine lum} 批量调用。 */
+    public void setColorGain(float gain) {
+        this.colorGain = Math.max(0.05f, Math.min(4.0f, gain));
+        this.repackColor();
+    }
+
+    public float colorGain() {
+        return this.colorGain;
+    }
+
     public int argb() {
         return this.packed;
     }
 
     public float red() {
         return this.red;
+    }
+
+    /*
+     * 下面三个是**渲染专用**的通道值：已经乘上亮度增益并夹到 0..1。
+     *
+     * 为什么不能直接用 red()/green()/blue()：那三个是配色算出来的原始值，
+     * 而 quad 通道（光影下唯一还能画的那条）走的是这一组。亮度增益原先只写进了
+     * packed（只有自建通道读），于是 engine lum 在 quad 通道上完全不生效 ——
+     * 实测 lum 80 到 300 四档截图几乎一模一样，就是这个原因。
+     */
+    public float renderRed() {
+        return clamp01(this.red * this.colorGain);
+    }
+
+    public float renderGreen() {
+        return clamp01(this.green * this.colorGain);
+    }
+
+    public float renderBlue() {
+        return clamp01(this.blue * this.colorGain);
     }
 
     public float green() {

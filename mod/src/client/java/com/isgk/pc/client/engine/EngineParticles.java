@@ -464,6 +464,9 @@ public final class EngineParticles {
         p.setRollSpeed((float) ((index % 17) * 0.004 + 0.002));
         p.setSize(0.062f * (float) sizeScale);
         p.setLightMode(lightMode);
+        // 生成时就带上当前亮度增益，这样「先调 lum 再 spawn」与
+        // 「先 spawn 再调 lum」看到的是同一个颜色（否则后者要靠 applyLuminance 补救）。
+        p.setColorGain(gain());
         TextureAtlasSprite tex = sprite();
         if (tex != null) {
             p.setUv(tex.getU0(), tex.getU1(), tex.getV0(), tex.getV1());
@@ -777,7 +780,78 @@ public final class EngineParticles {
     /** 每颗粒子拉到的感知亮度。整颗球要"整齐"，第一件事就是亮度一致。 */
     private static float targetLuminance = 0.80f;
 
-    public static void setTargetLuminance(float value) { targetLuminance = Math.max(0.10f, Math.min(1.20f, value)); }
+    public static void setTargetLuminance(float value) {
+        targetLuminance = Math.max(0.05f, Math.min(4.0f, value));
+        // 已经铺出去的粒子颜色是 spawn 时按当时的亮度打包死的，
+        // 只改静态字段对它们完全无效（实测 lum 从 80 拉到 100、
+        // core>200 反而从 3389 掉到 805 —— 那就是在测噪声）。
+        // 这里按当前亮度重设每颗的增益并重打包一次。
+        applyLuminance();
+    }
+
+    /**
+     * 把 {@link #targetLuminance} 应用到场上每一颗粒子（相对各自的基准色）。
+     *
+     * <p>新生成的粒子在 {@code create()} 里也会拿一次当前增益，所以
+     * 「先调 lum 再 spawn」与「先 spawn 再调 lum」结果一致。
+     */
+    public static int applyLuminance() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        float gain = gain();
+        return group.forEach(p -> p.setColorGain(gain));
+    }
+
+    /**
+     * 诊断用：把第一颗粒子实际打包出来的顶点色读回来。
+     *
+     * <p>顶点色是 8 位归一化的，硬件层面封顶 1.0 —— 亮度增益再大也只能
+     * 把三个通道各自推到 255。要知道"调到多少就彻底没反应了"，
+     * 只能看真实打包值，不能看命令回显里的百分比。
+     */
+    public static String probeColor() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null || group.size() == 0) {
+            return "空";
+        }
+        int[] box = new int[6];   // [0]=n [1]=全白颗数 [2]=r和 [3]=g和 [4]=b和 [5]=增益×100
+        group.forEach(p -> {
+            int c = p.argb();
+            int r = (c >>> 16) & 0xFF;
+            int g = (c >>> 8) & 0xFF;
+            int b = c & 0xFF;
+            box[0]++;
+            if (r == 255 && g == 255 && b == 255) {
+                box[1]++;
+            }
+            box[2] += r;
+            box[3] += g;
+            box[4] += b;
+            if (box[5] == 0) {
+                box[5] = Math.round(p.colorGain() * 100.0f);
+            }
+        });
+        int n = Math.max(1, box[0]);
+        return String.format("n=%d 增益=%.2f 全白 %d (%.0f%%) 均值 r=%d g=%d b=%d",
+                box[0], box[5] / 100.0f, box[1], 100.0 * box[1] / n,
+                box[2] / n, box[3] / n, box[4] / n);
+    }
+
+    /** 当前亮度相对于基准的倍率，spawn 与批量重设共用。 */
+    public static float gain() {
+        return targetLuminance / BASE_LUMINANCE;
+    }
+
+    /**
+     * 基准亮度：配色函数在 {@code targetLuminance = 0.80} 时算出来的颜色就是原色。
+     *
+     * <p>增益相对于它，所以 {@code engine lum 80} 恰好等于 1.0 倍，
+     * 不会再叠一次归一化（之前的实现是在 spawn 时把颜色按亮度拉平并夹到 1.0，
+     * 结果越调越白、亮的反而变少）。
+     */
+    private static final float BASE_LUMINANCE = 0.80f;
 
     public static float targetLuminance() { return targetLuminance; }
 

@@ -627,7 +627,10 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> pulse =
                 ClientCommands.literal("pulse")
                         .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 60, 0))
-                                .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(1, 40, 5))
+                                // speed 下界放到 0：写 pulse 0 0 是"关掉脉动"的自然写法，
+                        // 原来下界是 1，`pulse 0 0` 会报 "Integer must be between 1 and 40"
+                        // 而 percent 已经生效一半，最容易被当成"命令成功了"。
+                        .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(0, 40, 5))
                                         .executes(ctx -> {
                                             int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
                                             int speed = DefaultedArgumentType.IntArg.get(ctx, "speed", 5);
@@ -847,12 +850,17 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> lum =
                 ClientCommands.literal("lum")
+                        // 上限开到 400%：光影的 bloom 有阈值，蓝色通道才 0.16 的暖色
+                        // 在 100% 时亮度只有 0.55，压不住色调映射；要让它"发光"
+                        // 必须能把颜色推到过曝区，剩下的交给 bloom 去扩散。
                         .then(ClientCommands.argument("percent",
-                                        DefaultedArgumentType.IntArg.of(10, 120, 80))
+                                        DefaultedArgumentType.IntArg.of(5, 400, 80))
                                 .executes(ctx -> {
                                     int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 80);
                                     com.isgk.pc.client.engine.EngineParticles.setTargetLuminance(percent / 100.0f);
-                                    ClientMessages.info("配色亮度：" + percent + "%（100 = 满亮度，越低越不容易被色调映射洗白）");
+                                    int applied = com.isgk.pc.client.engine.EngineParticles.applyLuminance();
+                                    ClientMessages.info("配色亮度：" + percent + "%（重设 " + applied
+                                            + " 颗；80 = 原色，越高越容易过曝出发光的白核）");
                                     return percent;
                                 }));
 
@@ -962,11 +970,28 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
+        LiteralArgumentBuilder<FabricClientCommandSource> probe =
+                ClientCommands.literal("probe")
+                        .executes(ctx -> {
+                            ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeColor());
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("lum").executes(ctx -> {
+                            ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeColor());
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("sprite").executes(ctx -> {
+                            int cur = com.isgk.pc.client.engine.EngineSprite.current();
+                            ClientMessages.info("当前档位 " + cur + "："
+                                    + com.isgk.pc.client.engine.EngineSprite.profileName(cur));
+                            return 1;
+                        }));
+
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
-                .then(life).then(expr);
+                .then(life).then(expr).then(probe);
     }
 
     /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */

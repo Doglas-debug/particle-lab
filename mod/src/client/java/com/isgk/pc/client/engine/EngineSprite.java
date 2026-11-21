@@ -168,6 +168,11 @@ public final class EngineSprite {
         return current;
     }
 
+    /** 当前生效的剖面档位（0..8）。 */
+    public static int current() {
+        return current;
+    }
+
     public static String profileName(int profile) {
         return PROFILE_NAMES[Math.max(0, Math.min(PROFILES - 1, profile))];
     }

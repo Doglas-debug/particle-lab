@@ -94,8 +94,18 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * <p>用 1/d 而不是 1/d²：光点的<b>投影面积</b>本身就按 1/d² 缩，
      * 再按 1/d² 压亮度会让近处亮到炸、远处直接消失，那是两次衰减。1/d 只做一次，
      * 与"屏幕上的单位面积亮度"这个直觉一致。
+     *
+     * <p>参考距离从 12 抬到 60，是因为 12 在当时能解决问题，靠的是<b>顺手把亮度压下来了</b>：
+     * 我们默认把粒子摆在 26~31 格外（{@code spawnShape} 用 radius*3.2），
+     * 12 意味着 1/(1+31/12) ≈ 0.28，整幅画面暗掉七成。当时 {@code lookAlpha} 还是 0.6、
+     * 核心也小，压完看着"层次分明"；现在 alpha 提到 1.0，0.28 就成了"整片都暗"。
+     *
+     * <p>实测（展示墙 6320 颗，856x480，midnight，alpha 1.0，hi200 = 亮度>200 的像素数）：
+     * ref=12 → 389；ref=60 → 3186；ref=120 → 4232；ref=0（关）→ 6729。
+     * 12 把 94% 的亮部吃掉了。60 是"离镜头 60 格才衰减到一半"，
+     * 覆盖我们所有效果的常用距离（30 格内保留 67% 以上），同时仍保留远处降亮度的语义。
      */
-    private static float depthAttenRef = 12.0f;
+    private static float depthAttenRef = 60.0f;
     private static float coverFadeStart = COVER_FADE_START;
 
     private static float coverFadeEnd = COVER_FADE_END;
@@ -190,7 +200,20 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
      * 参考原版 end_rod：quadSize 0.1 再乘 0.75 = 0.075 格，比我们小得多。
      */
     private static float lookSizeMul = 2.2f;    // 粒子尺寸倍率：13 格外约 22 像素，梯度看得清
-    private static float lookAlpha = 0.60f;     // <0 表示用粒子自身 alpha
+    /**
+     * 整体不透明度。默认 1.0，不再是 0.6。
+     *
+     * <p>0.6 是"看起来不刺眼"的取值，但它同时把 bloom 的路堵死了：
+     * 光影在 composite5 里对 colortex3 做的是 {@code bloom *= bloom; bloom *= bloom; return bloom * 128.0}
+     * （四次方再乘 128），只有源接近 1.0 的像素才会被扩散出来。
+     * 顶点色经 alpha 混合后最大就是 alpha 本身，0.6 意味着屏幕上最亮只到 153/255，
+     * 四次方之后只剩 2.6% —— 等于完全不发光。
+     *
+     * <p>实测（900 颗心形，atten 0，冻结 midnight）：
+     * alpha 0.6 时 hi200=66、hi150=69；alpha 1.0 时 hi200=1033、hi150=4573。
+     * 15~66 倍的亮部差距，全在这一个数上。
+     */
+    private static float lookAlpha = 1.0f;      // <0 表示用粒子自身 alpha
     private static float lookWhiten = 0.10f;
     /** 拖影段数，0 = 不画。段数是「往回取几个 tick 的位置」，不是像素长度。 */
     private static int trailCount = 0;    // 向白靠多少：越高越亮，但颜色越淡
@@ -353,9 +376,11 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
             base *= maxPixelSize / apparent;
             apparent = maxPixelSize;
         }
-        float r = p.red();
-        float g = p.green();
-        float b = p.blue();
+        // 用带了亮度增益的通道值：engine lum 必须能影响这一条路径，
+        // 否则在光影下（自建通道不画）它就是一条死命令。
+        float r = p.renderRed();
+        float g = p.renderGreen();
+        float b = p.renderBlue();
         // 乘上粒子自己的 alpha 而不是整个替换：形状层会给外缘粒子调低 alpha 做「中心亮边缘淡」，
         // 一刀切成常量的话那层梯度就没了。
         float a = lookAlpha >= 0.0f
