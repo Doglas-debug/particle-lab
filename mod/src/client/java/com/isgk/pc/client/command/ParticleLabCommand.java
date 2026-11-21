@@ -785,7 +785,10 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
                                                         DefaultedArgumentType.IntArg.get(ctx, "points", 5))))));
 
-        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel)
+        LiteralArgumentBuilder<FabricClientCommandSource> gallery =
+                ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
+
+        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave);
     }
@@ -798,6 +801,69 @@ public final class ParticleLabCommand {
      * 角速度经实测取 0.012~0.030 弧度/tick（约 10~17 秒一圈）。第一版给的是 0.0035~0.008，
      * 两帧差只有千分之一个像素在变 —— 太慢等于没动。
      */
+    /**
+     * 把六种效果一次摆成一面「展示墙」：3 列 × 2 行，全部位于眼睛高度以上。
+     *
+     * <p>全部放在地平线以上是有原因的：只要中心在眼睛之上，行就不会被地形埋掉，
+     * 而俯视角度（上一组形状常留下的 20°~30°）会直接让"前方"钻进地下。
+     * 所以这里先拉平俯仰，再把两行都往上摆 —— 不需要知道地面高度。
+     *
+     * <p><b>不清场</b>：这是给人看的展示，已有的粒子保持在原处。
+     */
+    private static int spawnGallery() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 look = mc.player.getLookAngle();
+        // 右手方向必须是 look × 世界上方。(0,1,0) × look 得到的是**左**手方向，
+        // 拿它当 right 会把整面墙左右镜像 —— 第一版就是这样，星形跑到了最左。
+        Vec3 right = look.cross(new Vec3(0.0, 1.0, 0.0));
+        if (right.lengthSqr() < 1.0E-6) {
+            right = new Vec3(1.0, 0.0, 0.0);
+        }
+        right = right.normalize();
+        Vec3 up = right.cross(look).normalize();
+
+        // 摆位算的是"每项半径 4.5，相邻两项中心至少隔 2×4.5×1.25 = 11.2 格"，
+        // 否则会像第一版那样六个形状挤成一团（星形压在心形上、环带套进螺旋里）。
+        // 距离 26 格 + 间距 13 格：六项横向铺开约 34°，竖直两行约 22°，都在 70°/100° 视野内。
+        // 24 格。竖直半视野 35°（FOV 70），上排中心抬起 gapY+baseY=12.5，加半径 4.5 得
+        // atan(17/24)=35.3°，正好触到上缘；再近就切顶，再远六项只占中间一小块。
+        double distance = 24.0;
+        double radius = 4.5;
+        // 上下间距必须 > 2×半径，否则上排的球壳会压进下排的星云里（这两个都是"体积"，
+        // 一重叠就分不出谁是谁）。左右同理，只是横向视野更宽，留的余量可以小些。
+        double gapX = 11.5;
+        double gapY = 10.0;
+        double baseY = 2.5;
+
+        // 球壳的脉动是这一墙里唯一的"整体起伏"，幅度给 30%、速度 0.15
+        // （0.05 是 2 分钟一个周期，站在那儿看不出来；0.15 约 40 秒一轮）。
+        EngineParticles.setPulse(0.30f, 0.15f);
+        int total = 0;
+        total += placeEffect(mc, eye, look, right, up, distance, -gapX, baseY + gapY, radius, "shell");
+        total += placeEffect(mc, eye, look, right, up, distance, 0.0, baseY + gapY, radius, "ring");
+        total += placeEffect(mc, eye, look, right, up, distance, +gapX, baseY + gapY, radius, "spiral");
+        total += placeEffect(mc, eye, look, right, up, distance, -gapX, baseY, radius, "nebula");
+        total += placeEffect(mc, eye, look, right, up, distance, 0.0, baseY, radius, "heart");
+        total += placeEffect(mc, eye, look, right, up, distance, +gapX, baseY, radius, "star");
+
+        ClientMessages.info("展示墙：球壳(脉动) 环带 螺旋 / 星云 心形 星形，共 " + total + " 颗");
+        return total;
+    }
+
+    /** 在展示墙上摆一个效果。depth 是沿视线的前方距离，lateral 是右向偏移，lift 是上向偏移。 */
+    private static int placeEffect(Minecraft mc, Vec3 eye, Vec3 look, Vec3 right, Vec3 up,
+                                   double depth, double lateral, double lift, double radius, String kind) {
+        Vec3 center = eye.add(look.scale(depth)).add(right.scale(lateral)).add(up.scale(lift));
+        return EngineParticles.spawnGalleryItem(mc.level, center, radius, kind);
+    }
+
     private static int spawnShape(String kind, int count, double sizeScale, int turns) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
