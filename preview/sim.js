@@ -16,6 +16,26 @@ import {
 // 预览器里能跑通的表达式，复制到游戏里 `engine expr` 后面就是同一件事。
 import { ParticleStruct, parseAndCompile } from '../src/engine/eval.js';
 
+/**
+ * 逐颗的确定伪随机，与 Java 的 {@code EngineParticles.noise(int i, int salt)} 逐位一致。
+ *
+ * <p>为什么必须要它：呼吸相位原本写的是黄金角 {@code i * 2.399963}，而球壳的方位角
+ * 恰好是 {@code theta = pi*(1+sqrt5)*i} —— 两者对 2π 同余的反号（实测
+ * {@code theta + phase ≡ 0}）。相位于是完全由方位角决定，{@code 1 + A*sin(wt + phase)}
+ * 在任意时刻都是一条 {@code cos(theta)} 的余弦带：**一侧凸出来、正对面凹进去**，
+ * 整颗球像被一只无形的手捏扁。这就是「一面突起一面凹陷」的来源。
+ *
+ * <p>Java 端用的是这张哈希表，与方位角无关，所以它是「整团此起彼伏地涌动」而不是
+ * 「一侧鼓一侧瘪」。这里照抄。
+ */
+function hashNoise(i, salt) {
+  let h = (Math.imul(i, 0x9E3779B1) + Math.imul(salt, 0x85EBCA6B)) | 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2545F491);
+  h ^= h >>> 13;
+  return (h & 0xFFFFFF) / 0x1000000;
+}
+
 export class Sim {
   constructor() {
     this.count = 0;
@@ -31,6 +51,14 @@ export class Sim {
     // 呼吸：每颗粒子沿自己那条半径进出，相位各不相同 —— 与脉动（整组按一个乘子胀缩）
     // 是两件事。默认给一点（12%），否则「一堆静止珠子」和「一团活的光」的差别看不出来。
     this.breathe = { amp: 0.12, speed: 0.05 };
+    // 世界自转：整团绕 Y 轴（过原点）转。
+    //
+    // 相机环绕 ≠ 这个：相机一转，地面与坐标轴跟着转，「静止的东西在动」看着很怪。
+    // 这里转的是形状本身，网格和轴向保持不动 —— 也是所有 3D 模型查看器的惯例。
+    // 取 Y 轴过原点：绕 Y 转不改变 ||p||，所以不会干扰呼吸/涡流的半径判据。
+    this.worldSpin = 0;
+    this.worldSpinRate = 0.12;
+    this.worldSpinOn = true;
     // 表达式：文本 + 编译产物 + 每个粒子共享的 struct（与 Java 端 ClassExpression 一致，
     // 一个表达式只编译一个类，所有粒子共用一个 MethodHandle，struct 各自一份）。
     this.exprText = '';
@@ -113,11 +141,17 @@ export class Sim {
     this.allocExpressionState(n);
     // destroy 非 0 的粒子被标记，渲染时 alpha 归零（游戏里是真的 remove）。
     this.dead = new Uint8Array(n);
-    // 呼吸相位用黄金角均分：Java 端是 noise(i,4)*2π，条件一样 —— 各不相同即可。
-    // 用 Math.random 会让判据脚本每次跑出不同画面。
+    // 呼吸相位必须用哈希噪声，与 Java 端 noise(i,4)*2π 逐位一致。
+    //
+    // 曾经用黄金角均分 i*2.399963，结果"一面突起、一面凹陷"：球壳的方位角是
+    // theta = pi*(1+sqrt5)*i = i*5.0832，而黄金角是 i*2.4000，两者对 2π 恰好反号
+    // （实测 theta + phase ≡ 0）。相位于是完全由方位角决定，1 + A*sin(wt+phase)
+    // 在任意时刻都是一条 cos(theta) 的余弦带 —— 整颗球被捏成一侧鼓一侧瘪。
+    // 哈希噪声与方位角无关，才是"各处此起彼伏地涌动"。也不用 Math.random：
+    // 判据脚本每次要跑出同一画面。
     this.breathePhase = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      this.breathePhase[i] = (i * 2.399963229728653) % (Math.PI * 2);
+      this.breathePhase[i] = hashNoise(i, 4) * (Math.PI * 2);
     }
     // 表达式中心：Java 端只设一次（expressionCenterSet），取第一颗粒子的出生点。
     this.exprCenter = null;
@@ -266,10 +300,20 @@ export class Sim {
         }
       }
 
-      // 3) 形状基准：自转先算出来
+      // 3) 形状基准：世界自转 → 形状自转/呼吸
       let bx = this.base[i3];
       let by = this.base[i3 + 1];
       let bz = this.base[i3 + 2];
+      // 世界自转：整团绕 Y 轴转，轴过原点（所以 ||p|| 不变）。
+      // 放在最前面：它只是换观察面，不改变形状内部任何相对关系。
+      if (this.worldSpin !== 0) {
+        const wc = Math.cos(this.worldSpin);
+        const ws = Math.sin(this.worldSpin);
+        const rx = bx * wc + bz * ws;
+        const rz = -bx * ws + bz * wc;
+        bx = rx;
+        bz = rz;
+      }
       // 呼吸与脉动只在「没有公转半径」的形状上生效，也就是只有球壳。
       //
       // 对应 Java 的 `if (spinning) { spinAngle += ...; applySpin(); }
@@ -382,6 +426,7 @@ export class Sim {
     this.rbase.set(this.base);
     this.age = 0;
     this.hits = 0;
+    this.worldSpin = 0;
     this.exprT.fill(0);
     this.dead.fill(0);
     this.exprCenter = null;

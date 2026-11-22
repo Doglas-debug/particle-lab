@@ -11,7 +11,9 @@ export class OrbitCamera {
     this.distance = 30;
     this.fov = 70;
     this.target = [0, 0, 0];
-    this.autoRotate = true;
+    // 相机自己不自转：自动播放时转的是形状（Sim.worldSpin），不是这里。
+    // 相机一转，地面网格与坐标轴会跟着转，看起来像"静止的参考物在动"。
+    this.autoRotate = false;
     this.rotSpeed = 0.12;
   }
 

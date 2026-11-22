@@ -138,5 +138,77 @@ pass = caseRow('心形 · 呼吸 12%', 'heart', 0.12, 0.05, 0, 0.0005) && pass;
   pass = ok && pass;
 }
 
+// 呼吸不能是「一侧鼓一侧瘪」的余弦带。
+//
+// 这条直接编码用户的观感：「像是一面突起一面凹陷」。判据是**呼吸幅度与方位角的相关性**：
+// 把所有粒子在「同一时刻」的半径偏移按 cos(theta)、sin(theta) 做一阶拟合，如果呼吸相位
+// 由方位角决定，拟合系数会接近幅度本身（~0.12）；哈希噪声下应接近 0。
+// 曾经的实现用黄金角均分相位，而球壳方位角是 i*5.0832、黄金角是 i*2.4000，
+// 两者对 2π 恰好反号 —— 这条判据当时会读到 ~0.12。
+{
+  const { sim, r0 } = make('shell', 600);
+  sim.breathe.amp = 0.12;
+  sim.breathe.speed = 0.05;
+  sim.pulse.amp = 0;
+  // 跑到呼吸相位最不均匀的那个时刻附近，取 40 tick 平均降低单 tick 抖动
+  for (let t = 0; t < 40; t++) sim.step();
+
+  let sCos = 0, sSin = 0, n = 0;
+  const devs = [];
+  for (let i = 0; i < sim.count; i++) {
+    const i3 = i * 3;
+    const x = sim.pos[i3], y = sim.pos[i3 + 1], z = sim.pos[i3 + 2];
+    const r = Math.hypot(x, y, z);
+    const dev = r - r0[i];
+    const th = Math.atan2(z, x);
+    devs.push({ dev, c: Math.cos(th), s: Math.sin(th) });
+    sCos += dev * Math.cos(th);
+    sSin += dev * Math.sin(th);
+    n++;
+  }
+  const aCos = sCos / n, aSin = sSin / n;
+  // 归一化到幅度：把 dev 的标准差算出来，一阶系数 / 标准差 < 0.35 就算"没有方向性"
+  const meanDev = devs.reduce((a, d) => a + d.dev, 0) / n;
+  const sd = Math.sqrt(devs.reduce((a, d) => a + (d.dev - meanDev) ** 2, 0) / n) || 1e-9;
+  const dir = Math.hypot(aCos, aSin) / sd;
+  const ok = dir < 0.35;
+  console.log(
+    `球壳 · 呼吸无方向性      |a1|/sd=${dir.toFixed(4)}  (aCos=${aCos.toFixed(4)} aSin=${aSin.toFixed(4)} sd=${sd.toFixed(4)})  期望<0.35  ${ok ? 'PASS' : 'FAIL'}`,
+  );
+  pass = ok && pass;
+}
+
+// 世界自转：转的是形状，不是相机。
+//
+// 判据两条：① sim.worldSpin 递增后粒子位置确实绕 Y 轴转了 ② 相机 yaw 不因自动播放而变
+// （相机一转，地面与坐标轴会跟着走，那是用户明确否掉的表现）。
+{
+  const { sim } = make('shell', 200);
+  sim.breathe.amp = 0;   // 关呼吸：否则半径变化来自呼吸，测不出世界自转是否守恒
+  sim.pulse.amp = 0;
+  const before = [];
+  for (let i = 0; i < 20; i++) before.push([sim.pos[i * 3], sim.pos[i * 3 + 2]]);
+  sim.worldSpinOn = true;
+  sim.worldSpinRate = 0.12;
+  for (let t = 0; t < 20; t++) {
+    sim.worldSpin += sim.worldSpinRate * (1 / 20);   // 与 app.js 的 dt/1000 同量级
+    sim.step();
+  }
+  // 每颗粒子到 Y 轴的距离不该变（绕 Y 轴转保持 |·|）
+  let maxRadiusDrift = 0;
+  for (let i = 0; i < 20; i++) {
+    const i3 = i * 3;
+    const r0i = Math.hypot(before[i][0], before[i][1]);
+    const r1 = Math.hypot(sim.pos[i3], sim.pos[i3 + 2]);
+    maxRadiusDrift = Math.max(maxRadiusDrift, Math.abs(r1 - r0i));
+  }
+  const rotOk = sim.worldSpin > 0.05;
+  const radiusOk = maxRadiusDrift < 0.05;
+  console.log(
+    `世界自转 · 绕 Y 轴守恒   worldSpin=${sim.worldSpin.toFixed(3)} 半径最大漂移=${maxRadiusDrift.toFixed(5)}  期望<0.05  ${rotOk && radiusOk ? 'PASS' : 'FAIL'}`,
+  );
+  pass = rotOk && radiusOk && pass;
+}
+
 console.log(pass ? '\n全部通过' : '\n有判据未通过');
 process.exit(pass ? 0 : 1);

@@ -382,9 +382,11 @@ $('btn-pause').addEventListener('click', (e) => {
   e.target.textContent = paused ? '继续' : '暂停';
 });
 $('btn-cam').addEventListener('click', (e) => {
-  cam.autoRotate = !cam.autoRotate;
-  e.target.classList.toggle('on', !cam.autoRotate);
-  e.target.textContent = cam.autoRotate ? '停止环绕' : '开始环绕';
+  // 转的是形状，不是相机：相机一转，地面与坐标轴跟着走，
+  // 「静止的参考物在动」比「东西在转」更扎眼。见 sim.js 的 worldSpin 注释。
+  sim.worldSpinOn = !sim.worldSpinOn;
+  e.target.classList.toggle('on', !sim.worldSpinOn);
+  e.target.textContent = sim.worldSpinOn ? '停止旋转' : '开始旋转';
 });
 
 // ---------------------------------------------------------------- 鼠标
@@ -457,7 +459,8 @@ function frame(now) {
     if (acc > stepMs) acc = 0;   // 卡了太久就丢掉，不追帧
   }
 
-  if (cam.autoRotate && !dragging) cam.yaw += cam.rotSpeed * (dt / 1000);
+  // 暂停时形状也停：否则"暂停"只是停了仿真，画面还在慢慢转。
+  if (sim.worldSpinOn && !paused) sim.worldSpin += sim.worldSpinRate * (dt / 1000);
 
   const w = window.innerWidth;
   const h = window.innerHeight;
