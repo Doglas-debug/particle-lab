@@ -323,7 +323,219 @@ export const SHAPES = [
   { id: 'nebula', label: '星云', hint: '高斯团块，中心密' },
   { id: 'heart', label: '心形', hint: '参数曲线，压轮廓' },
   { id: 'star', label: '星形', hint: '直边取点，中心留空' },
+  // 下面十个走图元通路（PRIMS + SHAPE_DEFS），不走硬编码分支。
+  { id: 'circle', label: '圆形', hint: '正 48 边形，压轮廓' },
+  { id: 'triangle', label: '三角形', hint: '正三角形，直边取点' },
+  { id: 'pentagon', label: '五边形', hint: '正五边形，直边取点' },
+  { id: 'sine', label: '正弦', hint: '两个周期，沿曲线均分' },
+  { id: 'cube', label: '正方体', hint: '12 条棱，绕 Y 自转' },
+  { id: 'tetra', label: '三棱锥', hint: '6 条棱，正四面体' },
+  { id: 'torus', label: '圆环', hint: '大圆 × 小圆，参数化组合' },
+  { id: 'ball', label: '实心球', hint: '体积均匀，不是壳' },
+  { id: 'wave', label: '波面', hint: '网格 × 正弦，参数化组合' },
+  { id: 'crystal', label: '水晶', hint: '立方体 60% + 三棱锥 40%，份额组合' },
 ];
+
+// ---------------------------------------------------------------- 图元
+//
+// 老六种形状是硬编码分支：每种一套内联公式，加一种就得改 buildShape。
+// 图元把它拆成两层 ——
+//
+//   PRIMS：一个纯函数，(i, n, radius, rnd, out) 决定第 i 颗落在哪。
+//          纯函数是刻意的：同一组参数永远给同一个点，判据脚本才能复现，
+//          也才能在不改粒子数的前提下比较"排布对不对"。
+//   SHAPE_DEFS：图元 + 份额 + 自转。加一种形状只是加一行表项。
+//
+// 组合有两种，这里都能表达：
+//   **参数化组合**：一个图元的参数由另一个给出。"波面" = 网格 × 正弦、
+//                   "圆环" = 大圆 × 小圆，都是一个函数里两层参数相乘。
+//   **份额组合**：N 颗粒子按比例分给几个图元。"水晶" = 立方体 60% +
+//                 三棱锥 40%，共用同一个中心。
+
+const TAU = Math.PI * 2;
+
+/** 正多边形上的点（局部坐标，外接圆半径 1）。沿**直边**插值，不是按角度撒点。 */
+function polygonAt(sides, pick, shrink, out) {
+  const s2 = TAU / sides;
+  const p = pick * sides;
+  const e = Math.floor(p) % sides;
+  const t = p - Math.floor(p);
+  const a1 = e * s2;
+  const a2 = a1 + s2;
+  const c1 = Math.cos(a1);
+  const v1 = Math.sin(a1);
+  const c2 = Math.cos(a2);
+  const v2 = Math.sin(a2);
+  out[0] = (c1 + (c2 - c1) * t) * shrink;
+  out[1] = (v1 + (v2 - v1) * t) * shrink;
+  return out;
+}
+
+/** 线框上的点：沿 edges[e] 这条棱走 t。verts 已归一化到外接球半径 1。 */
+function frameAt(verts, edges, pick, out) {
+  const m = edges.length;
+  const p = pick * m;
+  const e = Math.floor(p) % m;
+  const t = p - Math.floor(p);
+  const a = verts[edges[e][0]];
+  const b = verts[edges[e][1]];
+  out[0] = a[0] + (b[0] - a[0]) * t;
+  out[1] = a[1] + (b[1] - a[1]) * t;
+  out[2] = a[2] + (b[2] - a[2]) * t;
+  return out;
+}
+
+// 立方体八个顶点按位编码：k 的第 0/1/2 位对 x/y/z 的正负。
+// 棱表只连"差一位"的两点，正好 12 条。
+// 顶点再除以 √3 归一化到外接球半径 1 —— 不归一化的话棱上点会到 15.6，
+// 比同样 radius 的球壳大一圈，摆在一起大小对不上。
+const CUBE_VERTS = [];
+for (let k = 0; k < 8; k++) {
+  CUBE_VERTS.push([
+    (k & 1 ? 1 : -1) / Math.sqrt(3),
+    (k & 2 ? 1 : -1) / Math.sqrt(3),
+    (k & 4 ? 1 : -1) / Math.sqrt(3),
+  ]);
+}
+const CUBE_EDGES = [
+  [0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6],
+  [3, 7], [4, 5], [4, 6], [5, 7], [6, 7],
+];
+
+// 正四面体：(1,1,1) 那四个符号组合，模长 √3，除以 √3 归一化。
+const TETRA_VERTS = [
+  [1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1],
+].map((v) => [v[0] / Math.sqrt(3), v[1] / Math.sqrt(3), v[2] / Math.sqrt(3)]);
+const TETRA_EDGES = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+
+/** 平面图形：x-y 平面上，z 只有一点点厚。七成五压轮廓、两成五铺面内。 */
+function flatPolygon(sides, i, n, radius, rnd, out) {
+  const onEdge = i % 100 < 75;
+  const s = onEdge ? 0.97 + 0.03 * rnd() : 0.45 + 0.50 * Math.sqrt(rnd());
+  polygonAt(sides, i / n, s, out);
+  out[0] *= radius;
+  out[1] *= radius;
+  out[2] = (rnd() - 0.5) * radius * 0.04;
+  return Math.min(1, s);
+}
+
+/** 线框：沿所有棱均匀分点。棱上再抖一点，否则一条棱只有几十颗会看出串珠。 */
+function wireAt(verts, edges, i, n, radius, rnd, out) {
+  frameAt(verts, edges, i / n, out);
+  const j = radius * 0.008 * (rnd() - 0.5);
+  out[0] = out[0] * radius + j;
+  out[1] = out[1] * radius + j;
+  out[2] = out[2] * radius + j;
+  return Math.min(1, Math.hypot(out[0], out[1], out[2]) / radius);
+}
+
+const PRIMS = {
+  // 圆 / 三角 / 五边形是同一个正多边形采样，只差边数。
+  circle: (i, n, radius, rnd, out) => flatPolygon(48, i, n, radius, rnd, out),
+  triangle: (i, n, radius, rnd, out) => flatPolygon(3, i, n, radius, rnd, out),
+  pentagon: (i, n, radius, rnd, out) => flatPolygon(5, i, n, radius, rnd, out),
+
+  sine: (i, n, radius, rnd, out) => {
+    // 用 i/n 沿曲线均分，不用随机 —— 随机会在拐点处扎堆、在平缓段稀疏。
+    const u = i / n;
+    const x = (u * 2 - 1) * radius;
+    const y = Math.sin(u * Math.PI * 4) * radius * 0.42;
+    out[0] = x;
+    out[1] = y + (rnd() - 0.5) * radius * 0.025;
+    out[2] = (rnd() - 0.5) * radius * 0.04;
+    return Math.min(1, Math.abs(y) / (radius * 0.42));
+  },
+
+  cube: (i, n, radius, rnd, out) => wireAt(CUBE_VERTS, CUBE_EDGES, i, n, radius, rnd, out),
+  tetra: (i, n, radius, rnd, out) => wireAt(TETRA_VERTS, TETRA_EDGES, i, n, radius, rnd, out),
+
+  torus: (i, n, radius, rnd, out) => {
+    const major = radius * 0.74;
+    const minor = radius * 0.17;
+    const th = (i / n) * TAU;
+    const ph = rnd() * TAU;
+    const cr = major + minor * Math.cos(ph);
+    out[0] = Math.cos(th) * cr;
+    out[1] = minor * Math.sin(ph);
+    out[2] = Math.sin(th) * cr;
+    return Math.min(1, Math.hypot(out[0], out[1], out[2]) / radius) * 0.6 + 0.2;
+  },
+
+  ball: (i, n, radius, rnd, out) => {
+    // 体积均匀要 r ∝ cbrt(u)，不是 r ∝ u —— 后者会把点全挤到球心附近。
+    const r = radius * Math.cbrt((i + 0.5) / n);
+    const cosPhi = 1 - 2 * rnd();
+    const phi = Math.acos(cosPhi);
+    const theta = rnd() * TAU;
+    const sp = Math.sin(phi);
+    out[0] = r * sp * Math.cos(theta);
+    out[1] = r * cosPhi;
+    out[2] = r * sp * Math.sin(theta);
+    return Math.min(1, r / radius);
+  },
+
+  wave: (i, n, radius, rnd, out) => {
+    // 网格 × 正弦：一维参数当行、一维当列，高度由到中心的距离决定。
+    const g = Math.max(2, Math.ceil(Math.sqrt(n)));
+    const ix = i % g;
+    const iz = Math.floor(i / g) % g;
+    const x = (ix / (g - 1) - 0.5) * 2 * radius;
+    const z = (iz / (g - 1) - 0.5) * 2 * radius;
+    out[0] = x;
+    out[1] = Math.sin((Math.hypot(x, z) / radius) * Math.PI * 2) * radius * 0.22
+      + (rnd() - 0.5) * radius * 0.012;
+    out[2] = z;
+    return Math.min(1, Math.hypot(x, z) / radius);
+  },
+};
+
+// spin = 0 的走"呼吸/脉动"分支（与球壳同一条路），> 0 的走"绕 Y 轴自转"。
+// 平面图形给 0：它们的 z 只有 2% 直径，转起来只是原地晃。
+const SHAPE_DEFS = {
+  circle: { prims: [['circle', 1]], spin: 0 },
+  triangle: { prims: [['triangle', 1]], spin: 0 },
+  pentagon: { prims: [['pentagon', 1]], spin: 0 },
+  sine: { prims: [['sine', 1]], spin: 0 },
+  cube: { prims: [['cube', 1]], spin: 0.012 },
+  tetra: { prims: [['tetra', 1]], spin: 0.012 },
+  torus: { prims: [['torus', 1]], spin: 0.010 },
+  ball: { prims: [['ball', 1]], spin: 0.008 },
+  wave: { prims: [['wave', 1]], spin: 0 },
+  crystal: { prims: [['cube', 0.6], ['tetra', 0.4]], spin: 0.012 },
+};
+
+// 每个新形状一个独立种子，否则十种形状共用同一条随机序列，
+// 抖动与厚度会一模一样（几何不同不明显，但组合形状会看出同源）。
+const KIND_SEED = {
+  circle: 0, triangle: 1, pentagon: 2, sine: 3, cube: 4,
+  tetra: 5, torus: 6, ball: 7, wave: 8, crystal: 9,
+};
+
+// 单颗世界半径。线状形状点要更小，否则轮廓被点本身糊成粗带。
+const SIZE_BY_KIND = {
+  heart: 0.055, star: 0.055, nebula: 0.050,
+  circle: 0.055, triangle: 0.055, pentagon: 0.055, sine: 0.050,
+  cube: 0.050, tetra: 0.050, torus: 0.045, ball: 0.060, wave: 0.055, crystal: 0.050,
+};
+
+/**
+ * 份额切片：第 i 颗归哪个图元、在它里面是第几颗。
+ *
+ * 用 round 累计而不是 floor：末位图元拿剩下的全部，不会因为浮点截断少一颗。
+ */
+function primSlice(def, i, n) {
+  const prims = def.prims;
+  if (prims.length === 1) return { id: prims[0][0], i, n };
+  let start = 0;
+  let acc = 0;
+  for (let k = 0; k < prims.length; k++) {
+    acc += prims[k][1];
+    const end = k === prims.length - 1 ? n : Math.round(acc * n);
+    if (i < end) return { id: prims[k][0], i: i - start, n: end - start };
+    start = end;
+  }
+  return { id: prims[prims.length - 1][0], i: 0, n: 1 };
+}
 
 /**
  * 生成形状的基准位置。
@@ -335,7 +547,8 @@ export const SHAPES = [
 export function buildShape(kind, count, radius) {
   const rnd = mulberry32(
     kind === 'shell' ? 11 : kind === 'ring' ? 22 : kind === 'spiral' ? 33
-      : kind === 'nebula' ? 44 : kind === 'heart' ? 55 : 66,
+      : kind === 'nebula' ? 44 : kind === 'heart' ? 55
+        : kind === 'star' ? 66 : 77 + (KIND_SEED[kind] || 0),
   );
   const n = count;
   const base = new Float32Array(n * 3);
@@ -345,6 +558,7 @@ export function buildShape(kind, count, radius) {
   const spinAngle = new Float32Array(n);
   const spinSpeed = new Float32Array(n);
 
+  const pt = new Float64Array(3);
   for (let i = 0; i < n; i++) {
     let x = 0, y = 0, z = 0;
     let polar = 0.5;
@@ -419,6 +633,20 @@ export function buildShape(kind, count, radius) {
       sr = Math.hypot(lx, ly);
       sa = Math.atan2(ly, lx);
       ss = 0.006;
+    } else if (SHAPE_DEFS[kind] !== undefined) {
+      // 图元分支：几何由 PRIMS 给，份额与自转由 SHAPE_DEFS 给。
+      const def = SHAPE_DEFS[kind];
+      const frag = primSlice(def, i, n);
+      polar = PRIMS[frag.id](frag.i, frag.n, radius, rnd, pt);
+      x = pt[0];
+      y = pt[1];
+      z = pt[2];
+      if (def.spin > 0) {
+        // 绕 Y 轴自转：只要 (半径, 角度) 就能复现 x/z，y 原样留着。
+        sr = Math.hypot(x, z);
+        sa = Math.atan2(z, x);
+        ss = def.spin * (1 + 0.10 * (rnd() - 0.5));
+      }
     } else {
       // 星形：必须在直角坐标里按 2k 条**直边**取点。
       // 按角度撒点再乘边界半径得到的是花瓣（角上被摊薄、宽段被堆厚）。
@@ -459,8 +687,7 @@ export function buildShape(kind, count, radius) {
     color[i * 3 + 2] = c[2];
 
     // 单颗世界半径（格）。心形/星形是"线"，点要更小，否则轮廓被点本身糊成粗带。
-    size[i] = kind === 'heart' || kind === 'star' ? 0.055
-      : kind === 'nebula' ? 0.050 : 0.070;
+    size[i] = SIZE_BY_KIND[kind] !== undefined ? SIZE_BY_KIND[kind] : 0.070;
 
     spinRadius[i] = sr;
     spinAngle[i] = sa;
