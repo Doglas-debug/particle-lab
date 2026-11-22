@@ -212,6 +212,18 @@ public class EngineParticle extends Particle {
     private double attractorStrength;
     /** 捕获半径：0 = 只吸不捕。见 EngineParticles#setAttractorCapture。 */
     private double attractorCapture;
+    /** 已捕获：位置钉在捕获球里的目标点，不再受力、不再积分。 */
+    private boolean captured;
+    /**
+     * 捕获点的世界坐标（世界坐标、不是相对 base）。
+     *
+     * <p>为什么不直接存 off：形状的呼吸/自转/脉动每 tick 都在改 {@code rotBase}，
+     * 只在捕获那一刻算一次 off 的话，整团会跟着 base 一起漂 —— 预览器实测偏到
+     * 1.49 倍捕获半径。存世界坐标、每 tick 重算 off 才真的「钉在这个点上」。
+     */
+    private double capX;
+    private double capY;
+    private double capZ;
     private boolean hasAttractor;
     private double vortexX;
     private double vortexY;
@@ -452,6 +464,10 @@ public class EngineParticle extends Particle {
         this.attractorZ = z;
         this.attractorStrength = strength;
         this.attractorCapture = Math.max(0.0, capture);
+        // 关掉引力点（或把强度给 0）就解除捕获，否则粒子会永远停在原地。
+        if (!this.hasAttractor) {
+            this.captured = false;
+        }
         this.hasAttractor = strength != 0.0;
     }
 
@@ -704,6 +720,17 @@ public class EngineParticle extends Particle {
         double px = this.rotBaseX + this.offX;
         double py = this.rotBaseY + this.offY;
         double pz = this.rotBaseZ + this.offZ;
+        // 已捕获的粒子不再算受力、不再积分：位置已经是捕获球里的目标点，
+        // 再让重力/风把 off 推走就白捕了。上千颗时这条也省掉每 tick 的 accumulate。
+        if (this.captured) {
+            if (this.hasAttractor && this.attractorCapture > 0.0) {
+                this.offX = this.capX - this.rotBaseX;
+                this.offY = this.capY - this.rotBaseY;
+                this.offZ = this.capZ - this.rotBaseZ;
+                return;
+            }
+            this.captured = false;
+        }
         double zoneW = EngineForces.zoneWeight(px, py, pz,
                 this.zoneOn, this.zoneX, this.zoneY, this.zoneZ, this.zoneRadius, this.zoneSoft);
         EngineForces.accumulate(this.acc, px, py, pz,
@@ -736,12 +763,26 @@ public class EngineParticle extends Particle {
                 double qy = cdy + this.velY * t;
                 double qz = cdz + this.velZ * t;
                 if (qx * qx + qy * qy + qz * qz < this.attractorCapture * this.attractorCapture) {
-                    this.offX = this.attractorX - this.rotBaseX;
-                    this.offY = this.attractorY - this.rotBaseY;
-                    this.offZ = this.attractorZ - this.rotBaseZ;
+                    // 捕获终态是「球内体积」，不是「球心一点」：全钉在一点时 400 颗会
+                    // 叠成一个过曝的圆点，形状信息全丢。半径按 cbrt(u) 撒才体积均匀；
+                    // 线性取半径会把粒子全挤到球心附近，外圈只剩零星几颗。
+                    double u1 = this.random.nextFloat();
+                    double u2 = this.random.nextFloat();
+                    double u3 = this.random.nextFloat();
+                    double cr = this.attractorCapture * Math.cbrt(u1);
+                    double cc = 1.0 - 2.0 * u2;
+                    double ss = Math.sqrt(Math.max(0.0, 1.0 - cc * cc));
+                    double ph = Math.PI * 2.0 * u3;
+                    this.capX = this.attractorX + cr * ss * Math.cos(ph);
+                    this.capY = this.attractorY + cr * cc;
+                    this.capZ = this.attractorZ + cr * ss * Math.sin(ph);
+                    this.offX = this.capX - this.rotBaseX;
+                    this.offY = this.capY - this.rotBaseY;
+                    this.offZ = this.capZ - this.rotBaseZ;
                     this.velX = 0.0;
                     this.velY = 0.0;
                     this.velZ = 0.0;
+                    this.captured = true;
                     captured = true;
                 }
             }

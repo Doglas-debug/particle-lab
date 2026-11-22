@@ -168,6 +168,13 @@ export class Sim {
     this.allocExpressionState(n);
     // destroy 非 0 的粒子被标记，渲染时 alpha 归零（游戏里是真的 remove）。
     this.dead = new Uint8Array(n);
+    // 已捕获标记：捕获之后不再受力、不再积分（游戏端同一个语义）。
+    // hasCaptured 只是为了让"解除捕获"的 fill(0) 不必每 tick 都跑。
+    this.captured = new Uint8Array(n);
+    // 捕获点存的是**世界坐标**：形状的呼吸/自转/脉动每个 tick 都在改 base，
+    // 只在捕获那一刻算一次 off 的话，这团会跟着 base 一起漂（实测偏到 1.49 倍半径）。
+    this.capPos = new Float32Array(n * 3);
+    this.hasCaptured = false;
     // 呼吸相位必须用哈希噪声，与 Java 端 noise(i,4)*2π 逐位一致。
     //
     // 曾经用黄金角均分 i*2.399963，结果"一面突起、一面凹陷"：球壳的方位角是
@@ -262,6 +269,9 @@ export class Sim {
     // 碰撞的两个输出缓冲：裁过的位移、撞面后的速度。同样每 tick 建一次，不在粒子循环里。
     const clipped = new Float64Array(3);
     const rebound = new Float64Array(3);
+
+    // 捕获开关：整个 tick 只算一次，循环里只读。
+    const capOn = f.attractorOn && f.attractorCapture > 0;
 
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
@@ -393,6 +403,13 @@ export class Sim {
         }
       }
 
+      // 捕获开关每 tick 只算一次（循环外）：关掉引力点或把 capture 改回 0，
+      // 就一次性解除所有捕获标记 —— 不清标记的话粒子会永远停在原地看着像「引力点还在」。
+      if (!capOn && this.hasCaptured) {
+        this.captured.fill(0);
+        this.hasCaptured = false;
+      }
+
       // 4) 涡流：累积一个旋转角，不往 off 里写位移。
       //
       //    写成位移会在长时间后炸开：off 是加在**当前这一帧**的 base 上的，
@@ -424,6 +441,19 @@ export class Sim {
       const py = by + this.off[i3 + 1];
       const pz = bz + this.off[i3 + 2];
 
+      // 已捕获的粒子：不再算受力、不再积分。它们的位置已经是「捕获球里的目标点」，
+      // 再让重力/风把 off 推走就白捕了。上千颗时这一条也省掉每 tick 的 accumulate。
+      if (this.captured[i]) {
+        if (capOn) {
+          // 每 tick 按世界坐标重算 offset，抵消 base 的移动。
+          this.off[i3] = this.capPos[i3] - bx;
+          this.off[i3 + 1] = this.capPos[i3 + 1] - by;
+          this.off[i3 + 2] = this.capPos[i3 + 2] - bz;
+          continue;
+        }
+        this.captured[i] = 0;
+      }
+
       // 作用域权重：球外整组力场都不作用，球内的最外圈按软边衰减。
       const zoneW = zoneWeight(px, py, pz, f);
       accumulate(acc, px, py, pz, f);
@@ -445,7 +475,7 @@ export class Sim {
       // 逐帧判距离永远判不到。这不修的话，粒子会被中心加速加到极高速度、
       // 穿心而过飞到几千格以外，那就是用户看到的「吸进去又飞出去」。
       let captured = false;
-      if (f.attractorOn && f.attractorCapture > 0 && zoneW > 0) {
+      if (capOn && zoneW > 0) {
         const cdx = f.attractorX - px;
         const cdy = f.attractorY - py;
         const cdz = f.attractorZ - pz;
@@ -461,13 +491,27 @@ export class Sim {
           const qy = cdy + vy * t;
           const qz = cdz + vz * t;
           if (qx * qx + qy * qy + qz * qz < f.attractorCapture * f.attractorCapture) {
-            this.off[i3] = f.attractorX - bx;
-            this.off[i3 + 1] = f.attractorY - by;
-            this.off[i3 + 2] = f.attractorZ - bz;
+            // 捕获终态是「球内体积」，不是「球心一点」。
+            //
+            // 全钉在一点时 400 颗会叠成一个过曝的圆点，形状信息全丢 —— 这比"没吸住"
+            // 更难看。半径按 cbrt(u) 撒才体积均匀；线性取半径会把粒子全挤到球心附近，
+            // 外圈只剩零星几颗。
+            const cr = f.attractorCapture * Math.cbrt(this.rnd());
+            const cc = 1 - 2 * this.rnd();
+            const ss = Math.sqrt(Math.max(0, 1 - cc * cc));
+            const ph = 2 * Math.PI * this.rnd();
+            this.capPos[i3] = f.attractorX + cr * ss * Math.cos(ph);
+            this.capPos[i3 + 1] = f.attractorY + cr * cc;
+            this.capPos[i3 + 2] = f.attractorZ + cr * ss * Math.sin(ph);
+            this.off[i3] = this.capPos[i3] - bx;
+            this.off[i3 + 1] = this.capPos[i3 + 1] - by;
+            this.off[i3 + 2] = this.capPos[i3 + 2] - bz;
             this.vel[i3] = 0;
             this.vel[i3 + 1] = 0;
             this.vel[i3 + 2] = 0;
             captured = true;
+            this.captured[i] = 1;
+            this.hasCaptured = true;
           }
         }
       }
