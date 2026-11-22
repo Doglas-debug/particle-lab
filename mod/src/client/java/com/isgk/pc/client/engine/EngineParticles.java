@@ -10,6 +10,8 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Map;
+
 /**
  * 自研粒子引擎的入口：注册一条独立的 {@link ParticleRenderType}，
  * 让 {@code ParticleEngine} 把我们的粒子交给 {@link EngineParticleGroup} 管理。
@@ -501,14 +503,21 @@ public final class EngineParticles {
         return p;
     }
 
-    /** 屏幕平面的一组正交基：u 向右、v 向上，都垂直于视线。 */
+    /**
+     * 屏幕平面的一组正交基：u 向右、v 向上，都垂直于视线。
+     *
+     * <p>叉积顺序是 {@code look × 世界上方}，不是 {@code 世界上方 × look}。写反会把
+     * 整个屏幕平面转 180°：{@code look=(0,0,-1)} 时前者给 {@code (1,0,0)}，后者给 {@code (-1,0,0)}。
+     * 中心对称的圆形看不出差别，但心形会上下颠倒、三角形的尖会朝左 —— 2026-11-22 实机截图确认过。
+     */
     private static double[] facingBasis() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         if (mc.player == null) {
             return new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
         }
         net.minecraft.world.phys.Vec3 look = mc.player.getLookAngle();
-        net.minecraft.world.phys.Vec3 right = new net.minecraft.world.phys.Vec3(0.0, 1.0, 0.0).cross(look);
+        net.minecraft.world.phys.Vec3 worldUp = new net.minecraft.world.phys.Vec3(0.0, 1.0, 0.0);
+        net.minecraft.world.phys.Vec3 right = look.cross(worldUp);
         if (right.lengthSqr() < 1.0E-6) {
             right = new net.minecraft.world.phys.Vec3(1.0, 0.0, 0.0);
         }
@@ -737,6 +746,130 @@ public final class EngineParticles {
             default -> 0;
         };
     }
+
+    /**
+     * 图元形状：由「图元 + 份额」拼出来的十种新形状。
+     *
+     * <p>与 {@code preview/forces.js} 的 {@code SHAPE_DEFS} 一一对应，但**不逐点相同**：
+     * 预览器用 {@code mulberry32} 顺序随机流，这里用 {@link #noise(int, int)} 哈希 ——
+     * 形状按 {@code i} 铺点、彼此无关，顺序流必须按调用次序才可复现，哈希才能与顺序无关。
+     * 两边的统计分布一致。
+     *
+     * <p>两种组合都在这一层表达：<b>参数化组合</b>（一个图元的参数由另一个给出，如波面 =
+     * 网格 × 正弦、圆环 = 大圆 × 小圆）与<b>份额组合</b>（N 颗按比例分给几个图元，
+     * 如水晶 = 立方体 60% + 三棱锥 40%）。
+     *
+     * <p>所有图元统一走 {@link EngineParticle#setSpin}：立体图元给非零 speed 自转，
+     * 平面图元给 speed = 0（{@code applySpin} 每 tick 重算但角度不变，等于静止）。
+     * 平面图元用 {@link #facingBasis()} 摆成正对镜头的平面；法线方向的厚度丢弃
+     * —— 心形/星形也是这么做的，保留厚度会在侧视时露出一条纸片边。
+     */
+    public static int spawnPrim(ClientLevel level, Vec3 center, double radius, int count, String kind,
+                                int mode, double sizeScale, int lightMode) {
+        PrimDef def = PRIM_SHAPES.get(kind);
+        if (def == null) {
+            return 0;
+        }
+        int n = Math.max(1, count);
+        int baseSalt = PRIM_SALTS.getOrDefault(kind, 300);
+        boolean screen = AXIS_SCREEN.equals(def.axis());
+        double[] basis = screen ? facingBasis() : null;
+        float ratio = PRIM_SIZE_RATIO.getOrDefault(kind, 1.0f);
+        double[] pt = new double[3];
+        int start = 0;
+        for (int s = 0; s < def.prims().length; s++) {
+            String id = def.prims()[s];
+            int end = (s == def.prims().length - 1)
+                    ? n
+                    : Math.min(n, start + (int) Math.round(def.shares()[s] * n));
+            int m = end - start;
+            for (int j = 0; j < m; j++) {
+                int i = start + j;
+                double polar = EnginePrims.prim(id, j, m, radius, baseSalt + s * 7, pt);
+                double rr;
+                double angle;
+                double height;
+                if (screen) {
+                    // 平面图元：坐标落到屏幕平面的 (u, v) 上，法线方向的厚度丢弃
+                    rr = Math.hypot(pt[0], pt[1]);
+                    angle = Math.atan2(pt[1], pt[0]);
+                    height = 0.0;
+                } else {
+                    // 立体图元：绕世界 Y 轴的圆柱坐标，(r, θ, y) 能完整表达任意点
+                    rr = Math.hypot(pt[0], pt[2]);
+                    angle = Math.atan2(pt[2], pt[0]);
+                    height = pt[1];
+                }
+                EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
+                p.setSize(0.062f * (float) sizeScale * ratio);
+                p.setColor(dim(rampColor((float) Math.max(0.0, Math.min(1.0, polar)), 0.95f, 0.10f),
+                        0.82f + 0.36f * noise(i, baseSalt + 90)));
+                if (basis != null) {
+                    p.setSpinBasis(basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
+                }
+                // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
+                p.setSpin(center.x, center.y, center.z, rr,
+                        angle, def.spin() * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
+                p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
+                Minecraft.getInstance().particleEngine.add(p);
+            }
+            start = end;
+        }
+        return n;
+    }
+
+    /**
+     * 一个图元形状：图元名按份额分给 count 颗，spin 是公转角速度（0 = 不自转）。
+     *
+     * <p>{@code axis} 决定坐标怎么读回来，与 {@code spin} 是两件事 —— 波面是"世界 XZ 平面但不自转"，
+     * 曾经按 {@code spin > 0} 判平面，于是波面的高度被当成"平面上的 v"丢掉，只剩一条正弦线。
+     *
+     * <ul>
+     *   <li>{@link #AXIS_SCREEN}：图元给 (u, v)，靠 {@link #facingBasis()} 摆到正对镜头；</li>
+     *   <li>{@link #AXIS_WORLD}：图元给 (x, y, z)，按世界 Y 轴圆柱坐标读回 (半径, 相位, 高度)。</li>
+     * </ul>
+     */
+    private record PrimDef(String[] prims, double[] shares, double spin, String axis) {
+    }
+
+    /** 平面图元：图元给 (u, v)，靠 facingBasis 摆到正对镜头。 */
+    private static final String AXIS_SCREEN = "screen";
+
+    /** 立体图元：图元给 (x, y, z)，按世界 Y 轴圆柱坐标读回。 */
+    private static final String AXIS_WORLD = "world";
+
+    private static final Map<String, PrimDef> PRIM_SHAPES = Map.ofEntries(
+            Map.entry("circle", new PrimDef(new String[]{"circle"}, new double[]{1.0}, 0.0, AXIS_SCREEN)),
+            Map.entry("triangle", new PrimDef(new String[]{"triangle"}, new double[]{1.0}, 0.0, AXIS_SCREEN)),
+            Map.entry("pentagon", new PrimDef(new String[]{"pentagon"}, new double[]{1.0}, 0.0, AXIS_SCREEN)),
+            Map.entry("sine", new PrimDef(new String[]{"sine"}, new double[]{1.0}, 0.0, AXIS_SCREEN)),
+            Map.entry("cube", new PrimDef(new String[]{"cube"}, new double[]{1.0}, 0.012, AXIS_WORLD)),
+            Map.entry("tetra", new PrimDef(new String[]{"tetra"}, new double[]{1.0}, 0.012, AXIS_WORLD)),
+            Map.entry("torus", new PrimDef(new String[]{"torus"}, new double[]{1.0}, 0.010, AXIS_WORLD)),
+            Map.entry("ball", new PrimDef(new String[]{"ball"}, new double[]{1.0}, 0.008, AXIS_WORLD)),
+            Map.entry("wave", new PrimDef(new String[]{"wave"}, new double[]{1.0}, 0.0, AXIS_WORLD)),
+            Map.entry("crystal", new PrimDef(new String[]{"cube", "tetra"},
+                    new double[]{0.6, 0.4}, 0.012, AXIS_WORLD)));
+
+    /**
+     * 每种形状一个基准 salt：共用一条哈希序列的话，十种形状的抖动与厚度会一模一样
+     * （几何不同不明显，但份额组合的水晶会看出两半同源）。
+     */
+    private static final Map<String, Integer> PRIM_SALTS = Map.ofEntries(
+            Map.entry("circle", 300), Map.entry("triangle", 310), Map.entry("pentagon", 320),
+            Map.entry("sine", 330), Map.entry("cube", 340), Map.entry("tetra", 350),
+            Map.entry("torus", 360), Map.entry("ball", 370), Map.entry("wave", 380),
+            Map.entry("crystal", 390));
+
+    /**
+     * 尺寸相对 0.062 的倍率，与 {@code preview/forces.js} 的 {@code SIZE_BY_KIND}
+     * 按同一个基准（0.070）折算。线状图形的点必须更小，否则轮廓被点本身糊成一条粗带。
+     */
+    private static final Map<String, Float> PRIM_SIZE_RATIO = Map.ofEntries(
+            Map.entry("circle", 0.786f), Map.entry("triangle", 0.786f), Map.entry("pentagon", 0.786f),
+            Map.entry("sine", 0.714f), Map.entry("cube", 0.714f), Map.entry("tetra", 0.714f),
+            Map.entry("torus", 0.643f), Map.entry("ball", 0.857f), Map.entry("wave", 0.786f),
+            Map.entry("crystal", 0.714f));
 
     public static int countManaged() {
         EngineParticleGroup group = EngineParticleGroup.current();
@@ -971,8 +1104,13 @@ public final class EngineParticles {
         return from + (to - from) * t;
     }
 
-    /** 由序号算出的确定性伪随机 [0, 1)。同一个 i 每次 spawn 长得一样，方便对比调参。 */
-    private static float noise(int i, int salt) {
+    /**
+     * 由序号算出的确定性伪随机 [0, 1)。同一个 i 每次 spawn 长得一样，方便对比调参。
+     *
+     * <p>包内可见：{@link EnginePrims} 的图元要靠它取抖动。用哈希而不是顺序随机流，
+     * 是因为形状按 {@code i} 铺点、彼此无关，顺序流必须按调用次序才可复现。
+     */
+    static float noise(int i, int salt) {
         int h = i * 0x9E3779B1 + salt * 0x85EBCA6B;
         h ^= h >>> 15;
         h *= 0x2545F491;

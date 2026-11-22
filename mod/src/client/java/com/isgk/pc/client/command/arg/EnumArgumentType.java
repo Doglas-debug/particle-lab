@@ -43,6 +43,19 @@ public final class EnumArgumentType implements ArgumentType<String> {
                 List.of("parameter", "speedexpression"));
     }
 
+    /**
+     * 图元形状名：{@code /particlex engine prim <kind>} 的选项。
+     *
+     * <p>直接列出而不是从 {@code EngineParticles.PRIM_SHAPES} 反射生成 —— 命令树的选项
+     * 要在客户端 init 阶段就固定下来，而那张表是渲染侧的实现细节；两边不一致时
+     * 会在 {@code spawnPrim} 里返回 0，比"补全里有但点了没反应"更容易发现。
+     */
+    public static EnumArgumentType shapeKind() {
+        return new EnumArgumentType("argument.shape.kind.invalid",
+                List.of("circle", "triangle", "pentagon", "sine", "cube", "tetra",
+                        "torus", "ball", "wave", "crystal"));
+    }
+
     public static String get(CommandContext<?> context, String name) {
         return context.getArgument(name, String.class);
     }

@@ -993,6 +993,22 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
+        LiteralArgumentBuilder<FabricClientCommandSource> prim =
+                ClientCommands.literal("prim")
+                        .then(ClientCommands.argument("kind", EnumArgumentType.shapeKind())
+                                .executes(ctx -> spawnPrim(EnumArgumentType.get(ctx, "kind"), 700, 3.0))
+                                .then(ClientCommands.argument("count",
+                                                DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                        .then(ClientCommands.argument("size",
+                                                        DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                .executes(ctx -> spawnPrim(
+                                                        EnumArgumentType.get(ctx, "kind"),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0))))
+                                        .executes(ctx -> spawnPrim(
+                                                EnumArgumentType.get(ctx, "kind"),
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> probe =
                 ClientCommands.literal("probe")
                         .executes(ctx -> {
@@ -1020,7 +1036,7 @@ public final class ParticleLabCommand {
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
-                .then(life).then(expr).then(nodepth).then(collide).then(probe);
+                .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
     /**
@@ -1182,6 +1198,54 @@ public final class ParticleLabCommand {
                                    double depth, double lateral, double lift, double radius, String kind) {
         Vec3 center = eye.add(look.scale(depth)).add(right.scale(lateral)).add(up.scale(lift));
         return EngineParticles.spawnGalleryItem(mc.level, center, radius, kind);
+    }
+
+    /**
+     * 图元形状：与 {@code spawnShape} 分开是因为参数面不同 ——
+     * 这里第五个参数是形状名（10 种之一），不是圈数/角数。
+     *
+     * <p>摆位与 {@code spawnShape} 一致：先拉平俯仰、取前方 3.2R、抬高 0.90R，
+     * 但自转速度由形状自己定（立体转、平面不转），所以不在这里传 speed。
+     */
+    private static int spawnPrim(String kind, int count, double sizeScale) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
+        double distance = radius * 3.2;
+        Vec3 center = mc.player.getEyePosition()
+                .add(mc.player.getLookAngle().scale(distance))
+                .add(0.0, radius * 0.90, 0.0);
+        int spawned = EngineParticles.spawnPrim(mc.level, center, radius, count, kind,
+                EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL);
+        if (spawned == 0) {
+            ClientMessages.warn("未知的图元形状：" + kind);
+            return 0;
+        }
+        ClientMessages.info("自研引擎：" + primName(kind) + " 前方 " + String.format("%.1f", distance)
+                + " 格 " + spawned + " 颗，半径 " + String.format("%.1f", radius)
+                + "，大小 x" + sizeScale + "，图集 " + EngineParticles.spriteKey());
+        return spawned;
+    }
+
+    private static String primName(String kind) {
+        return switch (kind) {
+            case "circle" -> "圆形（正 48 边形）";
+            case "triangle" -> "三角形";
+            case "pentagon" -> "五边形";
+            case "sine" -> "正弦";
+            case "cube" -> "正方体（12 条棱，自转）";
+            case "tetra" -> "三棱锥（6 条棱，自转）";
+            case "torus" -> "圆环（大圆 × 小圆，自转）";
+            case "ball" -> "实心球（体积均匀，自转）";
+            case "wave" -> "波面（网格 × 正弦）";
+            case "crystal" -> "水晶（立方体 60% + 三棱锥 40%，自转）";
+            default -> kind;
+        };
     }
 
     private static int spawnShape(String kind, int count, double sizeScale, int turns) {
