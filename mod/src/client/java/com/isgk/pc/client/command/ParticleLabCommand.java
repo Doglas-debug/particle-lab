@@ -756,6 +756,33 @@ public final class ParticleLabCommand {
                             return 1;
                         }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> collide =
+                ClientCommands.literal("collide")
+                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
+                                .then(ClientCommands.argument("bounce",
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.4))
+                                        .then(ClientCommands.argument("scatter",
+                                                        DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.6))
+                                                .then(ClientCommands.argument("friction",
+                                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.55))
+                                                        .executes(ctx -> applyCollide(
+                                                                DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0,
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "bounce", 0.4),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "scatter", 0.6),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "friction", 0.55))))
+                                                .executes(ctx -> applyCollide(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0,
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "bounce", 0.4),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "scatter", 0.6),
+                                                        0.55)))
+                                        .executes(ctx -> applyCollide(
+                                                DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0,
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "bounce", 0.4),
+                                                0.6, 0.55)))
+                                .executes(ctx -> applyCollide(
+                                        DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0, 0.4, 0.6, 0.55)))
+                        .executes(ctx -> applyCollide(true, 0.4, 0.6, 0.55));
+
         LiteralArgumentBuilder<FabricClientCommandSource> life =
                 ClientCommands.literal("life")
                         .executes(ctx -> applyLife(600, 40, 120, 1.0, 0.35))
@@ -993,7 +1020,7 @@ public final class ParticleLabCommand {
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
-                .then(life).then(expr).then(nodepth).then(probe);
+                .then(life).then(expr).then(nodepth).then(collide).then(probe);
     }
 
     /**
@@ -1049,6 +1076,28 @@ public final class ParticleLabCommand {
                 + " 作用半径 " + reach + "，中心 "
                 + String.format("%.1f,%.1f,%.1f", pivot.x, pivot.y, pivot.z)
                 + "，卷住 " + n + " 颗");
+        return n;
+    }
+
+    /**
+     * 开关碰撞。
+     *
+     * <p><b>默认关</b>：每颗每 tick 要分配 {@code AABB} + 两个 {@code Vec3} + 一个上下文对象，
+     * 两万颗 × 20 tick/s 是每秒一百六十万次分配（见 {@code EngineParticle#stepCollide}）。
+     * 验证落地用几百颗时这个代价可以忽略，铺满视野时不行。
+     */
+    private static int applyCollide(boolean on, double bounce, double scatter, double contactFriction) {
+        int n = EngineParticles.applyCollide(on, bounce, scatter, contactFriction);
+        if (n == 0) {
+            ClientMessages.warn("场上没有引擎粒子。");
+            return 0;
+        }
+        if (on) {
+            ClientMessages.info("碰撞 开启：" + n + " 颗，反弹 " + bounce + " 散开 " + scatter
+                    + " 摩擦 " + contactFriction + "（要和重力一起用：engine gravity 0.02）");
+        } else {
+            ClientMessages.info("碰撞 关闭：" + n + " 颗，累计撞击 " + EngineParticles.totalHits() + " 次");
+        }
         return n;
     }
 

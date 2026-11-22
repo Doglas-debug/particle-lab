@@ -7,7 +7,10 @@
 // 2. **波是位移不是加速度**，直接加在最终位置上，不参与速度积分。
 // 3. **表达式写回速度增量**，不是绝对速度；给绝对值会把力场整个覆盖。
 
-import { accumulate, vortexAngleStep, vortexRotatePoint, waveOffset, defaultField, TICK_RATE } from './forces.js';
+import {
+  accumulate, vortexAngleStep, vortexRotatePoint, waveOffset,
+  collideGround, defaultField, TICK_RATE,
+} from './forces.js';
 // 预览器直接复用 **网页端那套表达式引擎**（src/engine/），不另写一份：
 // 它就是模组 Java 端 CodeGen 的 JS 移植，两侧语义已对拍十万条用例。
 // 预览器里能跑通的表达式，复制到游戏里 `engine expr` 后面就是同一件事。
@@ -18,6 +21,8 @@ export class Sim {
     this.count = 0;
     this.field = defaultField();
     this.age = 0;
+    this.hits = 0;
+    this.rndState = 0x9e3779b9;
     this.running = true;
     this.shapeKind = 'shell';
     this.radius = 9;
@@ -111,7 +116,24 @@ export class Sim {
     // 生命周期（可选）
     this.birthAge = new Float32Array(n);
     this.age = 0;
+    this.hits = 0;
+    // 碰撞散开要用随机数，但判据脚本要能复现，所以用确定性 PRNG 而不是 Math.random。
+    this.rndState = 0x9e3779b9;
     this.syncPositions();
+  }
+
+  /**
+   * 确定性 0..1 随机数（mulberry32）。
+   *
+   * 为什么不用 Math.random：碰撞散开的方向是随机的，判据脚本要能固定这颗粒子的落点、
+   * 反复跑出同一个数字。种子放在实例上，reset() 时复位。
+   */
+  rnd() {
+    this.rndState = (this.rndState + 0x6d2b79f5) | 0;
+    let t = this.rndState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
   /** 把 rbase（已含自转与涡流旋转）+ off + 波 写进 pos。 */
@@ -158,6 +180,9 @@ export class Sim {
     // 两万颗粒子每秒分配四十万次。位置同 Java 侧 EngineParticle.acc。
     const acc = new Float64Array(3);
     const rot = new Float64Array(3);
+    // 碰撞的两个输出缓冲：裁过的位移、撞面后的速度。同样每 tick 建一次，不在粒子循环里。
+    const clipped = new Float64Array(3);
+    const rebound = new Float64Array(3);
 
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
@@ -271,9 +296,24 @@ export class Sim {
       this.vel[i3 + 1] = (this.vel[i3 + 1] + acc[1] * drag) * drag;
       this.vel[i3 + 2] = (this.vel[i3 + 2] + acc[2] * drag) * drag;
 
-      this.off[i3] += this.vel[i3];
-      this.off[i3 + 1] += this.vel[i3 + 1];
-      this.off[i3 + 2] += this.vel[i3 + 2];
+      if (f.collideOn) {
+        // 用裁过的位移代替裸加法；撞到地面就把速度换成反弹后的值。
+        const slam = collideGround(clipped, rebound,
+          px, py, pz, this.vel[i3], this.vel[i3 + 1], this.vel[i3 + 2], f,
+          this.rnd(), this.rnd());
+        this.off[i3] += clipped[0];
+        this.off[i3 + 1] += clipped[1];
+        this.off[i3 + 2] += clipped[2];
+        this.vel[i3] = rebound[0];
+        this.vel[i3 + 1] = rebound[1];
+        this.vel[i3 + 2] = rebound[2];
+        // slam > 0 才是真的砸下来；贴地抖动返回 0，不计次也不散开。
+        if (slam > 0) this.hits++;
+      } else {
+        this.off[i3] += this.vel[i3];
+        this.off[i3 + 1] += this.vel[i3 + 1];
+        this.off[i3 + 2] += this.vel[i3 + 2];
+      }
     }
 
     this.age += 1 / TICK_RATE;
@@ -299,6 +339,7 @@ export class Sim {
     this.vortexAngle.fill(0);
     this.rbase.set(this.base);
     this.age = 0;
+    this.hits = 0;
     this.exprT.fill(0);
     this.dead.fill(0);
     this.exprCenter = null;

@@ -109,6 +109,37 @@
   </section>
 
   <section class="group">
+    <h2>碰撞</h2>
+    <label class="check">
+      <input type="checkbox" id="collide">
+      <span>与地面碰撞</span>
+    </label>
+    <label class="row" data-dep="collide">
+      <span>地面高度</span>
+      <input type="range" id="groundY" min="-20" max="10" step="0.5" value="0">
+      <output id="groundY-v">0.0</output>
+    </label>
+    <label class="row" data-dep="collide">
+      <span>反弹</span>
+      <input type="range" id="bounce" min="0" max="1" step="0.05" value="0.4">
+      <output id="bounce-v">0.40</output>
+    </label>
+    <label class="row" data-dep="collide">
+      <span>散开</span>
+      <input type="range" id="scatter" min="0" max="2" step="0.05" value="0.6">
+      <output id="scatter-v">0.60</output>
+    </label>
+    <label class="row" data-dep="collide">
+      <span>地面摩擦</span>
+      <input type="range" id="contactFriction" min="0" max="1" step="0.05" value="0.55">
+      <output id="contactFriction-v">0.55</output>
+    </label>
+    <p class="note">撞到地面按「反弹」弹回，切向按「散开」打散 —— 幅度与入射速度成正比。
+      停下之后每一 tick 切向还会按「地面摩擦」衰减（0 = 冰面一路滑，1 = 撞上就停）。
+      游戏端同一条公式见 <code>engine collide</code>。</p>
+  </section>
+
+  <section class="group">
     <h2>运动</h2>
     <label class="check">
       <input type="checkbox" id="spinEnabled" checked>

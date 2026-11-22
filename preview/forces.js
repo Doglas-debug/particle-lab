@@ -25,6 +25,114 @@ export function waveOffset(amp, speed, phase, age) {
 }
 
 /**
+ * 撞到面之后的速度响应：法向按 bounce 反弹，切向按 scatter 散开。
+ *
+ * 与 Java 的 EngineForces.bounceVelocity 逐行对应。两个随机数由调用方传入，
+ * 这样判据脚本能固定它复现（Math.random 不可固定）。
+ *
+ * 法向 n 指向「粒子所在的那一侧」：往地面砸（velY < 0）时 n = (0,1,0)。
+ * 先判 vn >= 0 是因为那时粒子正在背离这个面，照做反射会把要飞走的速度硬拽回来。
+ */
+export function bounceVelocity(out, velX, velY, velZ, nx, ny, nz, bounce, scatter, contactFriction, minSlam, rnd0, rnd1) {
+  const vn = velX * nx + velY * ny + velZ * nz;
+  if (vn >= 0) {
+    // 正在背离这个面 —— 原样透传，也不算撞击。
+    out[0] = velX;
+    out[1] = velY;
+    out[2] = velZ;
+    return 0;
+  }
+  const slam = -vn;
+  if (slam < minSlam) {
+    // 静止接触：吃掉法向分量（不弹），切向按地面摩擦衰减。
+    // 不吃法向的话，停在地面上的粒子每 tick 都被算一次撞击，
+    // 散开每 tick 叠一次 —— 实测 600 颗 6 秒散布从 2.43 涨到 34.88。
+    // 不衰减切向的话，粒子会在平地上滑一分多钟 ——
+    // 实测水平跨度 70 秒从 27 格涨到 120 格还没停（全局 drag 0.998 太弱）。
+    const keep = 1 - contactFriction;
+    out[0] = (velX - nx * vn) * keep;
+    out[1] = (velY - ny * vn) * keep;
+    out[2] = (velZ - nz * vn) * keep;
+    return 0;
+  }
+  // 反射：v' = v - (1 + bounce) * (v·n) * n
+  const k = (1 + bounce) * vn;
+  let rx = velX - nx * k;
+  let ry = velY - ny * k;
+  let rz = velZ - nz * k;
+  if (scatter > 0) {
+    // 切平面上取一组正交基。辅助轴不能与 n 平行，否则叉积退化成零向量。
+    let hx = 0;
+    let hy = 1;
+    let hz = 0;
+    if (Math.abs(ny) > 0.9) {
+      hx = 1;
+      hy = 0;
+    }
+    let t1x = hy * nz - hz * ny;
+    let t1y = hz * nx - hx * nz;
+    let t1z = hx * ny - hy * nx;
+    const t1len = Math.hypot(t1x, t1y, t1z);
+    if (t1len > 1e-9) {
+      t1x /= t1len;
+      t1y /= t1len;
+      t1z /= t1len;
+      const t2x = ny * t1z - nz * t1y;
+      const t2y = nz * t1x - nx * t1z;
+      const t2z = nx * t1y - ny * t1x;
+      const ang = rnd0 * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const mag = scatter * Math.abs(vn);
+      rx += (t1x * ca + t2x * sa) * mag;
+      ry += (t1y * ca + t2y * sa) * mag;
+      rz += (t1z * ca + t2z * sa) * mag;
+    }
+  }
+  out[0] = rx;
+  out[1] = ry;
+  out[2] = rz;
+  return slam;
+}
+
+/**
+ * 与地面碰撞：返回在 out 里裁好的位移（3 格），并把撞面后的速度写进 velOut（3 格）。
+ *
+ * 判据有两处与游戏端不同，都是「预览器只有一块平地」带来的：
+ * ① 游戏端用 Entity.collideBoundingBox 扫真实方块，这里只判 y 平面；
+ * ② 游戏端粒子有自己的碰撞盒高度 bbHeight（0.2），这里把粒子当成一个点 ——
+ *    预览里的 sizes 是显示半径，用它当碰撞盒会显得颗粒在地面上方一截就停住。
+ *
+ * @returns 真正撞击时的 |v·n|（> 0）；静止接触或没撞到时返回 0
+ */
+export function collideGround(out, velOut, px, py, pz, velX, velY, velZ, f, rnd0, rnd1) {
+  let nx = px + velX;
+  let ny = py + velY;
+  let nz = pz + velZ;
+  let hit = false;
+  const g = f.groundY;
+  if (ny < g && velY < 0) {
+    ny = g;
+    hit = true;
+  }
+  out[0] = nx - px;
+  out[1] = ny - py;
+  out[2] = nz - pz;
+  if (hit) {
+    // 静止门限：贴地的粒子每 tick 会被重力加上一个 gravity 的法向速度，
+    // 取它的 2.5 倍就能把「停在地上抖动」与「真的砸下来」分开。
+    const minSlam = Math.max(0.02, Math.abs(f.gravity) * 2.5);
+    // 地面的法向恒为 +y。
+    return bounceVelocity(velOut, velX, velY, velZ, 0, 1, 0,
+      f.bounce, f.scatter, f.contactFriction, minSlam, rnd0, rnd1);
+  }
+  velOut[0] = velX;
+  velOut[1] = velY;
+  velOut[2] = velZ;
+  return 0;
+}
+
+/**
  * 把当前所有力累加成加速度，写进 out。
  *
  * 全部是线性叠加 —— 这是构造出来的性质：每一项只往 out 上加，不覆盖。
@@ -160,6 +268,15 @@ export function defaultField() {
     vortexStrength: 0.4, vortexRadius: 4,
     vortexPivotX: 0, vortexPivotY: 0, vortexPivotZ: 0,
     drag: 0.96,
+
+    // 碰撞：向上是 y+，所以地面在 groundY。预览器只有一块平地（没有方块地形），
+    // 这一点与游戏端不同 —— 游戏端用的是 Entity.collideBoundingBox 扫真实方块。
+    collideOn: false,
+    groundY: 0,
+    bounce: 0.4,
+    scatter: 0.6,
+    /** 贴地时切向速度每 tick 保留多少（0 = 冰面，1 = 撞上就停）。 */
+    contactFriction: 0.55,
   };
 }
 

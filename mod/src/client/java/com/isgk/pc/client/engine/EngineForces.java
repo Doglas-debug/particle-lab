@@ -1,7 +1,8 @@
 package com.isgk.pc.client.engine;
 
 /**
- * 力场的合成：加速度（{@link #accumulate}）与涡流的累积旋转角（{@link #vortexAngleStep}）。
+ * 力场的合成：加速度（{@link #accumulate}）、涡流的累积旋转角（{@link #vortexAngleStep}）
+ * 与撞面后的速度响应（{@link #bounceVelocity}）。
  *
  * <p>抽成纯静态函数只为一件事：<b>可加性可以被测</b>。P5 的验收判据是
  * 「两种力同时开 == 各自位移之和」，那要求加速度是<b>求和</b>的，而不是
@@ -139,6 +140,102 @@ final class EngineForces {
         out[0] = pivotX + axisX * d + rx * c + (axisY * rz - axisZ * ry) * s;
         out[1] = pivotY + axisY * d + ry * c + (axisZ * rx - axisX * rz) * s;
         out[2] = pivotZ + axisZ * d + rz * c + (axisX * ry - axisY * rx) * s;
+    }
+
+
+    /**
+     * 撞到面之后的速度响应：法向按 {@code bounce} 反弹，切向按 {@code scatter} 散开。
+     *
+     * <p><b>为什么这条是纯函数</b>：碰撞检测必须拿到 {@code Level} 与 {@code AABB}，那是
+     * {@link EngineParticle} 的事；而「撞了之后速度变成什么」是纯算术，抽出来才能像
+     * {@link #accumulate} 一样直接跑数值判据。两个随机数由调用方传入，也是为了这里不依赖
+     * 任何 {@code Random} 实现 —— 测试能固定它复现。
+     *
+     * <p><b>法向怎么定</b>：{@code n} 指向「粒子所在的那一侧」，即被挡住的方向的反向。
+     * 往地面砸（{@code velY < 0}）时 {@code n = (0,1,0)}。
+     *
+     * <p><b>为什么先判 {@code vn >= 0}</b>：{@code vn = v·n > 0} 表示粒子正在背离这个面。
+     * 这时如果照样做反射，会把一个本来要飞走的速度硬拽回来 —— 贴地滑动时会看到粒子
+     * 反复被吸在地面上。
+     *
+     * <p><b>散开的量级</b>：切向随机速度取 {@code scatter * |vn|}，即<b>与入射的法向速度成正比</b>。
+     * 常数幅度的散开在慢速落点看着像「被风吹」，在高速落点又完全没有砸开的感觉。
+     *
+     * <p><b>为什么要 {@code minSlam}</b>：粒子落地后会一直贴着地面，每 tick 都被重力推着
+     * 往下走一点点。如果把这种接触也算作撞击，散开就会每 tick 叠一次切向速度 ——
+     * 实测 600 颗跑 6 秒，水平散布从基准 2.43 涨到 34.88，看起来是「地面上被持续吹跑」
+     * 而不是「砸地四散」。低于门限时按静止接触处理：只吸收法向、不弹不散。
+     * 调用方按当前重力算这个门限（静止粒子每 tick 恰好被加上一个 gravityAccel）。
+     *
+     * @param bounce    法向反弹系数，0 表示完全不弹（贴住），1 表示完全弹性
+     * @param scatter   切向散开幅度（相对入射法向速度的倍数），0 表示不散开
+     * @param minSlam   多慢算静止接触：{@code |v·n|} 低于它就只吸收法向、不计撞击
+     * @param rnd0,rnd1 两个 [0,1) 随机数，决定切平面上的散开方向
+     * @return 真正撞击时的 {@code |v·n|}；静止接触或正在背离时返回 0
+     */
+    static double bounceVelocity(double[] out, double velX, double velY, double velZ,
+                                 double nx, double ny, double nz,
+                                 double bounce, double scatter, double contactFriction,
+                                 double minSlam, float rnd0, float rnd1) {
+        double vn = velX * nx + velY * ny + velZ * nz;
+        if (vn >= 0.0) {
+            // 正在背离这个面 —— 原样透传，也不算撞击。
+            out[0] = velX;
+            out[1] = velY;
+            out[2] = velZ;
+            return 0.0;
+        }
+        double slam = -vn;
+        if (slam < minSlam) {
+            // 静止接触：吃掉法向分量（不弹），切向按地面摩擦衰减。
+            // 不吃法向的话，停在地面上的粒子每 tick 都被算一次撞击，
+            // 散开每 tick 叠一次 —— 实测 600 颗 6 秒散布从 2.43 涨到 34.88。
+            // 不衰减切向的话，粒子会在平地上滑一分多钟 ——
+            // 实测水平跨度 70 秒从 27 格涨到 120 格还没停（全局 drag 0.998 太弱）。
+            double keep = 1.0 - contactFriction;
+            out[0] = (velX - nx * vn) * keep;
+            out[1] = (velY - ny * vn) * keep;
+            out[2] = (velZ - nz * vn) * keep;
+            return 0.0;
+        }
+        // 反射：v' = v - (1 + bounce) * (v·n) * n
+        double k = (1.0 + bounce) * vn;
+        double rx = velX - nx * k;
+        double ry = velY - ny * k;
+        double rz = velZ - nz * k;
+        if (scatter > 0.0) {
+            // 切平面上取一组正交基。辅助轴不能与 n 平行，否则叉积退化成零向量。
+            double hx = 0.0;
+            double hy = 1.0;
+            double hz = 0.0;
+            if (Math.abs(ny) > 0.9) {
+                hx = 1.0;
+                hy = 0.0;
+            }
+            double t1x = hy * nz - hz * ny;
+            double t1y = hz * nx - hx * nz;
+            double t1z = hx * ny - hy * nx;
+            double t1len = Math.sqrt(t1x * t1x + t1y * t1y + t1z * t1z);
+            if (t1len > 1.0E-9) {
+                t1x /= t1len;
+                t1y /= t1len;
+                t1z /= t1len;
+                double t2x = ny * t1z - nz * t1y;
+                double t2y = nz * t1x - nx * t1z;
+                double t2z = nx * t1y - ny * t1x;
+                double ang = (double) rnd0 * Math.PI * 2.0;
+                double ca = Math.cos(ang);
+                double sa = Math.sin(ang);
+                double mag = scatter * Math.abs(vn);
+                rx += (t1x * ca + t2x * sa) * mag;
+                ry += (t1y * ca + t2y * sa) * mag;
+                rz += (t1z * ca + t2z * sa) * mag;
+            }
+        }
+        out[0] = rx;
+        out[1] = ry;
+        out[2] = rz;
+        return slam;
     }
 
     /** 一组力场参数的取值快照，供自检直接构造，不必生成粒子。 */

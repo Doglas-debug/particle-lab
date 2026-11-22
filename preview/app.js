@@ -3,7 +3,7 @@
 // 这个文件只做"接线"和"节奏控制"，所有物理与形状都在 forces.js / sim.js，
 // 所有像素都在 renderer.js。分开放是因为仿真要能脱离画面单独跑（判据脚本就是这么用的）。
 
-import { PointRenderer } from './renderer.js';
+import { PointRenderer, GizmoRenderer } from './renderer.js';
 import { Sim } from './sim.js';
 import { OrbitCamera } from './camera.js';
 import { SHAPES, buildShape, TICK_RATE, defaultField } from './forces.js';
@@ -39,6 +39,12 @@ const PRESETS = [
   { id: 'attractor', label: '引力点', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: true, attractorStrength: 0.6, vortexOn: false, drag: 0.96 } },
   { id: 'vortex', label: '涡流', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 1.0 } },
   { id: 'vortex-drag', label: '涡流+阻力', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 0.94 } },
+  {
+    id: 'bounce', label: '重力 + 碰撞',
+    // scatter 是「切向速度 = scatter × 入射速度」的倍数。自由落体 6 秒后入射能到
+    // 2.4 格/tick，0.8 就是 38 格/秒的横向速度，一阵就散没了 —— 0.35 才看得出「砸开」。
+    apply: { gravity: 0.02, drag: 0.998, collideOn: true, bounce: 0.45, scatter: 0.35, groundY: -10 },
+  },
   { id: 'all', label: '全部叠加', apply: { gravity: 0.02, windX: 0.01, windY: 0, windZ: 0.01, waveAmp: 0.6, waveSpeed: 0.18, attractorOn: true, attractorStrength: 0.25, vortexOn: true, vortexStrength: 0.45, vortexRadius: 8, drag: 0.96 } },
 ];
 
@@ -82,6 +88,8 @@ const LIVES = [
 
 const canvas = document.getElementById('gl');
 const renderer = new PointRenderer(canvas);
+// 地面网格与坐标轴：参考物，不是效果本身。30 格、每格 1.5 格。
+const gizmo = new GizmoRenderer(canvas, 30, 1.5);
 const sim = new Sim();
 const cam = new OrbitCamera();
 
@@ -329,6 +337,10 @@ function applyPreset(values) {
     vortexStrength: ['vortexStrength', f.vortexStrength, (v) => v.toFixed(2)],
     vortexRadius: ['vortexRadius', f.vortexRadius, (v) => v.toFixed(1)],
     drag: ['drag', f.drag, (v) => v.toFixed(3)],
+    groundY: ['groundY', f.groundY, (v) => v.toFixed(1)],
+    bounce: ['bounce', f.bounce, (v) => v.toFixed(2)],
+    scatter: ['scatter', f.scatter, (v) => v.toFixed(2)],
+    contactFriction: ['contactFriction', f.contactFriction, (v) => v.toFixed(2)],
   };
   // 全量回填、不是「只回填 values 里提到的项」：上面已经复位过了，
   // 未提到的项现在也是默认值，滑块必须跟着回到默认值。
@@ -340,11 +352,15 @@ function applyPreset(values) {
   }
   $('attractorOn').checked = f.attractorOn;
   $('vortexOn').checked = f.vortexOn;
+  $('collide').checked = f.collideOn;
   document.querySelectorAll('[data-dep="attractorOn"]').forEach((row) => {
     row.classList.toggle('off', !f.attractorOn);
   });
   document.querySelectorAll('[data-dep="vortexOn"]').forEach((row) => {
     row.classList.toggle('off', !f.vortexOn);
+  });
+  document.querySelectorAll('[data-dep="collide"]').forEach((row) => {
+    row.classList.toggle('off', !f.collideOn);
   });
   sim.clearOffsets();
 }
@@ -397,6 +413,14 @@ window.addEventListener('keydown', (e) => {
 // 提示条 6 秒后淡出
 setTimeout(() => { $('hint').style.opacity = '0'; }, 6000);
 
+// ---------------------------------------------------------------- 碰撞
+
+bindCheck('collide', (on) => { sim.field.collideOn = on; });
+bindRange('groundY', sim.field, 'groundY', (v) => `${v.toFixed(1)}`);
+bindRange('bounce', sim.field, 'bounce', (v) => v.toFixed(2));
+bindRange('scatter', sim.field, 'scatter', (v) => v.toFixed(2));
+bindRange('contactFriction', sim.field, 'contactFriction', (v) => v.toFixed(2));
+
 // ---------------------------------------------------------------- 主循环
 
 let lastTime = performance.now();
@@ -432,6 +456,8 @@ function frame(now) {
   renderer.resize(w, h, ratio);
 
   const m = cam.matrices(w / h, h);
+  // 清屏与网格都走 gizmo，粒子那套 draw 不清屏（否则会把网格擦掉）。
+  gizmo.clearAndDraw(m.mvp, sim.field.groundY);
   renderer.upload(sim.toRenderState(), { ...view, mvp: m.mvp, focal: m.focal });
   renderer.draw();
 
@@ -461,4 +487,4 @@ function updateDiag() {
 requestAnimationFrame(frame);
 
 // 把句柄挂到 window 上，方便在控制台里直接调参数做对照
-window.preview = { sim, cam, renderer, view, applyPreset, rebuild, PROFILES, PRESETS };
+window.preview = { sim, cam, renderer, gizmo, view, applyPreset, rebuild, PROFILES, PRESETS };

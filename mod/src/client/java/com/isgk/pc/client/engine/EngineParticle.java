@@ -224,6 +224,21 @@ public class EngineParticle extends Particle {
      */
     private double vortexAngle;
 
+    // ------------------------------------------------------------------ 碰撞
+
+    /** 是否开启与方块的碰撞（{@code /particlex engine collide 1}）。默认关，理由见 {@link #stepCollide}。 */
+    private boolean collideOn;
+    /** 法向反弹系数：0 完全不弹、1 完全弹性。 */
+    private double bounce = 0.4;
+    /** 切向散开幅度（相对入射法向速度的倍数）。 */
+    private double scatter = 0.6;
+    /** 贴地时切向速度每 tick 保留多少（0 = 冰面，1 = 撞上就停）。见 stepCollide 的静止接触分支。 */
+    private double contactFriction = 0.55;
+    /** 撞面响应写回的缓冲，理由同 {@link #acc}：每颗每 tick 都不能 new。 */
+    private final double[] rebound = new double[3];
+    /** 累计撞了多少次；{@code /particlex engine collide} 的判据读它。 */
+    private int hits;
+
     /** 涡流旋转后的基准位置；没有涡流时等于 {@code base*}。 */
     private double rotBaseX;
     private double rotBaseY;
@@ -444,6 +459,29 @@ public class EngineParticle extends Particle {
         this.hasVortex = false;
     }
 
+    /**
+     * 开关碰撞，并设定反弹与散开的强度。
+     *
+     * @param on      是否与方块碰撞
+     * @param bounce  法向反弹系数（0~1）
+     * @param scatter 切向散开幅度（0~4）
+     */
+    public void setCollide(boolean on, double bounce, double scatter, double contactFriction) {
+        this.contactFriction = Math.max(0.0, Math.min(1.0, contactFriction));
+        this.collideOn = on;
+        this.bounce = Math.max(0.0, Math.min(1.0, bounce));
+        this.scatter = Math.max(0.0, Math.min(4.0, scatter));
+    }
+
+    public boolean collideOn() {
+        return this.collideOn;
+    }
+
+    /** 累计撞击次数；没有碰撞时恒为 0。 */
+    public int hits() {
+        return this.hits;
+    }
+
     /** 生命周期曲线：寿命、淡入/淡出时长、首尾尺寸倍率。{@code ticks &lt; 0} 表示永生。 */
     public void setLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale) {
         this.lifeTicks = ticks;
@@ -556,9 +594,168 @@ public class EngineParticle extends Particle {
         this.velX = (this.velX + ax * this.dragFactor) * this.dragFactor;
         this.velY = (this.velY + ay * this.dragFactor) * this.dragFactor;
         this.velZ = (this.velZ + az * this.dragFactor) * this.dragFactor;
-        this.offX += this.velX;
-        this.offY += this.velY;
-        this.offZ += this.velZ;
+        if (this.collideOn) {
+            this.stepCollide();
+        } else {
+            this.offX += this.velX;
+            this.offY += this.velY;
+            this.offZ += this.velZ;
+        }
+    }
+
+    /**
+     * 带方块碰撞的位移积分。
+     *
+     * <p><b>为什么不直接调 {@code Particle.move()}</b>：那个方法里有一个
+     * {@code stoppedByCollision} 标志，垂直速度一旦被地面吃掉就置 true 且<b>永不自动清除</b>
+     * （原版粒子的设计前提是「撞到就该死了」）。我们的粒子要在地上一直弹，用它会被永久冻住。
+     * 所以只借它的裁剪函数 {@code Entity.collideBoundingBox}，状态自己管。
+     *
+     * <p><b>为什么碰撞盒要现算而不是用 {@code getBoundingBox()}</b>：渲染用的 {@code bb}
+     * 是上一次 {@code setPos} 留下的，而这一 tick 的涡流/自转已经把基准挪过了。用旧盒子裁剪，
+     * 高速自转时会出现「明明没碰到却停住」。现算一个以当前 {@code px,py,pz} 为底的小盒子最稳。
+     *
+     * <p><b>代价</b>：每次调用要分配 1 个 {@code AABB} + 2 个 {@code Vec3} + 1 个上下文对象。
+     * 两万颗 × 20 tick/s 就是每秒一百六十万次分配，所以这条默认关着，
+     * 只在「少量粒子 + 要看落地」的场景打开（{@code /particlex engine collide 1}）。
+     */
+    /** 子步的最大长度（格）。碰撞盒高度是 {@code bbHeight}，留足余量。 */
+    private static final double COLLIDE_STEP = 0.05;
+
+    /** 一 tick 最多切几段。再快就直接当穿过去，不无限细分。 */
+    private static final int COLLIDE_SUBSTEPS = 8;
+
+    /**
+     * 带碰撞的积分。
+     *
+     * <p>两件事必须分开做，混在一起会漏底（游戏内实测：重力 0.02 / 阻力 0.998 时
+     * 8 秒还正常，24 秒后 bbox 高度从 1.0 涨到 275，整团沉到 y=-4400）：
+     *
+     * <ol>
+     *   <li><b>子步进</b>：一 tick 的位移按 {@link #COLLIDE_STEP} 切段。
+     *       {@code collideBoundingBox} 只处理「从当前盒扫到目标盒」这一段，
+     *       速度到 0.4 格/tick 以上时端点可能已经跨过一整个方块，扫掠盒却不相交，
+     *       于是直接穿过去。</li>
+     *   <li><b>穿进去之后要能出来</b>：它只挡「移动」，不负责把已经在实体里的粒子推出去。
+     *       所以每 tick 先做一次向上探测，已经陷在方块里就顶到方块顶面。</li>
+     * </ol>
+     */
+    private void stepCollide() {
+        double speed = Math.sqrt(this.velX * this.velX
+                + this.velY * this.velY + this.velZ * this.velZ);
+        int steps = (int) Math.ceil(speed / COLLIDE_STEP);
+        if (steps < 1) {
+            steps = 1;
+        } else if (steps > COLLIDE_SUBSTEPS) {
+            steps = COLLIDE_SUBSTEPS;
+        }
+        double stepX = this.velX / steps;
+        double stepY = this.velY / steps;
+        double stepZ = this.velZ / steps;
+
+        boolean touched = false;
+        double nx = 0.0;
+        double ny = 0.0;
+        double nz = 0.0;
+        double impactX = this.velX;
+        double impactY = this.velY;
+        double impactZ = this.velZ;
+
+        // 每 tick 只做一次：这是「已经陷进去」的补救，不是每个子步都要做的常规检测。
+        // 放进循环里最多会跑 8 次 × 600 颗 = 4800 次方块查询/tick。
+        this.escapeIfEmbedded();
+        for (int s = 0; s < steps; s++) {
+            double px = this.rotBaseX + this.offX;
+            double py = this.rotBaseY + this.offY;
+            double pz = this.rotBaseZ + this.offZ;
+            double hw = this.bbWidth * 0.5;
+            net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
+                    px - hw, py, pz - hw, px + hw, py + this.bbHeight, pz + hw);
+            net.minecraft.world.phys.Vec3 clipped = net.minecraft.world.entity.Entity.collideBoundingBox(
+                    net.minecraft.world.phys.shapes.CollisionContext.positionContext(py),
+                    new net.minecraft.world.phys.Vec3(stepX, stepY, stepZ),
+                    box, this.level, java.util.List.of());
+            this.offX += clipped.x;
+            this.offY += clipped.y;
+            this.offZ += clipped.z;
+
+            if (Math.abs(clipped.y - stepY) > 1.0E-9) {
+                ny = stepY < 0.0 ? 1.0 : -1.0;
+                touched = true;
+            }
+            if (Math.abs(clipped.x - stepX) > 1.0E-9) {
+                nx = stepX < 0.0 ? 1.0 : -1.0;
+                touched = true;
+            }
+            if (Math.abs(clipped.z - stepZ) > 1.0E-9) {
+                nz = stepZ < 0.0 ? 1.0 : -1.0;
+                touched = true;
+            }
+            if (touched) {
+                impactX = this.velX;
+                impactY = this.velY;
+                impactZ = this.velZ;
+                break;
+            }
+        }
+
+        double nlen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nlen < 0.5) {
+            // 一个轴都没裁掉 = 这一 tick 没撞到，速度原样留着继续飞。
+            return;
+        }
+        // 静止门限：贴地的粒子每 tick 会被重力加上一个 gravityAccel 的法向速度，
+        // 取它的 2.5 倍，就能把「停在地上抖动」与「真的砸下来」分开。重力为 0 时用常量兜底。
+        double minSlam = Math.max(0.02, Math.abs(this.gravityAccel) * 2.5);
+        double slam = EngineForces.bounceVelocity(this.rebound, impactX, impactY, impactZ,
+                nx / nlen, ny / nlen, nz / nlen,
+                this.bounce, this.scatter, this.contactFriction, minSlam,
+                this.random.nextFloat(), this.random.nextFloat());
+        this.velX = this.rebound[0];
+        this.velY = this.rebound[1];
+        this.velZ = this.rebound[2];
+        if (slam > 0.0) {
+            this.hits++;
+        }
+    }
+
+    /**
+     * 已经陷进方块里的话，把自己顶到方块顶面。
+     *
+     * <p>扫掠碰撞只保证「不会走进去」，不保证「不会在里面」。一旦因为浮点误差或
+     * 极端速度陷进去，后续每个 tick 的扫掠都从方块内部开始，粒子就永久卡在下面。
+     * 这里向上找 3 格，找到第一个不相交的高度就把 {@code offY} 抬上去。
+     */
+    private void escapeIfEmbedded() {
+        double px = this.rotBaseX + this.offX;
+        double py = this.rotBaseY + this.offY;
+        double pz = this.rotBaseZ + this.offZ;
+        double hw = this.bbWidth * 0.5;
+        if (!this.intersectsBlock(px, py, pz, hw)) {
+            return;
+        }
+        for (double lift = 0.05; lift <= 3.0; lift += 0.05) {
+            if (!this.intersectsBlock(px, py + lift, pz, hw)) {
+                this.offY += lift;
+                if (this.velY < 0.0) {
+                    this.velY = 0.0;
+                }
+                return;
+            }
+        }
+    }
+
+    /** 以 {@code (px, py, pz)} 为底面中心的碰撞盒是否与任何方块相交。 */
+    private boolean intersectsBlock(double px, double py, double pz, double hw) {
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
+                px - hw, py + 1.0E-4, pz - hw, px + hw, py + this.bbHeight, pz + hw);
+        for (net.minecraft.world.phys.shapes.VoxelShape shape : this.level.getBlockCollisionsFromContext(
+                net.minecraft.world.phys.shapes.CollisionContext.positionContext(py), box)) {
+            if (!shape.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 当前沿世界上方的正弦位移（格）。见 {@link EngineForces#waveOffset} 里为什么不是加速度。 */
@@ -575,7 +772,7 @@ public class EngineParticle extends Particle {
     private boolean forceActive() {
         return this.gravityAccel != 0.0 || this.dragFactor != 1.0
                 || this.windX != 0.0 || this.windY != 0.0 || this.windZ != 0.0
-                || this.hasAttractor || this.hasVortex;
+                || this.hasAttractor || this.hasVortex || this.collideOn;
     }
 
     /** 力场当前的速度（诊断用：可加性验证直接读它）。 */
@@ -756,7 +953,8 @@ public class EngineParticle extends Particle {
         if (this.forceActive() || this.expression != null) {
             this.stepForces();
         }
-        if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit || this.waveAccel != 0.0) {
+        if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit
+                || this.waveAccel != 0.0 || this.collideOn) {
             // 有涡流时用旋转后的基准（涡流转的是基准，不是偏移，理由见 updateVortex）。
             // 没有涡流时必须读 base：自转/轨道每 tick 重写 base，而 rotBase 只在
             // stepForces 里同步 —— 只开自转、不开涡流时 stepForces 根本不跑，

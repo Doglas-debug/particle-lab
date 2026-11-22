@@ -136,6 +136,168 @@ void main() {
 }
 `;
 
+// ------------------------------------------------------------------ 地面与坐标轴
+
+const GRID_VERT = `
+attribute vec3 a_pos;
+attribute vec4 a_rgb;
+
+uniform mat4 u_mvp;
+
+varying vec4 v_rgb;
+
+void main() {
+  gl_Position = u_mvp * vec4(a_pos, 1.0);
+  v_rgb = a_rgb;
+}
+`;
+
+const GRID_FRAG = `
+precision mediump float;
+varying vec4 v_rgb;
+void main() {
+  gl_FragColor = v_rgb;
+}
+`;
+
+/**
+ * 地面网格 + 坐标轴。
+ *
+ * 粒子那套 program 只画 GL_POINTS、关深度、加法混合 —— 拿它画线会把网格加亮成一团光，
+ * 所以单独一套：普通 alpha 混合，在粒子之前画。
+ *
+ * 为什么要画这个：没有参考物的话，「重力往下掉」在画面上根本看不出来 —— 一团光点
+ * 整体平移，视觉上是分辨不了的。有了 y=0 的网格，颗粒穿过去、弹起来才有相对运动；
+ * 三根轴让人一眼看出哪边是上、哪边是前。
+ */
+export class GizmoRenderer {
+  constructor(canvas, extent, step) {
+    this.ok = false;
+    this.extent = extent;
+    this.step = step;
+    this.builtY = NaN;
+
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false })
+      || canvas.getContext('webgl', { antialias: true, alpha: false });
+    if (!gl) return;
+    this.gl = gl;
+
+    const vs = compile(gl, gl.VERTEX_SHADER, GRID_VERT);
+    const fs = compile(gl, gl.FRAGMENT_SHADER, GRID_FRAG);
+    if (!vs || !fs) return;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.error('grid link failed', gl.getProgramInfoLog(prog));
+      return;
+    }
+    this.prog = prog;
+    this.locPos = gl.getAttribLocation(prog, 'a_pos');
+    this.locRgb = gl.getAttribLocation(prog, 'a_rgb');
+    this.locMvp = gl.getUniformLocation(prog, 'u_mvp');
+
+    this.buf = gl.createBuffer();
+    this.ok = true;
+  }
+
+  /**
+   * 按当前地面高度重建顶点。
+   *
+   * 颜色上做了区分：轴线是 RGB 三色（X 红 / Y 绿 / Z 蓝），其余网格是冷灰蓝，
+   * 按离原点的远近轻微变淡 —— 远处不至于糊成一片，这是纯观感。
+   */
+  rebuild(groundY) {
+    const out = [];
+    const E = this.extent;
+    const S = this.step;
+    const grid = [0.16, 0.21, 0.30, 0.55];
+    const gridFar = [0.10, 0.13, 0.20, 0.26];
+    const y = groundY;
+
+    const push = (x, yy, z, c) => out.push(x, yy, z, c[0], c[1], c[2], c[3]);
+
+    for (let d = -E; d <= E + 1e-9; d += S) {
+      // 与轴线重合的两根不画成网格色，留给轴
+      if (Math.abs(d) < 1e-6) continue;
+      const c = Math.abs(d) > E * 0.6 ? gridFar : grid;
+      push(-E, y, d, c);
+      push(E, y, d, c);
+      push(d, y, -E, c);
+      push(d, y, E, c);
+    }
+
+    // 三根轴：X 红、Y 绿、Z 蓝。Y 轴是竖的，用来判断哪边是「上面」。
+    const ax = [0.92, 0.35, 0.38, 0.95];
+    const ay = [0.45, 0.90, 0.50, 0.95];
+    const az = [0.38, 0.55, 0.95, 0.95];
+    push(-E, y, 0, ax); push(E, y, 0, ax);
+    push(0, y, -E, az); push(0, y, E, az);
+    push(0, y, 0, ay); push(0, y + Math.min(E, 12), 0, ay);
+
+    // 地面边框：让人看出「地面到这儿为止」
+    const edge = [0.30, 0.36, 0.48, 0.70];
+    push(-E, y, -E, edge); push(E, y, -E, edge);
+    push(E, y, -E, edge); push(E, y, E, edge);
+    push(E, y, E, edge); push(-E, y, E, edge);
+    push(-E, y, E, edge); push(-E, y, -E, edge);
+
+    const gl = this.gl;
+    this.verts = new Float32Array(out);
+    this.count = out.length / 7;   // x y z r g b a
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.verts, gl.STATIC_DRAW);
+    this.builtY = y;
+  }
+
+  /**
+   * 清屏并画网格。清屏放在这里而不是粒子那边，是因为网格必须比粒子先画；
+   * 谁先画谁清屏，否则后画的那一方会把先画的擦掉。
+   */
+  clearAndDraw(mvp, groundY) {
+    if (!this.ok) return;
+    const gl = this.gl;
+    gl.clearColor(0.016, 0.020, 0.035, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.draw(mvp, groundY);
+  }
+
+  /** @param mvp 与粒子同一套相机矩阵，否则网格和粒子对不上 */
+  draw(mvp, groundY) {
+    if (!this.ok) return;
+    if (groundY !== this.builtY) this.rebuild(groundY);
+    const gl = this.gl;
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.locMvp, false, mvp);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    const S = 7 * 4;
+    gl.enableVertexAttribArray(this.locPos);
+    gl.vertexAttribPointer(this.locPos, 3, gl.FLOAT, false, S, 0);
+    gl.enableVertexAttribArray(this.locRgb);
+    gl.vertexAttribPointer(this.locRgb, 4, gl.FLOAT, false, S, 12);
+
+    // 网格用普通 alpha 混合：加法混合会把网格线叠成亮条，而它只是参考物。
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.LINES, 0, this.count);
+    // 切回粒子要用的加法混合
+    gl.blendFunc(gl.ONE, gl.ONE);
+  }
+}
+
+function compile(gl, type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    console.error('grid shader', gl.getShaderInfoLog(sh), src);
+    return null;
+  }
+  return sh;
+}
+
 /** 每个点占多少个 float：x y z size r g b a = 8 */
 const STRIDE = 8;
 const MAX_POINTS = 120000;
@@ -246,9 +408,7 @@ export class PointRenderer {
     const gl = this.gl;
     const v = this.view;
 
-    gl.clearColor(0.016, 0.020, 0.035, 1.0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
+    // 不清屏：网格已经先画过了（app.js 里 gizmo.clearAndDraw 负责清 + 画地面）。
     gl.useProgram(this.prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * STRIDE);

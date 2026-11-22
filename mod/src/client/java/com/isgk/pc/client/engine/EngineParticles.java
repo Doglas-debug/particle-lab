@@ -189,6 +189,31 @@ public final class EngineParticles {
     }
 
     /**
+     * 给全场粒子开关碰撞。{@code bounce} 是法向反弹系数、{@code scatter} 是切向散开幅度。
+     *
+     * <p>代价见 {@link EngineParticle#stepCollide}：每颗每 tick 要分配几个对象，
+     * 上万颗时建议只在验证时打开。
+     */
+    public static int applyCollide(boolean on, double bounce, double scatter, double contactFriction) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setCollide(on, bounce, scatter, contactFriction));
+    }
+
+    /** 全场累计撞击次数；没有粒子时返回 -1。 */
+    public static int totalHits() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return -1;
+        }
+        int[] sum = new int[]{0};
+        group.forEach(p -> sum[0] += p.hits());
+        return sum[0];
+    }
+
+    /**
      * 涡流，轴过 {@code pivot} 且只作用于 {@code radius} 内的粒子 —— 让一组涡流只卷一个形状。
      *
      * <p>没有这道半径过滤的话，展示墙上六个形状会被同一个涡流一起卷走；
