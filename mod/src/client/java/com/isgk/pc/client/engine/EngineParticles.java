@@ -923,7 +923,9 @@ public final class EngineParticles {
             Map.entry("ball", new PrimDef(new String[]{"ball"}, new double[]{1.0}, 0.008, AXIS_WORLD)),
             Map.entry("wave", new PrimDef(new String[]{"wave"}, new double[]{1.0}, 0.0, AXIS_WORLD)),
             Map.entry("crystal", new PrimDef(new String[]{"cube", "tetra"},
-                    new double[]{0.6, 0.4}, 0.012, AXIS_WORLD)));
+                    new double[]{0.6, 0.4}, 0.012, AXIS_WORLD)),
+            Map.entry("heart3d", new PrimDef(new String[]{"heart3d"}, new double[]{1.0}, 0.006, AXIS_WORLD)),
+            Map.entry("star3d", new PrimDef(new String[]{"star3d"}, new double[]{1.0}, 0.008, AXIS_WORLD)));
 
     /**
      * 每种形状一个基准 salt：共用一条哈希序列的话，十种形状的抖动与厚度会一模一样
@@ -933,7 +935,7 @@ public final class EngineParticles {
             Map.entry("circle", 300), Map.entry("triangle", 310), Map.entry("pentagon", 320),
             Map.entry("sine", 330), Map.entry("cube", 340), Map.entry("tetra", 350),
             Map.entry("torus", 360), Map.entry("ball", 370), Map.entry("wave", 380),
-            Map.entry("crystal", 390));
+            Map.entry("crystal", 390), Map.entry("heart3d", 400), Map.entry("star3d", 410));
 
     /**
      * 尺寸相对 0.062 的倍率，与 {@code preview/forces.js} 的 {@code SIZE_BY_KIND}
@@ -943,7 +945,8 @@ public final class EngineParticles {
             Map.entry("circle", 0.786f), Map.entry("triangle", 0.786f), Map.entry("pentagon", 0.786f),
             Map.entry("sine", 0.714f), Map.entry("cube", 0.714f), Map.entry("tetra", 0.714f),
             Map.entry("torus", 0.643f), Map.entry("ball", 0.857f), Map.entry("wave", 0.786f),
-            Map.entry("crystal", 0.714f));
+            Map.entry("crystal", 0.714f),
+            Map.entry("heart3d", 0.714f), Map.entry("star3d", 0.714f));
 
     public static int countManaged() {
         EngineParticleGroup group = EngineParticleGroup.current();

@@ -53,7 +53,7 @@ public final class EnumArgumentType implements ArgumentType<String> {
     public static EnumArgumentType shapeKind() {
         return new EnumArgumentType("argument.shape.kind.invalid",
                 List.of("circle", "triangle", "pentagon", "sine", "cube", "tetra",
-                        "torus", "ball", "wave", "crystal"));
+                        "torus", "ball", "wave", "crystal", "heart3d", "star3d"));
     }
 
     /** 生命周期缓动曲线：{@code /particlex engine life ... <curve>} 的选项。 */

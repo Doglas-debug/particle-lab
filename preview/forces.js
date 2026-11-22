@@ -371,6 +371,8 @@ export const SHAPES = [
   { id: 'ball', label: '实心球', hint: '体积均匀，不是壳' },
   { id: 'wave', label: '波面', hint: '网格 × 正弦，参数化组合' },
   { id: 'crystal', label: '水晶', hint: '立方体 60% + 三棱锥 40%，份额组合' },
+  { id: 'heart3d', label: '立体心形', hint: '心形绕 Y 轴旋转，侧视压扁 0.55' },
+  { id: 'star3d', label: '立体星形', hint: '五角星挤出成宝石，中部厚尖部薄' },
 ];
 
 // ---------------------------------------------------------------- 图元
@@ -483,6 +485,61 @@ const PRIMS = {
     return Math.min(1, Math.abs(y) / (radius * 0.42));
   },
 
+  heart3d: (i, n, radius, rnd, out) => {
+    // 心形垫：在平面心形上沿 z 鼓起，厚度随「离轮廓的远近」收成 0。
+    // 注意**不能**用绕 Y 轴旋转 —— 旋转体做出来正视图是水滴：顶部凹口在 y 方向上
+    // 被 phi 抹平了（每个 y 只剩「最大半径」这一个宽度）。要让凹口留着，只能鼓起。
+    const t = (i / n) * Math.PI * 2;
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    const nx = hx / 16;
+    const ny = (hy + 2.4) / 16;
+    // 七成五压轮廓、两成五铺面内；s 既是「离轮廓多远」，也是厚度的自变量。
+    const s = i % 100 < 75 ? 0.97 + 0.03 * rnd() : 0.45 + 0.50 * Math.sqrt(rnd());
+    const cx = 0.0, cy = -0.22;
+    const lx = (cx + (nx - cx) * s) * radius;
+    const ly = (cy + (ny - cy) * s) * radius;
+    const thick = radius * 0.40 * Math.sqrt(Math.max(0, 1 - s * s));
+    out[0] = lx;
+    out[1] = ly;
+    out[2] = i % 100 < 75 ? (rnd() < 0.5 ? -1 : 1) * thick : (rnd() * 2 - 1) * thick;
+    return Math.min(1, Math.hypot(lx, ly) / radius);
+  },
+
+  star3d: (i, n, radius, rnd, out) => {
+    // 五角星沿 z 挤出成宝石：中部厚、五个尖收到 0（厚度按 sqrt(1-r²) 收）。
+    const k = 5;
+    const s2 = (Math.PI * 2) / k;
+    const h = s2 / 2;
+    const inner = 0.30;
+    const pick = rnd() * 2 * k;
+    const edgeIdx = Math.floor(pick);
+    const u = pick - edgeIdx;
+    const outwardFirst = edgeIdx % 2 === 0;
+    const a1 = Math.floor(edgeIdx / 2) * s2 + (outwardFirst ? 0 : h);
+    const a2 = a1 + h;
+    const r1 = outwardFirst ? 1 : inner;
+    const r2 = outwardFirst ? inner : 1;
+    const bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
+    const by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
+    const rr0 = Math.hypot(bx, by);
+    const a = Math.atan2(by, bx);
+    const thick = radius * 0.26 * Math.sqrt(Math.max(0, 1 - rr0 * rr0));
+    let rr, zz;
+    if (i % 10 < 7) {
+      rr = radius * rr0 * (0.97 + 0.03 * rnd());
+      zz = (rnd() < 0.5 ? -1 : 1) * thick * (0.9 + 0.1 * rnd());
+    } else {
+      const f = 0.35 + 0.65 * Math.cbrt(rnd());
+      rr = radius * rr0 * f;
+      zz = (rnd() * 2 - 1) * thick * f;
+    }
+    out[0] = Math.cos(a) * rr;
+    out[1] = Math.sin(a) * rr;
+    out[2] = zz;
+    return Math.min(1, rr0);
+  },
+
   cube: (i, n, radius, rnd, out) => wireAt(CUBE_VERTS, CUBE_EDGES, i, n, radius, rnd, out),
   tetra: (i, n, radius, rnd, out) => wireAt(TETRA_VERTS, TETRA_EDGES, i, n, radius, rnd, out),
 
@@ -539,6 +596,9 @@ const SHAPE_DEFS = {
   ball: { prims: [['ball', 1]], spin: 0.008 },
   wave: { prims: [['wave', 1]], spin: 0 },
   crystal: { prims: [['cube', 0.6], ['tetra', 0.4]], spin: 0.012 },
+  // 立体版：绕世界 Y 自转（图元分支会自动把 (x,z) 换成 (半径, 角度)）。
+  heart3d: { prims: [['heart3d', 1]], spin: 0.006 },
+  star3d: { prims: [['star3d', 1]], spin: 0.008 },
 };
 
 // 每个新形状一个独立种子，否则十种形状共用同一条随机序列，
@@ -546,6 +606,7 @@ const SHAPE_DEFS = {
 const KIND_SEED = {
   circle: 0, triangle: 1, pentagon: 2, sine: 3, cube: 4,
   tetra: 5, torus: 6, ball: 7, wave: 8, crystal: 9,
+  heart3d: 10, star3d: 11,
 };
 
 // 单颗世界半径。线状形状点要更小，否则轮廓被点本身糊成粗带。
@@ -553,6 +614,7 @@ const SIZE_BY_KIND = {
   heart: 0.055, star: 0.055, nebula: 0.050,
   circle: 0.055, triangle: 0.055, pentagon: 0.055, sine: 0.050,
   cube: 0.050, tetra: 0.050, torus: 0.045, ball: 0.060, wave: 0.055, crystal: 0.050,
+  heart3d: 0.050, star3d: 0.050,
 };
 
 /**

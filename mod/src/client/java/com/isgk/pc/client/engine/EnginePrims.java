@@ -181,6 +181,72 @@ final class EnginePrims {
         return Math.min(1.0, Math.hypot(x, z) / radius);
     }
 
+    /**
+     * 立体心形：心形垫 —— 平面心形沿 z 鼓起，厚度随「离轮廓的远近」收成 0。
+     *
+     * <p>不能做成绕 Y 轴旋转：旋转体每个 y 只剩一个「最大半径」宽度，顶部凹口会被
+     * 抹平，正视图变成水滴。要让凹口留着，只能沿 z 鼓起。
+     */
+    static double heart3d(int i, int n, double radius, int salt, double[] out) {
+        double t = ((double) i / n) * TAU;
+        double hx = 16.0 * Math.pow(Math.sin(t), 3.0);
+        double hy = 13.0 * Math.cos(t) - 5.0 * Math.cos(2.0 * t)
+                - 2.0 * Math.cos(3.0 * t) - Math.cos(4.0 * t);
+        double nx = hx / 16.0;
+        double ny = (hy + 2.4) / 16.0;
+        boolean shell = i % 100 < 75;
+        double s = shell
+                ? 0.97 + 0.03 * EngineParticles.noise(i, salt)
+                : 0.45 + 0.50 * Math.sqrt(EngineParticles.noise(i, salt));
+        double cy = -0.22;
+        double lx = nx * s * radius;
+        double ly = (cy + (ny - cy) * s) * radius;
+        double thick = radius * 0.40 * Math.sqrt(Math.max(0.0, 1.0 - s * s));
+        double z = shell
+                ? (EngineParticles.noise(i, salt + 1) < 0.5 ? -1.0 : 1.0) * thick
+                : (EngineParticles.noise(i, salt + 2) * 2.0 - 1.0) * thick;
+        out[0] = lx;
+        out[1] = ly;
+        out[2] = z;
+        return Math.min(1.0, Math.hypot(lx, ly) / radius);
+    }
+
+    /** 立体星形：五角星沿 z 挤出成宝石，中部厚、五个尖收到 0（厚度 ∝ √(1−r²)）。 */
+    static double star3d(int i, int n, double radius, int salt, double[] out) {
+        int k = 5;
+        double s2 = TAU / k;
+        double h = s2 / 2.0;
+        double inner = 0.30;
+        double pick = EngineParticles.noise(i, salt) * 2.0 * k;
+        int edgeIdx = (int) Math.floor(pick);
+        double u = pick - edgeIdx;
+        boolean outwardFirst = edgeIdx % 2 == 0;
+        double a1 = Math.floor(edgeIdx / 2.0) * s2 + (outwardFirst ? 0.0 : h);
+        double a2 = a1 + h;
+        double r1 = outwardFirst ? 1.0 : inner;
+        double r2 = outwardFirst ? inner : 1.0;
+        double bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
+        double by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
+        double rr0 = Math.hypot(bx, by);
+        double a = Math.atan2(by, bx);
+        double thick = radius * 0.26 * Math.sqrt(Math.max(0.0, 1.0 - rr0 * rr0));
+        double rr;
+        double zz;
+        if (i % 10 < 7) {
+            rr = radius * rr0 * (0.97 + 0.03 * EngineParticles.noise(i, salt + 1));
+            zz = (EngineParticles.noise(i, salt + 2) < 0.5 ? -1.0 : 1.0)
+                    * thick * (0.9 + 0.1 * EngineParticles.noise(i, salt + 3));
+        } else {
+            double f = 0.35 + 0.65 * Math.cbrt(EngineParticles.noise(i, salt + 4));
+            rr = radius * rr0 * f;
+            zz = (EngineParticles.noise(i, salt + 5) * 2.0 - 1.0) * thick * f;
+        }
+        out[0] = Math.cos(a) * rr;
+        out[1] = Math.sin(a) * rr;
+        out[2] = zz;
+        return Math.min(1.0, rr0);
+    }
+
     /** 按名字分派。返回该给的颜色参数 polar ∈ [0,1]。 */
     static double prim(String id, int i, int n, double radius, int salt, double[] out) {
         return switch (id) {
@@ -193,6 +259,8 @@ final class EnginePrims {
             case "torus" -> torus(i, n, radius, salt, out);
             case "ball" -> ball(i, n, radius, salt, out);
             case "wave" -> wave(i, n, radius, salt, out);
+            case "heart3d" -> heart3d(i, n, radius, salt, out);
+            case "star3d" -> star3d(i, n, radius, salt, out);
             default -> {
                 out[0] = 0.0;
                 out[1] = 0.0;

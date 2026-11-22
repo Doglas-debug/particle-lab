@@ -310,6 +310,96 @@ console.log('\n=== 水晶：份额切片切得准 ===');
   ok(`后 ${n - split} 颗（40%）全在三棱锥棱上`, tetraWorst < R * 0.02, `最大偏离 ${tetraWorst.toFixed(3)}`);
 }
 
+console.log('=== 立体心形 / 立体星形 ===');
+{
+  const g = buildShape('heart3d', N, R);
+  let x0 = 1e9, x1 = -1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < N; i++) {
+    const [x, y, z] = at(g, i);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  // 设计值：厚度 = 0.40R·√(1−s²)，最厚处 s≈0.45 → z 跨度 ≈ 0.72R，对 x 跨度 ≈ 2R 得 0.36。
+  // 判据给区间而不是精确值：换采样密度时 z 跨度会有几个百分点的抖动。
+  const ratio = (z1 - z0) / (x1 - x0);
+  ok('立体心形 有厚度（z/x ∈ [0.26, 0.44]）', ratio > 0.26 && ratio < 0.44, `实测 ${ratio.toFixed(3)}`);
+
+  // 正视图仍是心形：顶部中间凹下去、两侧瓣更高。
+  // 这一步是**旋转体做不到的** —— 旋转体每个 y 只剩最大半径，凹口会被抹平。
+  const topOf = (lo, hi) => {
+    let m = -1e9;
+    for (let i = 0; i < N; i++) {
+      const [x, y] = at(g, i);
+      const ax = Math.abs(x);
+      if (ax >= lo && ax <= hi) m = Math.max(m, y);
+    }
+    return m;
+  };
+  const mid = topOf(0, 0.12 * R);
+  const lobe = topOf(0.18 * R, 0.32 * R);
+  ok('立体心形 顶部凹口仍在（中缝低于两瓣）', lobe - mid > 0.10 * R,
+    `中缝 ${mid.toFixed(2)} 两瓣 ${lobe.toFixed(2)}`);
+
+  let lowY = 1e9, lowX = 0;
+  for (let i = 0; i < N; i++) {
+    const [x, y] = at(g, i);
+    if (y < lowY) { lowY = y; lowX = Math.abs(x); }
+  }
+  ok('立体心形 底尖在中轴上', lowX < 0.12 * R, `|x|=${lowX.toFixed(2)}`);
+
+  let inner = 0;
+  for (let i = 0; i < N; i++) {
+    const [x, y, z] = at(g, i);
+    if (Math.hypot(x, y, z) < 0.55 * R) inner++;
+  }
+  ok('立体心形 内部有填充', inner / N > 0.06, `半径<0.55R 占 ${((inner / N) * 100).toFixed(1)}%`);
+
+  let mz = 0;
+  for (let i = 0; i < N; i++) mz += at(g, i)[2];
+  mz /= N;
+  ok('立体心形 z 方向对称', Math.abs(mz) < 0.02 * R, `均值 ${mz.toFixed(4)}`);
+}
+
+{
+  const g = buildShape('star3d', N, R);
+  const s = sidesOf(g, N, R);
+  ok('立体星形 尖数 = 5', s.runs === 5, `实测 ${s.runs} 段 · med=${s.med.toFixed(2)} peak=${s.hi.toFixed(2)}`);
+
+  // 厚度随半径收：分 6 个环带量 z 跨度，必须单调递减，且尖端不到最厚处的三分之一。
+  // （椭圆透镜 profile 在 r→R 处衰减得比线性慢，所以「尖部很薄」要看好几个带，
+  //  只看 0.85R 以上会把 0.9R 处仍有 44% 厚度的情况算成失败。）
+  const zSpread = (lo, hi) => {
+    let a = 1e9, b = -1e9, n = 0;
+    for (let i = 0; i < N; i++) {
+      const [x, y, z] = at(g, i);
+      const r = Math.hypot(x, y);
+      if (r >= lo * R && r < hi * R) { a = Math.min(a, z); b = Math.max(b, z); n++; }
+    }
+    return n ? b - a : NaN;
+  };
+  const bands = [[0.2, 0.4], [0.4, 0.6], [0.6, 0.8], [0.8, 0.9], [0.9, 0.95], [0.95, 1.01]];
+  const spreads = bands.map(([lo, hi]) => zSpread(lo, hi));
+  let monotone = true;
+  for (let k = 1; k < spreads.length; k++) {
+    if (!(spreads[k] <= spreads[k - 1] + 0.05)) monotone = false;
+  }
+  ok('立体星形 厚度随半径单调递减', monotone, spreads.map((v) => v.toFixed(2)).join(' → '));
+  ok('立体星形 尖端不到最厚处的三分之一',
+    spreads[spreads.length - 1] < spreads[0] * 0.35,
+    `尖端 ${spreads[spreads.length - 1].toFixed(2)} / 最厚 ${spreads[0].toFixed(2)}`);
+
+  let mz = 0, zmax = 0;
+  for (let i = 0; i < N; i++) {
+    const z = at(g, i)[2];
+    mz += z;
+    zmax = Math.max(zmax, Math.abs(z));
+  }
+  mz /= N;
+  ok('立体星形 z 方向对称', Math.abs(mz) < 0.02 * R, `均值 ${mz.toFixed(4)}`);
+  ok('立体星形 有实际厚度', zmax > 0.12 * R, `半厚 ${zmax.toFixed(2)}`);
+}
+
 console.log('\n=== 种子隔离 ===');
 {
   const a = buildShape('cube', 500, R);

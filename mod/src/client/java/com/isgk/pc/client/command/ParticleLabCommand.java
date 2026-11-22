@@ -1320,6 +1320,8 @@ public final class ParticleLabCommand {
             case "ball" -> "实心球（体积均匀，自转）";
             case "wave" -> "波面（网格 × 正弦）";
             case "crystal" -> "水晶（立方体 60% + 三棱锥 40%，自转）";
+            case "heart3d" -> "立体心形（心形垫，沿 z 鼓起，自转）";
+            case "star3d" -> "立体星形（五角星挤出成宝石，自转）";
             default -> kind;
         };
     }
