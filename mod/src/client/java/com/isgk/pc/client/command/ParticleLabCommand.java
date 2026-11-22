@@ -752,6 +752,44 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0), 12.0)))
                                 .executes(ctx -> applyVortex(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40), 4.0, 12.0)));
+        LiteralArgumentBuilder<FabricClientCommandSource> zone =
+                ClientCommands.literal("zone")
+                        .then(ClientCommands.literal("off").executes(ctx -> applyZoneOff()))
+                        .then(ClientCommands.literal("at")
+                                .then(ClientCommands.argument("x",
+                                                DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                        .then(ClientCommands.argument("y",
+                                                        DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                                .then(ClientCommands.argument("z",
+                                                                DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                                        .then(ClientCommands.argument("radius",
+                                                                        DefaultedArgumentType.DoubleArg.of(0.5, 60.0, 8.0))
+                                                                .then(ClientCommands.argument("soft",
+                                                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
+                                                                        .executes(ctx -> applyZoneAt(
+                                                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                                                DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                                                DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0),
+                                                                                DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
+                                                                                DefaultedArgumentType.DoubleArg.get(ctx, "soft", 0.35))))
+                                                                .executes(ctx -> applyZoneAt(
+                                                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                                        DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                                        DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0),
+                                                                        // 必须从 ctx 取：写死 8.0 会让 `zone at x y z 0.6` 静默用 8 格，
+                                                                        // 实测表现为「球心偏半边了还是整团在掉」，看着像作用域没生效。
+                                                                        DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
+                                                                        0.35)))))))
+                        .then(ClientCommands.argument("radius",
+                                        DefaultedArgumentType.DoubleArg.of(0.5, 60.0, 8.0))
+                                .then(ClientCommands.argument("soft",
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
+                                        .executes(ctx -> applyZoneHere(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "soft", 0.35))))
+                                .executes(ctx -> applyZoneHere(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0), 0.35)));
+
         LiteralArgumentBuilder<FabricClientCommandSource> forces =
                 ClientCommands.literal("forces")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -1043,7 +1081,7 @@ public final class ParticleLabCommand {
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
-                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(forces)
+                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
@@ -1089,6 +1127,30 @@ public final class ParticleLabCommand {
     }
 
     /** 竖直涡流，轴过这团粒子自己的中心；{@code reach} 限制只卷这一团。 */
+    /** 作用域球心放在视线前方 6 格，与 attract 同一套取点方式。 */
+    private static int applyZoneHere(double radius, double soft) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            ClientMessages.warn("不在世界里。");
+            return 0;
+        }
+        Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+        return applyZoneAt(center.x, center.y, center.z, radius, soft);
+    }
+
+    private static int applyZoneAt(double x, double y, double z, double radius, double soft) {
+        int n = EngineParticles.setZone(new Vec3(x, y, z), radius, soft);
+        ClientMessages.info(String.format(
+                "力场作用域 球心 %.2f,%.2f,%.2f 半径 %.2f 软边 %.2f，作用到 %d 颗", x, y, z, radius, soft, n));
+        return n;
+    }
+
+    private static int applyZoneOff() {
+        int n = EngineParticles.clearZone();
+        ClientMessages.info("力场作用域已关闭（恢复全场），处理 " + n + " 颗");
+        return n;
+    }
+
     private static int applyVortex(double strength, double radius, double reach) {
         Vec3 pivot = EngineParticles.centerOf();
         if (pivot == null) {

@@ -204,6 +204,14 @@ public class EngineParticle extends Particle {
     private double vortexPivotZ;
     private boolean hasVortex;
 
+    // 力场作用域：整组力场（重力/风/引力/涡流）只在这个球里生效。radius <= 0 = 不限。
+    private boolean zoneOn;
+    private double zoneX;
+    private double zoneY;
+    private double zoneZ;
+    private double zoneRadius;
+    private double zoneSoft;
+
     /**
      * 加速度复用缓冲区。
      *
@@ -395,6 +403,21 @@ public class EngineParticle extends Particle {
         this.wavePhase = phase;
     }
 
+    /**
+     * 力场作用域：整组力场只在以 (x,y,z) 为心、{@code radius} 为半径的球内生效。
+     *
+     * <p>{@code on} 为假或 {@code radius <= 0} 时不限范围（原来的全场行为）。
+     * 球内最外圈 {@code soft} 比例的厚度里按 smoothstep 衰减到 0，避免力在边界上突变。
+     */
+    public void setZone(boolean on, double x, double y, double z, double radius, double soft) {
+        this.zoneOn = on;
+        this.zoneX = x;
+        this.zoneY = y;
+        this.zoneZ = z;
+        this.zoneRadius = radius;
+        this.zoneSoft = Math.max(0.0, Math.min(1.0, soft));
+    }
+
     /** 点吸引/排斥：{@code strength} 为正时被吸过去，为负时被推开。 */
     public void setAttractor(double x, double y, double z, double strength, double capture) {
         this.attractorX = x;
@@ -555,7 +578,10 @@ public class EngineParticle extends Particle {
         double ex = this.rotBaseX + this.offX;
         double ey = this.rotBaseY + this.offY;
         double ez = this.rotBaseZ + this.offZ;
-        this.vortexAngle += EngineForces.vortexAngleStep(ex, ey, ez,
+        // 涡流同样受作用域限制：球外角度冻结（不重置 —— 回到球内接着转）。
+        this.vortexAngle += EngineForces.zoneWeight(ex, ey, ez,
+                this.zoneOn, this.zoneX, this.zoneY, this.zoneZ, this.zoneRadius, this.zoneSoft)
+                * EngineForces.vortexAngleStep(ex, ey, ez,
                 this.vortexX, this.vortexY, this.vortexZ,
                 this.vortexStrength, this.vortexRadius,
                 this.vortexPivotX, this.vortexPivotY, this.vortexPivotZ);
@@ -588,12 +614,14 @@ public class EngineParticle extends Particle {
         double px = this.rotBaseX + this.offX;
         double py = this.rotBaseY + this.offY;
         double pz = this.rotBaseZ + this.offZ;
+        double zoneW = EngineForces.zoneWeight(px, py, pz,
+                this.zoneOn, this.zoneX, this.zoneY, this.zoneZ, this.zoneRadius, this.zoneSoft);
         EngineForces.accumulate(this.acc, px, py, pz,
                 this.gravityAccel, this.windX, this.windY, this.windZ,
                 this.hasAttractor, this.attractorX, this.attractorY, this.attractorZ, this.attractorStrength);
-        double ax = this.acc[0];
-        double ay = this.acc[1];
-        double az = this.acc[2];
+        double ax = this.acc[0] * zoneW;
+        double ay = this.acc[1] * zoneW;
+        double az = this.acc[2] * zoneW;
         this.velX = (this.velX + ax * this.dragFactor) * this.dragFactor;
         this.velY = (this.velY + ay * this.dragFactor) * this.dragFactor;
         this.velZ = (this.velZ + az * this.dragFactor) * this.dragFactor;
@@ -602,7 +630,7 @@ public class EngineParticle extends Particle {
         // 必须做「扫掠」而不是只判「当前是否在球内」：粒子靠近核心时速度能到
         // 9 格/tick，而捕获球半径才 1 格 —— 一步就跨过去了，逐帧判距离永远判不到。
         boolean captured = false;
-        if (this.hasAttractor && this.attractorCapture > 0.0) {
+        if (this.hasAttractor && this.attractorCapture > 0.0 && zoneW > 0.0) {
             double cdx = this.attractorX - px;
             double cdy = this.attractorY - py;
             double cdz = this.attractorZ - pz;

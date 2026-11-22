@@ -8,7 +8,7 @@
 // 3. **表达式写回速度增量**，不是绝对速度；给绝对值会把力场整个覆盖。
 
 import {
-  accumulate, vortexAngleStep, vortexRotatePoint, waveOffset,
+  accumulate, vortexAngleStep, vortexRotatePoint, waveOffset, zoneWeight,
   collideGround, defaultField, TICK_RATE,
 } from './forces.js';
 // 预览器直接复用 **网页端那套表达式引擎**（src/engine/），不另写一份：
@@ -366,7 +366,8 @@ export class Sim {
         const wx = this.rbase[i3] + this.off[i3];
         const wy = this.rbase[i3 + 1] + this.off[i3 + 1];
         const wz = this.rbase[i3 + 2] + this.off[i3 + 2];
-        this.vortexAngle[i] += vortexAngleStep(wx, wy, wz,
+        // 涡流也受作用域限制：球外的粒子角度冻结（不重置 —— 回到球内接着转）。
+        this.vortexAngle[i] += zoneWeight(wx, wy, wz, f) * vortexAngleStep(wx, wy, wz,
           f.vortexAxisX, f.vortexAxisY, f.vortexAxisZ,
           f.vortexStrength, f.vortexRadius,
           f.vortexPivotX, f.vortexPivotY, f.vortexPivotZ);
@@ -386,7 +387,14 @@ export class Sim {
       const py = by + this.off[i3 + 1];
       const pz = bz + this.off[i3 + 2];
 
+      // 作用域权重：球外整组力场都不作用，球内的最外圈按软边衰减。
+      const zoneW = zoneWeight(px, py, pz, f);
       accumulate(acc, px, py, pz, f);
+      if (zoneW !== 1) {
+        acc[0] *= zoneW;
+        acc[1] *= zoneW;
+        acc[2] *= zoneW;
+      }
 
       const drag = f.drag;
       this.vel[i3] = (this.vel[i3] + acc[0] * drag) * drag;
@@ -400,7 +408,7 @@ export class Sim {
       // 逐帧判距离永远判不到。这不修的话，粒子会被中心加速加到极高速度、
       // 穿心而过飞到几千格以外，那就是用户看到的「吸进去又飞出去」。
       let captured = false;
-      if (f.attractorOn && f.attractorCapture > 0) {
+      if (f.attractorOn && f.attractorCapture > 0 && zoneW > 0) {
         const cdx = f.attractorX - px;
         const cdy = f.attractorY - py;
         const cdz = f.attractorZ - pz;

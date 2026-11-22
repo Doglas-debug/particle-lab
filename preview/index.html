@@ -114,6 +114,41 @@
   </section>
 
   <section class="group">
+    <h2>力场作用域</h2>
+    <label class="check">
+      <input type="checkbox" id="zoneOn">
+      <span>只在这一球内生效</span>
+    </label>
+    <label class="row" data-dep="zoneOn">
+      <span>球半径</span>
+      <input type="range" id="zoneRadius" min="0" max="20" step="0.5" value="8">
+      <output id="zoneRadius-v">8.0</output>
+    </label>
+    <label class="row" data-dep="zoneOn">
+      <span>球心 X</span>
+      <input type="range" id="zoneX" min="-20" max="20" step="0.5" value="0">
+      <output id="zoneX-v">0.0</output>
+    </label>
+    <label class="row" data-dep="zoneOn">
+      <span>球心 Y</span>
+      <input type="range" id="zoneY" min="-20" max="20" step="0.5" value="0">
+      <output id="zoneY-v">0.0</output>
+    </label>
+    <label class="row" data-dep="zoneOn">
+      <span>球心 Z</span>
+      <input type="range" id="zoneZ" min="-20" max="20" step="0.5" value="0">
+      <output id="zoneZ-v">0.0</output>
+    </label>
+    <label class="row" data-dep="zoneOn">
+      <span>软边</span>
+      <input type="range" id="zoneSoft" min="0" max="1" step="0.05" value="0.35">
+      <output id="zoneSoft-v">0.35</output>
+    </label>
+    <p class="note">勾上之后整组力场（重力、风、引力点、涡流）都只在球内生效，球外粒子一动不动；
+      跨过边界时按「软边」那段渐变，避免力突然出现。游戏端同一条规则见 <code>engine zone</code>。</p>
+  </section>
+
+  <section class="group">
     <h2>碰撞</h2>
     <label class="check">
       <input type="checkbox" id="collide">

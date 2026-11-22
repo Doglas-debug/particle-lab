@@ -169,6 +169,11 @@ bindRange('attractorCapture', f, 'attractorCapture', (v) => (v === 0 ? '0（弹�
 bindRange('vortexStrength', f, 'vortexStrength', (v) => v.toFixed(2));
 bindRange('vortexRadius', f, 'vortexRadius', (v) => v.toFixed(1));
 bindRange('drag', f, 'drag', (v) => v.toFixed(3));
+bindRange('zoneRadius', f, 'zoneRadius', (v) => v.toFixed(1));
+bindRange('zoneX', f, 'zoneX', (v) => v.toFixed(1));
+bindRange('zoneY', f, 'zoneY', (v) => v.toFixed(1));
+bindRange('zoneZ', f, 'zoneZ', (v) => v.toFixed(1));
+bindRange('zoneSoft', f, 'zoneSoft', (v) => v.toFixed(2));
 
 // 复选框 → 力场开关，并且把依赖它的滑块置灰
 function bindCheck(id, onChange) {
@@ -185,6 +190,7 @@ function bindCheck(id, onChange) {
 }
 bindCheck('attractorOn', (v) => { f.attractorOn = v; });
 bindCheck('vortexOn', (v) => { f.vortexOn = v; });
+bindCheck('zoneOn', (v) => { f.zoneOn = v; });
 bindCheck('spinEnabled', (v) => { sim.spinEnabled = v; });
 
 // 粒子数 / 半径改动后要重建形状（位置是按 count 铺的，增量改会错位）

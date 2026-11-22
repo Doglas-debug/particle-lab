@@ -30,6 +30,36 @@ final class EngineForces {
      * 的线性漂移 —— 实测 10 秒里整圈粒子从 y≈-10 掉到 y≈-134，看着像在下坠而不是在波动。
      * 当位移用就没有这个问题：它是（同一个 sin 的）有界量，整体上下来回，不积累。
      */
+    /**
+     * 力场作用域权重：球心处 1、软边内按 smoothstep 降到 0、球外 0。
+     *
+     * <p>为什么要软边：硬边界上力会突然出现或消失，粒子跨过时速度不连续，
+     * 看起来像凭空被"撞"了一下；涡流更糟 —— 转速在边界处跳变会留下一道可见接缝。
+     *
+     * @return 0..1；{@code on} 为假或 {@code radius <= 0} 时恒为 1（不限范围）
+     */
+    static double zoneWeight(double px, double py, double pz,
+                             boolean on, double cx, double cy, double cz,
+                             double radius, double soft) {
+        if (!on || radius <= 0.0) {
+            return 1.0;
+        }
+        double dx = px - cx;
+        double dy = py - cy;
+        double dz = pz - cz;
+        double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d >= radius) {
+            return 0.0;
+        }
+        double s = Math.max(0.0, Math.min(1.0, soft));
+        double inner = radius * (1.0 - s);
+        if (d <= inner) {
+            return 1.0;
+        }
+        double t = (radius - d) / (radius - inner);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
     static double waveOffset(double amp, double speed, double phase, float age) {
         if (amp == 0.0) {
             return 0.0;

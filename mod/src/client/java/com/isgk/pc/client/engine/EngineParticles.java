@@ -190,6 +190,53 @@ public final class EngineParticles {
         return attractorCapture;
     }
 
+    // 力场作用域：整组力场只在以 (zoneX, zoneY, zoneZ) 为心、zoneRadius 为半径的球内生效。
+    private static boolean zoneOn;
+    private static double zoneX;
+    private static double zoneY;
+    private static double zoneZ;
+    private static double zoneRadius = 8.0;
+    private static double zoneSoft = 0.35;
+
+    /**
+     * 力场作用域：让重力和引力这些「没有自己中心」的力也能只作用于一片区域。
+     *
+     * <p>为什么需要它：涡流有 pivot、引力点有中心，天生能"只卷一个形状"；但重力与风
+     * 是全局的 —— 展示墙上想给某个形状单独加一点下沉，就会把六个形状一起压下去。
+     * 作用域球把整组力场裁到一块空间里。
+     */
+    public static int setZone(Vec3 center, double radius, double soft) {
+        zoneOn = true;
+        zoneX = center.x;
+        zoneY = center.y;
+        zoneZ = center.z;
+        zoneRadius = radius;
+        zoneSoft = Math.max(0.0, Math.min(1.0, soft));
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setZone(true, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft));
+    }
+
+    /** 关掉作用域，恢复「全场」行为。 */
+    public static int clearZone() {
+        zoneOn = false;
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return group.forEach(p -> p.setZone(false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    }
+
+    public static boolean zoneOn() {
+        return zoneOn;
+    }
+
+    public static double zoneRadius() {
+        return zoneRadius;
+    }
+
     /** 吸引/排斥点：{@code strength} 正为吸引、负为排斥。0 关闭。 */
     public static int applyAttractor(Vec3 center, double strength) {
         EngineParticleGroup group = EngineParticleGroup.current();
@@ -293,6 +340,7 @@ public final class EngineParticles {
             p.setWave(0.0, 0.0, 0.0);
             p.setAttractor(0.0, 0.0, 0.0, 0.0, 0.0);
             p.setVortex(0.0, 0.0, 0.0, 0.0, 1.0);
+            p.setZone(false, 0.0, 0.0, 0.0, 0.0, 0.0);
         });
     }
 
@@ -506,6 +554,8 @@ public final class EngineParticles {
     private static EngineParticle create(ClientLevel level, double x, double y, double z, int mode,
                                          double sizeScale, int lightMode, int index) {
         EngineParticle p = new EngineParticle(level, x, y, z, mode);
+        // 新粒子继承当前作用域：否则「先开作用域再生成」的那批粒子会不受限制。
+        p.setZone(zoneOn, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft);
         p.setRollSpeed((float) ((index % 17) * 0.004 + 0.002));
         p.setSize(0.062f * (float) sizeScale);
         p.setLightMode(lightMode);

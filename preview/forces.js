@@ -265,6 +265,28 @@ export function vortexRotate(out, px, py, pz, vx, vy, vz,
   out[5] = axisZ * vd + vrz * c + (axisX * vry - axisY * vrx) * s;
 }
 
+/**
+ * 力场作用域权重：球心处 1、软边内按 smoothstep 降到 0、球外 0。
+ *
+ * 为什么要软边：硬边界上力会突然出现或消失，粒子跨过时速度不连续，
+ * 看起来像凭空被"撞"了一下；涡流更糟 —— 转速在边界处跳变会留下一道可见接缝。
+ *
+ * @returns 0..1；zoneOn 为假或 radius <= 0 时恒为 1（不限范围，保持原行为）
+ */
+export function zoneWeight(px, py, pz, f) {
+  if (!f.zoneOn || f.zoneRadius <= 0) return 1;
+  const dx = px - f.zoneX;
+  const dy = py - f.zoneY;
+  const dz = pz - f.zoneZ;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d >= f.zoneRadius) return 0;
+  const soft = Math.max(0, Math.min(1, f.zoneSoft));
+  const inner = f.zoneRadius * (1 - soft);
+  if (d <= inner) return 1;
+  const t = (f.zoneRadius - d) / (f.zoneRadius - inner);
+  return t * t * (3 - 2 * t);
+}
+
 /** 一套力场参数的默认值。字段名与 Java 里的 Config 对应。 */
 export function defaultField() {
   return {
@@ -281,6 +303,14 @@ export function defaultField() {
     vortexStrength: 0.4, vortexRadius: 4,
     vortexPivotX: 0, vortexPivotY: 0, vortexPivotZ: 0,
     drag: 0.96,
+
+    // 力场作用域：整组力场（重力、风、引力点、涡流）只在这个球里生效，球外不受力。
+    // zoneOn 为假或 zoneRadius <= 0 = 不限范围，也就是原来的全场行为。
+    zoneOn: false,
+    zoneX: 0, zoneY: 0, zoneZ: 0,
+    zoneRadius: 8,
+    /** 软边占半径的比例：0 = 硬边界，0.35 = 最外圈 35% 从满强度渐变到 0。 */
+    zoneSoft: 0.35,
 
     // 碰撞：向上是 y+，所以地面在 groundY。预览器只有一块平地（没有方块地形），
     // 这一点与游戏端不同 —— 游戏端用的是 Entity.collideBoundingBox 扫真实方块。
