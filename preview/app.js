@@ -79,9 +79,9 @@ const EXPRS = [
 
 const LIVES = [
   { id: 'none', label: '一直存在', value: null },
-  { id: 'short', label: '3 秒（淡入淡出）', value: { ticks: 60, fadeIn: 12, fadeOut: 24 } },
-  { id: 'mid', label: '6 秒（淡入淡出）', value: { ticks: 120, fadeIn: 20, fadeOut: 50 } },
-  { id: 'long', label: '12 秒（长驻）', value: { ticks: 240, fadeIn: 30, fadeOut: 90 } },
+  { id: 'short', label: '3 秒（淡入淡出）', value: { ticks: 60, fadeIn: 12, fadeOut: 24, endScale: 0.35 } },
+  { id: 'mid', label: '6 秒（淡入淡出）', value: { ticks: 120, fadeIn: 20, fadeOut: 50, endScale: 0.35 } },
+  { id: 'long', label: '12 秒（长驻）', value: { ticks: 240, fadeIn: 30, fadeOut: 90, endScale: 0.35 } },
 ];
 
 // ---------------------------------------------------------------- 主流程
@@ -300,6 +300,11 @@ lifeSel.addEventListener('change', () => {
   const l = LIVES.find((x) => x.id === lifeSel.value);
   sim.life = l ? l.value : null;
   sim.reset();
+});
+
+const lifeCurveSel = $('lifeCurve');
+lifeCurveSel.addEventListener('change', () => {
+  sim.lifeCurve = lifeCurveSel.value;
 });
 
 // 形状按钮

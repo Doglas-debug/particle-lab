@@ -36,6 +36,27 @@ function hashNoise(i, salt) {
   return (h & 0xFFFFFF) / 0x1000000;
 }
 
+/**
+ * 缓动函数：把线性进度 t 映射成曲线上的进度。
+ *
+ * <p>四条曲线都保证 ease(0)=0、ease(1)=1，只改中间形状 —— 与 Java
+ * `EngineParticle.ease` 逐字对应。端点不动是为了让「切曲线」只改变过程，
+ * 不连带改变首尾的尺寸与透明度。
+ */
+function easeCurve(curve, t) {
+  const x = t < 0 ? 0 : t > 1 ? 1 : t;
+  switch (curve) {
+    case 'smooth':
+      return x * x * (3 - 2 * x);
+    case 'in':
+      return x * x;
+    case 'out':
+      return 1 - (1 - x) * (1 - x);
+    default:
+      return x;
+  }
+}
+
 export class Sim {
   constructor() {
     this.count = 0;
@@ -66,6 +87,9 @@ export class Sim {
     this.exprBlock = null;
     this.exprError = '';
     this.life = null;
+    // 生命曲线：淡入 / 淡出 / 尺寸插值共用一条形状，与 Java EngineParticle.ease 同一套。
+    this.lifeCurve = 'linear';
+    this._size = null;
   }
 
   /**
@@ -510,15 +534,21 @@ export class Sim {
       this._rgb = this.shape.color.slice();
       this._alpha = new Float32Array(n);
     }
-    // 生命周期曲线：淡入 / 淡出。预览里做成持续循环，用 sin 模拟。
+    // 生命周期曲线：淡入 / 淡出 + 尺寸插值，两者共用同一条缓动形状（与游戏端一致）。
+    // 预览里所有粒子同龄，所以一帧只有一个 t；游戏端是逐颗算的，形状相同。
     if (this.life && this.life.ticks > 0) {
-      const t = (this.age * TICK_RATE) / this.life.ticks;
+      const t = Math.min(1, (this.age * TICK_RATE) / this.life.ticks);
       const fi = this.life.fadeIn / this.life.ticks;
       const fo = this.life.fadeOut / this.life.ticks;
       let a = 1;
-      if (t < fi && fi > 0) a = t / fi;
-      if (t > 1 - fo && fo > 0) a = (1 - t) / fo;
+      if (t < fi && fi > 0) a = easeCurve(this.lifeCurve, t / fi);
+      if (t > 1 - fo && fo > 0) a = easeCurve(this.lifeCurve, (1 - t) / fo);
       this._alpha.fill(Math.max(0, Math.min(1, a)));
+      const end = this.life.endScale === undefined ? 1 : this.life.endScale;
+      const scale = 1 + (end - 1) * easeCurve(this.lifeCurve, t);
+      if (this._size === null || this._size.length !== n) this._size = new Float32Array(n);
+      const src = this.exprBlock ? this.exprSize : this.shape.size;
+      for (let i = 0; i < n; i++) this._size[i] = src[i] * scale;
     } else {
       this._alpha.fill(1);
     }
@@ -530,7 +560,9 @@ export class Sim {
     return {
       positions: this.pos,
       rgb: this._rgb,
-      size: this.exprBlock ? this.exprSize : this.shape.size,
+      size: this._size !== null && this.life && this.life.ticks > 0
+        ? this._size
+        : (this.exprBlock ? this.exprSize : this.shape.size),
       alpha: this._alpha,
       count: n,
     };

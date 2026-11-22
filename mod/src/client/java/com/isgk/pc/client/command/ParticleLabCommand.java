@@ -829,32 +829,23 @@ public final class ParticleLabCommand {
                                         DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0, 0.4, 0.6, 0.55)))
                         .executes(ctx -> applyCollide(true, 0.4, 0.6, 0.55));
 
+        // 每一层都从 ctx 取参数，而不是逐层手工往下传：漏传过 age，会静默回落默认值且不报错。
         LiteralArgumentBuilder<FabricClientCommandSource> life =
                 ClientCommands.literal("life")
-                        .executes(ctx -> applyLife(600, 40, 120, 1.0, 0.35))
+                        .executes(ctx -> runLife(ctx))
                         .then(ClientCommands.argument("ticks", DefaultedArgumentType.IntArg.of(20, 12000, 600))
+                                .executes(ctx -> runLife(ctx))
                                 .then(ClientCommands.argument("fadein", DefaultedArgumentType.IntArg.of(0, 2000, 40))
+                                        .executes(ctx -> runLife(ctx))
                                         .then(ClientCommands.argument("fadeout",
                                                         DefaultedArgumentType.IntArg.of(0, 2000, 120))
+                                                .executes(ctx -> runLife(ctx))
                                                 .then(ClientCommands.argument("endscale",
                                                                 DefaultedArgumentType.DoubleArg.of(0.05, 3.0, 0.35))
-                                                        .executes(ctx -> applyLife(
-                                                                DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
-                                                                DefaultedArgumentType.IntArg.get(ctx, "fadein", 40),
-                                                                DefaultedArgumentType.IntArg.get(ctx, "fadeout", 120),
-                                                                1.0,
-                                                                DefaultedArgumentType.DoubleArg.get(ctx,
-                                                                        "endscale", 0.35))))
-                                                .executes(ctx -> applyLife(
-                                                        DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
-                                                        DefaultedArgumentType.IntArg.get(ctx, "fadein", 40),
-                                                        120, 1.0, 0.35)))
-                                        .executes(ctx -> applyLife(
-                                                DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
-                                                40, 120, 1.0, 0.35)))
-                                .executes(ctx -> applyLife(
-                                        DefaultedArgumentType.IntArg.get(ctx, "ticks", 600),
-                                        40, 120, 1.0, 0.35)));
+                                                        .executes(ctx -> runLife(ctx))
+                                                        .then(ClientCommands.argument("curve",
+                                                                        EnumArgumentType.lifeCurve())
+                                                                .executes(ctx -> runLife(ctx)))))));
         LiteralArgumentBuilder<FabricClientCommandSource> expr =
                 ClientCommands.literal("expr")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -1070,6 +1061,10 @@ public final class ParticleLabCommand {
                             ClientMessages.info("当前档位 " + cur + "："
                                     + com.isgk.pc.client.engine.EngineSprite.profileName(cur));
                             return 1;
+                        }))
+                        .then(ClientCommands.literal("life").executes(ctx -> {
+                            ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeLife());
+                            return 1;
                         }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> nodepth =
@@ -1187,15 +1182,26 @@ public final class ParticleLabCommand {
         return n;
     }
 
-    private static int applyLife(int ticks, int fadeIn, int fadeOut, double startScale, double endScale) {
+    /** 生命周期：所有参数（含曲线）都从 ctx 单点取，避免漏传一层静默回落默认值。 */
+    private static int runLife(CommandContext<FabricClientCommandSource> ctx) {
+        int ticks = DefaultedArgumentType.IntArg.get(ctx, "ticks", 600);
+        int fadeIn = DefaultedArgumentType.IntArg.get(ctx, "fadein", 40);
+        int fadeOut = DefaultedArgumentType.IntArg.get(ctx, "fadeout", 120);
+        double endScale = DefaultedArgumentType.DoubleArg.get(ctx, "endscale", 0.35);
+        int curve = EngineParticle.curveCode(EnumArgumentType.get(ctx, "curve"));
+        return applyLife(ticks, fadeIn, fadeOut, 1.0, endScale, curve);
+    }
+
+    private static int applyLife(int ticks, int fadeIn, int fadeOut, double startScale, double endScale, int curve) {
         int n = EngineParticles.applyLife(ticks, (float) fadeIn, (float) fadeOut,
-                (float) startScale, (float) endScale);
+                (float) startScale, (float) endScale, curve);
         if (n == 0) {
             ClientMessages.warn("场上没有引擎粒子。");
             return 0;
         }
         ClientMessages.info("生命周期：" + ticks + " tick，淡入 " + fadeIn + " / 淡出 " + fadeOut
-                + "，尺寸 " + startScale + " → " + endScale + "，作用到 " + n + " 颗");
+                + "，尺寸 " + startScale + " → " + endScale
+                + "，曲线 " + EngineParticle.curveName(curve) + "，作用到 " + n + " 颗");
         return n;
     }
 

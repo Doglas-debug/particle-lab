@@ -351,11 +351,17 @@ public final class EngineParticles {
      * 两者不再抢同一个字段。串在表达式里做的话，最后写的那个赢。
      */
     public static int applyLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale) {
+        return applyLife(ticks, fadeIn, fadeOut, startScale, endScale, EngineParticle.CURVE_LINEAR);
+    }
+
+    /** 带缓动曲线的版本，{@code curve} 见 {@link EngineParticle#CURVE_LINEAR}。 */
+    public static int applyLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale,
+                                int curve) {
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale));
+        return group.forEach(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale, curve));
     }
 
     /**
@@ -1037,6 +1043,38 @@ public final class EngineParticles {
      * 把三个通道各自推到 255。要知道"调到多少就彻底没反应了"，
      * 只能看真实打包值，不能看命令回显里的百分比。
      */
+    /**
+     * 生命周期探针：回报这批粒子的 {@code lifeScale()} / {@code lifeAlpha()} 分布。
+     *
+     * <p>为什么需要它：这两个值只作用在渲染乘子上，包围盒（位置）看不见、截图又被云层
+     * 与贴图边缘干扰，所以「曲线到底有没有生效」在游戏里没有可读的证据。这里把渲染
+     * 真正取用的那两个数直接报出来，等于给乘子装了一个读数。
+     */
+    public static String probeLife() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null || group.size() == 0) {
+            return "空";
+        }
+        double[] s = {Double.MAX_VALUE, 0.0, -Double.MAX_VALUE};
+        double[] a = {Double.MAX_VALUE, 0.0, -Double.MAX_VALUE};
+        int n = group.forEach(p -> {
+            float ls = p.lifeScale();
+            float la = p.lifeAlpha();
+            s[0] = Math.min(s[0], ls);
+            s[1] += ls;
+            s[2] = Math.max(s[2], ls);
+            a[0] = Math.min(a[0], la);
+            a[1] += la;
+            a[2] = Math.max(a[2], la);
+        });
+        if (n == 0) {
+            return "空";
+        }
+        return String.format(
+                "生命周期探针 %d 颗：尺寸 min %.4f 均 %.4f max %.4f；alpha min %.4f 均 %.4f max %.4f",
+                n, s[0], s[1] / n, s[2], a[0], a[1] / n, a[2]);
+    }
+
     public static String probeColor() {
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null || group.size() == 0) {

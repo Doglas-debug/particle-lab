@@ -56,6 +56,12 @@ public final class EnumArgumentType implements ArgumentType<String> {
                         "torus", "ball", "wave", "crystal"));
     }
 
+    /** 生命周期缓动曲线：{@code /particlex engine life ... <curve>} 的选项。 */
+    public static EnumArgumentType lifeCurve() {
+        return new EnumArgumentType("argument.life.curve.invalid",
+                List.of("linear", "smooth", "in", "out"));
+    }
+
     public static String get(CommandContext<?> context, String name) {
         return context.getArgument(name, String.class);
     }

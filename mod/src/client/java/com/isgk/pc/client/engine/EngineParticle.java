@@ -256,6 +256,12 @@ public class EngineParticle extends Particle {
 
     // ------------------------------------------------------------------ P4 生命周期曲线
 
+    /** 缓动曲线代号：淡入、淡出、尺寸插值共用同一条形状。 */
+    public static final int CURVE_LINEAR = 0;
+    public static final int CURVE_SMOOTH = 1;
+    public static final int CURVE_IN = 2;
+    public static final int CURVE_OUT = 3;
+
     /** 有限寿命（tick），&lt;0 表示永生。 */
     private int lifeTicks = -1;
     private float fadeInTicks;
@@ -263,6 +269,8 @@ public class EngineParticle extends Particle {
     /** 出生/临终时的尺寸倍率，整数 1 表示不缩放。 */
     private float sizeStart = 1.0f;
     private float sizeEnd = 1.0f;
+    /** 曲线代号，见 {@link #CURVE_LINEAR}。 */
+    private int lifeCurve = CURVE_LINEAR;
 
     // ------------------------------------------------------------------ 表达式
 
@@ -510,11 +518,24 @@ public class EngineParticle extends Particle {
 
     /** 生命周期曲线：寿命、淡入/淡出时长、首尾尺寸倍率。{@code ticks &lt; 0} 表示永生。 */
     public void setLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale) {
+        this.setLife(ticks, fadeIn, fadeOut, startScale, endScale, CURVE_LINEAR);
+    }
+
+    /**
+     * 带缓动曲线的生命周期设置。
+     *
+     * <p>四条曲线都是「端点不动」的（0→0、1→1），只改中间形状 —— 否则切曲线会连带
+     * 改掉「从多大开始、到多大结束」，就分不清是哪一项在起作用。
+     *
+     * @param curve 0 线性、1 S 形（smoothstep）、2 缓起（t²）、3 缓停（1-(1-t)²）
+     */
+    public void setLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale, int curve) {
         this.lifeTicks = ticks;
         this.fadeInTicks = Math.max(0.0f, fadeIn);
         this.fadeOutTicks = Math.max(0.0f, fadeOut);
         this.sizeStart = Math.max(0.01f, startScale);
         this.sizeEnd = Math.max(0.01f, endScale);
+        this.lifeCurve = curve < CURVE_LINEAR || curve > CURVE_OUT ? CURVE_LINEAR : curve;
         if (ticks >= 0) {
             this.lifetime = ticks;
             // 年龄必须归零：粒子是在「粒子上限设 -1」的情况下铺出来的，跑了一会儿才设寿命，
@@ -539,12 +560,12 @@ public class EngineParticle extends Particle {
         float age = this.age;
         float in = 1.0f;
         if (this.fadeInTicks > 0.0f && age < this.fadeInTicks) {
-            in = age / this.fadeInTicks;
+            in = ease(this.lifeCurve, age / this.fadeInTicks);
         }
         float out = 1.0f;
         float remain = this.lifeTicks - age;
         if (this.fadeOutTicks > 0.0f && remain < this.fadeOutTicks) {
-            out = remain / this.fadeOutTicks;
+            out = ease(this.lifeCurve, remain / this.fadeOutTicks);
         }
         return Math.max(0.0f, Math.min(1.0f, Math.min(in, out)));
     }
@@ -555,7 +576,57 @@ public class EngineParticle extends Particle {
             return 1.0f;
         }
         float t = Math.max(0.0f, Math.min(1.0f, this.age / (float) this.lifeTicks));
-        return this.sizeStart + (this.sizeEnd - this.sizeStart) * t;
+        return this.sizeStart + (this.sizeEnd - this.sizeStart) * ease(this.lifeCurve, t);
+    }
+
+    /**
+     * 缓动函数：把线性进度 {@code t} 映射成曲线上的进度。
+     *
+     * <p>四条曲线都保证 {@code ease(0)=0}、{@code ease(1)=1}，只改中间的形状。
+     */
+    public static float ease(int curve, float t) {
+        float x = Math.max(0.0f, Math.min(1.0f, t));
+        switch (curve) {
+            case CURVE_SMOOTH:
+                return x * x * (3.0f - 2.0f * x);
+            case CURVE_IN:
+                return x * x;
+            case CURVE_OUT:
+                return 1.0f - (1.0f - x) * (1.0f - x);
+            default:
+                return x;
+        }
+    }
+
+    /** 曲线名 → 代号（命令参数是字符串，内部用 int）。未知名字按 linear。 */
+    public static int curveCode(String name) {
+        if (name == null) {
+            return CURVE_LINEAR;
+        }
+        switch (name) {
+            case "smooth":
+                return CURVE_SMOOTH;
+            case "in":
+                return CURVE_IN;
+            case "out":
+                return CURVE_OUT;
+            default:
+                return CURVE_LINEAR;
+        }
+    }
+
+    /** 代号 → 曲线名（回显用）。 */
+    public static String curveName(int curve) {
+        switch (curve) {
+            case CURVE_SMOOTH:
+                return "smooth";
+            case CURVE_IN:
+                return "in";
+            case CURVE_OUT:
+                return "out";
+            default:
+                return "linear";
+        }
     }
 
     public boolean hasLife() {
