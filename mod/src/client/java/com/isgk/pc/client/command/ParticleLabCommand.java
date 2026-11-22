@@ -790,6 +790,24 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> applyZoneHere(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0), 0.35)));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> axis =
+                ClientCommands.literal("axis")
+                        .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0))
+                        .then(ClientCommands.literal("reset")
+                                .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0)))
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                                .executes(ctx -> applySpinAxis(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 1.0, 0.0))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 1.0))
+                                        .executes(ctx -> applySpinAxis(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0), 0.0))
+                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                                                .executes(ctx -> applySpinAxis(
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> forces =
                 ClientCommands.literal("forces")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -1076,7 +1094,8 @@ public final class ParticleLabCommand {
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                 .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
-                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone).then(forces)
+                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
+                .then(axis).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
@@ -1137,6 +1156,20 @@ public final class ParticleLabCommand {
         int n = EngineParticles.setZone(new Vec3(x, y, z), radius, soft);
         ClientMessages.info(String.format(
                 "力场作用域 球心 %.2f,%.2f,%.2f 半径 %.2f 软边 %.2f，作用到 %d 颗", x, y, z, radius, soft, n));
+        return n;
+    }
+
+    /** 自转轴：只影响「绕世界轴公转」的形状，平面图元保持朝镜头。 */
+    private static int applySpinAxis(double x, double y, double z) {
+        int n = EngineParticles.setSpinAxis(x, y, z);
+        double len = Math.sqrt(x * x + y * y + z * z);
+        if (len < 1.0E-9) {
+            ClientMessages.info("自转轴：世界 Y（默认）");
+        } else {
+            ClientMessages.info(String.format(
+                    "自转轴：(%.3f, %.3f, %.3f)，作用到 %d 颗；平面图元不受影响",
+                    x / len, y / len, z / len, n));
+        }
         return n;
     }
 

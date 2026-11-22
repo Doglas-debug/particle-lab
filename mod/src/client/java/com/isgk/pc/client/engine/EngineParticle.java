@@ -151,6 +151,15 @@ public class EngineParticle extends Particle {
     private double spinVX = 0.0;
     private double spinVY = 0.0;
     private double spinVZ = 1.0;
+    /**
+     * 公转轴（单位向量）。默认世界 Y —— 与旧实现完全一致。
+     *
+     * <p>高度沿轴走、不再沿世界 Y，所以 applySpin 必须用这三个分量；
+     * 轴为 Y 时 {@code spinAY * spinHeight} 恰好等于旧的 {@code + spinHeight}。
+     */
+    private double spinAX = 0.0;
+    private double spinAY = 1.0;
+    private double spinAZ = 0.0;
     private float pulseAmp;
     private float pulseSpeed;
     /** setOrbit 是否设过；没设过就不该每 tick 去算半径。 */
@@ -958,6 +967,90 @@ public class EngineParticle extends Particle {
         }
     }
 
+    /**
+     * 把公转轴换到任意方向，并就地重投影（半径 / 方位角 / 沿轴高度全部重算）。
+     *
+     * <p>为什么要重算而不是只换基：{@code setSpin} 收到的 (radius, angle, height) 是按
+     * 世界 Y 轴算的。换了轴还沿用旧三元组，形状会整体扭一下再开始转 —— 换轴本该是
+     * 视角上的连续变化。
+     *
+     * <p>基的取法：{@code U = normalize(ref × A)}、{@code V = U × A}。这样「方位角增加」
+     * 在 (U,V) 平面里的旋转方向与预览器的 Rodrigues（{@code p·cos − (A×p)·sin}）一致；
+     * 轴为 +Y 时直接退回默认基 {@code U=(1,0,0)、V=(0,0,1)}，保证与旧实现逐位相同。
+     */
+    public void setSpinAxis(double ax, double ay, double az) {
+        double len = Math.sqrt(ax * ax + ay * ay + az * az);
+        if (len < 1.0E-9) {
+            ax = 0.0;
+            ay = 1.0;
+            az = 0.0;
+        } else {
+            ax /= len;
+            ay /= len;
+            az /= len;
+        }
+        double ux;
+        double uy;
+        double uz;
+        if (Math.abs(ax) < 1.0E-12 && ay > 0.999999 && Math.abs(az) < 1.0E-12) {
+            // 轴就是 +Y：直接用默认基。注意仍然要走下面的重投影 ——
+            // 「复位」时粒子还带着上一个轴的半径/方位角/高度，跳过重投影会让形状整体跳一下。
+            ux = 1.0;
+            uy = 0.0;
+            uz = 0.0;
+        } else {
+            double rx = 0.0, ry = 1.0, rz = 0.0;
+            if (Math.abs(ax * rx + ay * ry + az * rz) > 0.99) {
+                rx = 1.0;
+                ry = 0.0;
+                rz = 0.0;
+            }
+            ux = ry * az - rz * ay;
+            uy = rz * ax - rx * az;
+            uz = rx * ay - ry * ax;
+            double lu = Math.sqrt(ux * ux + uy * uy + uz * uz);
+            if (lu < 1.0E-9) {
+                ux = 1.0;
+                uy = 0.0;
+                uz = 0.0;
+            } else {
+                ux /= lu;
+                uy /= lu;
+                uz /= lu;
+            }
+        }
+        double vx = uy * az - uz * ay;
+        double vy = uz * ax - ux * az;
+        double vz = ux * ay - uy * ax;
+        this.spinAX = ax;
+        this.spinAY = ay;
+        this.spinAZ = az;
+        this.setSpinBasis(ux, uy, uz, vx, vy, vz);
+        if (!this.spinning) {
+            return;
+        }
+        double dx = this.baseX - this.spinCenterX;
+        double dy = this.baseY - this.spinCenterY;
+        double dz = this.baseZ - this.spinCenterZ;
+        double along = dx * ax + dy * ay + dz * az;
+        double px = dx - ax * along;
+        double py = dy - ay * along;
+        double pz = dz - az * along;
+        double radius = Math.sqrt(px * px + py * py + pz * pz);
+        // 半径要还原成「脉动前」的基准值，否则每次换轴都会被当前的脉动相位咬一口
+        double scale = 1.0;
+        if (this.pulseAmp > 0.0f) {
+            scale += (double) this.pulseAmp * Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
+        }
+        if (Math.abs(scale) > 1.0E-6) {
+            radius /= scale;
+        }
+        this.spinHeight = along;
+        this.spinRadius = radius;
+        this.spinAngle = Math.atan2(px * vx + py * vy + pz * vz, px * ux + py * uy + pz * uz);
+        this.applySpin();
+    }
+
     public void setSpin(double centerX, double centerY, double centerZ,
                         double radius, double angle, double speed, double height) {
         this.spinning = true;
@@ -981,9 +1074,10 @@ public class EngineParticle extends Particle {
         double c = Math.cos(this.spinAngle) * radius;
         double s = Math.sin(this.spinAngle) * radius;
         // 只写基准位置；力场偏移在 tick() 里统一叠上去（见 stepForces）
-        this.baseX = this.spinCenterX + this.spinUX * c + this.spinVX * s;
-        this.baseY = this.spinCenterY + this.spinUY * c + this.spinVY * s + this.spinHeight;
-        this.baseZ = this.spinCenterZ + this.spinUZ * c + this.spinVZ * s;
+        // 高度沿自转轴走：轴是 Y 时退化成「y + spinHeight」，与旧实现逐位一致。
+        this.baseX = this.spinCenterX + this.spinAX * this.spinHeight + this.spinUX * c + this.spinVX * s;
+        this.baseY = this.spinCenterY + this.spinAY * this.spinHeight + this.spinUY * c + this.spinVY * s;
+        this.baseZ = this.spinCenterZ + this.spinAZ * this.spinHeight + this.spinUZ * c + this.spinVZ * s;
     }
 
     /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */

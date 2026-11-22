@@ -77,6 +77,9 @@ export class Sim {
     // 相机环绕 ≠ 这个：相机一转，地面与坐标轴跟着转，「静止的东西在动」看着很怪。
     // 这里转的是形状本身，网格和轴向保持不动 —— 也是所有 3D 模型查看器的惯例。
     // 取 Y 轴过原点：绕 Y 转不改变 ||p||，所以不会干扰呼吸/涡流的半径判据。
+    // 自转轴：默认世界 Y。改它就能让形状绕任意方向转（对应 Java 的 engine axis）。
+    // 判据（axis_test.mjs）量的是「到轴的垂直距离守恒、沿轴分量不变」。
+    this.spinAxis = { x: 0, y: 1, z: 0 };
     this.worldSpin = 0;
     this.worldSpinRate = 0.12;
     this.worldSpinOn = true;
@@ -361,11 +364,21 @@ export class Sim {
         pulseScale += this.pulse.amp * Math.sin(this.ticks * this.pulse.speed + phase);
       }
       if (!hasOrbitThis && this.spinEnabled) {
-        // 半径乘脉动（= Java 的 applySpin），高度 by 不动
-        const r = this.shape.spinRadius[i] * pulseScale;
-        const ang = this.shape.spinAngle[i] + this.spin[i];
-        bx = Math.cos(ang) * r;
-        bz = Math.sin(ang) * r;
+        // 绕任意轴自转：把基准向量分解成「沿轴 + 垂直轴」两段，只转垂直段并乘脉动。
+        // 轴是 Y 时与旧实现逐位等价（沿 = by、垂直 = (bx, bz)、by 不动）。
+        // 转向取 −spin：Java 侧是 spinAngle += speed，方位角在 (U,V) 平面里增加，
+        // 而绕 +A 用右手法则转 +θ 是让方位角减少，所以这里取负号才能同向。
+        const A = this.spinAxis;
+        const la = Math.hypot(A.x, A.y, A.z) || 1;
+        const ax = A.x / la, ay = A.y / la, az = A.z / la;
+        const along = bx * ax + by * ay + bz * az;
+        const px = bx - ax * along, py = by - ay * along, pz = bz - az * along;
+        const sp = Math.sin(this.spin[i]);
+        const cp = Math.cos(this.spin[i]);
+        const qx = ay * pz - az * py, qy = az * px - ax * pz, qz = ax * py - ay * px;
+        bx = ax * along + (px * cp - qx * sp) * pulseScale;
+        by = ay * along + (py * cp - qy * sp) * pulseScale;
+        bz = az * along + (pz * cp - qz * sp) * pulseScale;
       } else if (hasOrbitThis) {
         // 位置乘在基准上（= center + dir * shellRadius * scale），不是渲染时缩放：
         // 缩放只改画面，碰撞与表达式读到的还是原位置 —— 实测那样落地后会比地面低 0.35。

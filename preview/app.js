@@ -205,6 +205,21 @@ $('radius').addEventListener('input', (e) => {
   rebuild();
 });
 
+// 自转轴：三个滑块合成一个方向。全 0 时回落到 Y 轴（否则归一化除零）。
+const bindAxis = () => {
+  const x = Number($('axisX').value);
+  const y = Number($('axisY').value);
+  const z = Number($('axisZ').value);
+  sim.spinAxis = (x === 0 && y === 0 && z === 0) ? { x: 0, y: 1, z: 0 } : { x, y, z };
+};
+for (const id of ['axisX', 'axisY', 'axisZ']) {
+  $(id).addEventListener('input', (e) => {
+    $(id + '-v').textContent = Number(e.target.value).toFixed(2);
+    bindAxis();
+  });
+}
+bindAxis();
+
 $('breatheAmp').addEventListener('input', (e) => {
   sim.breathe.amp = Number(e.target.value);
   $('breatheAmp-v').textContent = Number(e.target.value).toFixed(2);

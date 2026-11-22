@@ -237,6 +237,59 @@ public final class EngineParticles {
         return zoneRadius;
     }
 
+    // 自转轴：所有「绕世界轴公转」的形状共用（平面图元自带朝向基，不受影响）。
+    private static double spinAxisX = 0.0;
+    private static double spinAxisY = 1.0;
+    private static double spinAxisZ = 0.0;
+
+    /**
+     * 把「形状自转」的轴换到任意方向。
+     *
+     * <p>已有的粒子会就地重投影（位置不跳），之后新生成的形状也继承这个轴。
+     * 平面图元（圆形/三角/五边/正弦/心形/星形）用的是朝镜头的基，与这条命令无关 ——
+     * 它们本来就正对视野，再绕世界轴倾一下只会变成一个歪的平面。
+     */
+    public static int setSpinAxis(double x, double y, double z) {
+        double len = Math.sqrt(x * x + y * y + z * z);
+        if (len < 1.0E-9) {
+            x = 0.0;
+            y = 1.0;
+            z = 0.0;
+            len = 1.0;
+        }
+        spinAxisX = x / len;
+        spinAxisY = y / len;
+        spinAxisZ = z / len;
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        double ax = spinAxisX;
+        double ay = spinAxisY;
+        double az = spinAxisZ;
+        return group.forEach(p -> p.setSpinAxis(ax, ay, az));
+    }
+
+    public static double spinAxisX() {
+        return spinAxisX;
+    }
+
+    public static double spinAxisY() {
+        return spinAxisY;
+    }
+
+    public static double spinAxisZ() {
+        return spinAxisZ;
+    }
+
+    /** 把全局自转轴套到一颗刚设好公转的粒子上（轴仍是 Y 时什么都不做）。 */
+    private static void applySpinAxis(EngineParticle p) {
+        if (spinAxisX == 0.0 && spinAxisY == 1.0 && spinAxisZ == 0.0) {
+            return;
+        }
+        p.setSpinAxis(spinAxisX, spinAxisY, spinAxisZ);
+    }
+
     /** 吸引/排斥点：{@code strength} 正为吸引、负为排斥。0 关闭。 */
     public static int applyAttractor(Vec3 center, double strength) {
         EngineParticleGroup group = EngineParticleGroup.current();
@@ -657,6 +710,7 @@ public final class EngineParticles {
             // 同速的话整条螺旋是刚体，转起来像一张贴图在转；差速才会让臂与臂之间慢慢错开。
             double armSpeed = speed * (1.0 + 0.18 * arm);
             p.setSpin(center.x, center.y, center.z, r, angle, armSpeed, height);
+            applySpinAxis(p);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -684,6 +738,7 @@ public final class EngineParticles {
             float alpha = 0.30f + 0.65f * (1.0f - (float) fraction);
             p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
+            applySpinAxis(p);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -884,6 +939,10 @@ public final class EngineParticles {
                 // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
                 p.setSpin(center.x, center.y, center.z, rr,
                         angle, def.spin() * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
+                if (basis == null) {
+                    // 平面图元（basis != null）自带朝向基，不参与世界轴
+                    applySpinAxis(p);
+                }
                 p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
                 Minecraft.getInstance().particleEngine.add(p);
             }
