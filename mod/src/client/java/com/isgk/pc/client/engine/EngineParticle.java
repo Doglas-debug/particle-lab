@@ -78,6 +78,10 @@ public class EngineParticle extends Particle {
      */
     public EngineParticle(ClientLevel level, double x, double y, double z, int mode) {
         super(level, x, y, z, 0.0, 0.0, 0.0);
+        // 分组在构造器里就定下来，而不是靠每个生成方法自己记得调 setGroup ——
+        // spawnShell 之类是直接 new 的（绕过 EngineParticles.create），漏一处的后果是
+        // 「这一组"消失"、颗数跑到 default 里」，实测踩过一次。
+        this.group = EngineParticles.currentGroup();
         this.mode = mode;
         this.size = 0.06f;
         // 无限寿命：验证要给粒子稳定停在视野里，`Particle.tick` 里 age>=lifetime 会 remove()
@@ -160,6 +164,12 @@ public class EngineParticle extends Particle {
     private double spinAX = 0.0;
     private double spinAY = 1.0;
     private double spinAZ = 0.0;
+
+    /**
+     * 命名分组。同一条指令只作用在同一组上 —— 展示墙上六个形状共用一个力场会互相干扰，
+     * 各自一组才能「只让球壳下落、别的照旧」。默认 "default"。
+     */
+    private String group = "default";
     private float pulseAmp;
     private float pulseSpeed;
     /** setOrbit 是否设过；没设过就不该每 tick 去算半径。 */
@@ -978,6 +988,14 @@ public class EngineParticle extends Particle {
      * 在 (U,V) 平面里的旋转方向与预览器的 Rodrigues（{@code p·cos − (A×p)·sin}）一致；
      * 轴为 +Y 时直接退回默认基 {@code U=(1,0,0)、V=(0,0,1)}，保证与旧实现逐位相同。
      */
+    public void setGroup(String name) {
+        this.group = name == null || name.isBlank() ? "default" : name;
+    }
+
+    public String groupName() {
+        return this.group;
+    }
+
     public void setSpinAxis(double ax, double ay, double az) {
         double len = Math.sqrt(ax * ax + ay * ay + az * az);
         if (len < 1.0E-9) {

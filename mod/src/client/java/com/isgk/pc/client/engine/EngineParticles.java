@@ -146,7 +146,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setGravityAccel(accel));
+        return forEachCurrent(p -> p.setGravityAccel(accel));
     }
 
     public static int applyDrag(double keep) {
@@ -154,7 +154,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setDrag(keep));
+        return forEachCurrent(p -> p.setDrag(keep));
     }
 
     public static int applyWind(double x, double y, double z) {
@@ -162,7 +162,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setWind(x, y, z));
+        return forEachCurrent(p -> p.setWind(x, y, z));
     }
 
     public static int applyWave(double accel, double speed) {
@@ -170,7 +170,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setWave(accel, speed, (float) (noise((int) (accel * 1000.0), 91) * Math.PI * 2.0)));
+        return forEachCurrent(p -> p.setWave(accel, speed, (float) (noise((int) (accel * 1000.0), 91) * Math.PI * 2.0)));
     }
 
     /**
@@ -216,7 +216,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setZone(true, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft));
+        return forEachCurrent(p -> p.setZone(true, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft));
     }
 
     /** 关掉作用域，恢复「全场」行为。 */
@@ -226,7 +226,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setZone(false, 0.0, 0.0, 0.0, 0.0, 0.0));
+        return forEachCurrent(p -> p.setZone(false, 0.0, 0.0, 0.0, 0.0, 0.0));
     }
 
     public static boolean zoneOn() {
@@ -267,7 +267,7 @@ public final class EngineParticles {
         double ax = spinAxisX;
         double ay = spinAxisY;
         double az = spinAxisZ;
-        return group.forEach(p -> p.setSpinAxis(ax, ay, az));
+        return forEachCurrent(p -> p.setSpinAxis(ax, ay, az));
     }
 
     public static double spinAxisX() {
@@ -297,7 +297,7 @@ public final class EngineParticles {
             return 0;
         }
         double capture = attractorCapture;
-        return group.forEach(p -> p.setAttractor(center.x, center.y, center.z, strength, capture));
+        return forEachCurrent(p -> p.setAttractor(center.x, center.y, center.z, strength, capture));
     }
 
     public static int applyVortex(Vec3 axis, double strength, double radius) {
@@ -305,7 +305,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setVortex(axis.x, axis.y, axis.z, strength, radius));
+        return forEachCurrent(p -> p.setVortex(axis.x, axis.y, axis.z, strength, radius));
     }
 
     /**
@@ -319,7 +319,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setCollide(on, bounce, scatter, contactFriction));
+        return forEachCurrent(p -> p.setCollide(on, bounce, scatter, contactFriction));
     }
 
     /** 全场累计撞击次数；没有粒子时返回 -1。 */
@@ -329,7 +329,7 @@ public final class EngineParticles {
             return -1;
         }
         int[] sum = new int[]{0};
-        group.forEach(p -> sum[0] += p.hits());
+        forEachCurrent(p -> sum[0] += p.hits());
         return sum[0];
     }
 
@@ -345,7 +345,7 @@ public final class EngineParticles {
             return 0;
         }
         double r2 = reach * reach;
-        return group.forEach(p -> {
+        return forEachCurrent(p -> {
             double dx = p.xPos() - pivot.x;
             double dy = p.yPos() - pivot.y;
             double dz = p.zPos() - pivot.z;
@@ -365,7 +365,7 @@ public final class EngineParticles {
         double[] box = new double[]{Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE,
                 -Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
         int[] count = new int[]{0};
-        group.forEach(p -> {
+        forEachCurrent(p -> {
             count[0]++;
             box[0] = Math.min(box[0], p.xPos());
             box[1] = Math.min(box[1], p.yPos());
@@ -386,7 +386,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> {
+        return forEachCurrent(p -> {
             p.setGravityAccel(0.0);
             p.setDrag(1.0);
             p.setWind(0.0, 0.0, 0.0);
@@ -414,7 +414,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale, curve));
+        return forEachCurrent(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale, curve));
     }
 
     /**
@@ -437,7 +437,7 @@ public final class EngineParticles {
             return 0;
         }
         final double finalStep = step;
-        int n = group.forEach(p -> p.setExpression(compiled, finalStep));
+        int n = forEachCurrent(p -> p.setExpression(compiled, finalStep));
         expressionSource = source;
         expressionStep = step;
         return n;
@@ -448,7 +448,7 @@ public final class EngineParticles {
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setExpression(null, 1.0));
+        return forEachCurrent(p -> p.setExpression(null, 1.0));
     }
 
     private static String expressionSource = "(无)";
@@ -613,6 +613,8 @@ public final class EngineParticles {
     private static EngineParticle create(ClientLevel level, double x, double y, double z, int mode,
                                          double sizeScale, int lightMode, int index) {
         EngineParticle p = new EngineParticle(level, x, y, z, mode);
+        // 新粒子继承当前分组：这样「先切组再生成」的粒子一定落在目标组里。
+        p.setGroup(currentGroup);
         // 新粒子继承当前作用域：否则「先开作用域再生成」的那批粒子会不受限制。
         p.setZone(zoneOn, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft);
         p.setRollSpeed((float) ((index % 17) * 0.004 + 0.002));
@@ -1007,6 +1009,55 @@ public final class EngineParticles {
             Map.entry("crystal", 0.714f),
             Map.entry("heart3d", 0.714f), Map.entry("star3d", 0.714f));
 
+    // ------------------------------------------------------------------ 命名分组
+
+    /** 当前分组：新粒子加入它，力场 / 生命周期 / 清空 / 探针都只作用于它。 */
+    private static String currentGroup = "default";
+
+    public static void setCurrentGroup(String name) {
+        currentGroup = name == null || name.isBlank() ? "default" : name;
+    }
+
+    public static String currentGroup() {
+        return currentGroup;
+    }
+
+    /** 分组名 → 颗数（按加入顺序）。 */
+    public static java.util.Map<String, Integer> groupCounts() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return java.util.Collections.emptyMap();
+        }
+        return group.groupCounts();
+    }
+
+    /** 清掉一个分组；null = 全部。 */
+    public static int clearGroup(String name) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        return group == null ? 0 : group.clearGroup(name);
+    }
+
+    /**
+     * 对「当前分组」的粒子做一件事。
+     *
+     * <p>所有 apply* / probe / clear 都走这一个入口，分组语义就只需要在一处定义：
+     * 指令只影响它自己那一组，别的组不动。以前这里是 <code>group.forEach(...)</code>，
+     * 等价于"全场"，展示墙上六个形状共用一个力场时就会互相拖拽。
+     */
+    private static int forEachCurrent(java.util.function.Consumer<EngineParticle> action) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        return group == null ? 0 : group.forEachIn(currentGroup, action);
+    }
+
+    /** 某个分组现有多少颗（null = 全部）。 */
+    public static int countIn(String name) {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        return name == null ? group.size() : group.sizeIn(name);
+    }
+
     public static int countManaged() {
         EngineParticleGroup group = EngineParticleGroup.current();
         return group == null ? 0 : group.size();
@@ -1095,7 +1146,7 @@ public final class EngineParticles {
             return 0;
         }
         float gain = gain();
-        return group.forEach(p -> p.setColorGain(gain));
+        return forEachCurrent(p -> p.setColorGain(gain));
     }
 
     /**
@@ -1119,7 +1170,7 @@ public final class EngineParticles {
         }
         double[] s = {Double.MAX_VALUE, 0.0, -Double.MAX_VALUE};
         double[] a = {Double.MAX_VALUE, 0.0, -Double.MAX_VALUE};
-        int n = group.forEach(p -> {
+        int n = forEachCurrent(p -> {
             float ls = p.lifeScale();
             float la = p.lifeAlpha();
             s[0] = Math.min(s[0], ls);
@@ -1143,7 +1194,7 @@ public final class EngineParticles {
             return "空";
         }
         int[] box = new int[6];   // [0]=n [1]=全白颗数 [2]=r和 [3]=g和 [4]=b和 [5]=增益×100
-        group.forEach(p -> {
+        forEachCurrent(p -> {
             int c = p.argb();
             int r = (c >>> 16) & 0xFF;
             int g = (c >>> 8) & 0xFF;

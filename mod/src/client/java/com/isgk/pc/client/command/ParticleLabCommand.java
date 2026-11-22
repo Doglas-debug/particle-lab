@@ -567,7 +567,8 @@ public final class ParticleLabCommand {
                     Minecraft mc = Minecraft.getInstance();
                     Vec3 eye = mc.player == null ? Vec3.ZERO : mc.player.getEyePosition();
                     Vec3 look = mc.player == null ? Vec3.ZERO : mc.player.getLookAngle();
-                    ClientMessages.info("包围盒 " + (group == null ? "无组" : group.describeBounds())
+                    ClientMessages.info("包围盒 " + (group == null ? "无组"
+                            : "[" + EngineParticles.currentGroup() + "] " + group.describeBounds(EngineParticles.currentGroup()))
                             + " | 眼(" + String.format("%.2f,%.2f,%.2f", eye.x, eye.y, eye.z)
                             + ") 视线(" + String.format("%.2f,%.2f,%.2f", look.x, look.y, look.z)
                             + ") pitch=" + String.format("%.1f", mc.player == null ? 0.0 : mc.player.getXRot()));
@@ -575,16 +576,63 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> clear =
-                ClientCommands.literal("clear").executes(ctx -> {
-                    EngineParticleGroup group = EngineParticleGroup.current();
-                    if (group == null) {
-                        ClientMessages.info("自研引擎还没有粒子组。");
-                        return 0;
-                    }
-                    // 直接 remove 让 isAlive() 为 false，tickParticles 下一轮会把它们摘掉
-                    ClientMessages.info("已清空自研引擎粒子：" + group.clearAll() + " 颗。");
-                    return 1;
-                });
+                ClientCommands.literal("clear")
+                        .executes(ctx -> {
+                            EngineParticleGroup group = EngineParticleGroup.current();
+                            if (group == null) {
+                                ClientMessages.info("自研引擎还没有粒子组。");
+                                return 0;
+                            }
+                            // 直接 remove 让 isAlive() 为 false，tickParticles 下一轮会把它们摘掉
+                            ClientMessages.info("已清空分组 " + EngineParticles.currentGroup() + "："
+                                    + group.clearGroup(EngineParticles.currentGroup()) + " 颗"
+                                    + "（其它分组不受影响，`engine clear all` 才是全清）");
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("all").executes(ctx -> {
+                            EngineParticleGroup group = EngineParticleGroup.current();
+                            if (group == null) {
+                                ClientMessages.info("自研引擎还没有粒子组。");
+                                return 0;
+                            }
+                            ClientMessages.info("已清空全部分组：" + group.clearGroup(null) + " 颗。");
+                            return 1;
+                        }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> group =
+                ClientCommands.literal("group")
+                        .then(ClientCommands.literal("list").executes(ctx -> {
+                            java.util.Map<String, Integer> counts = EngineParticles.groupCounts();
+                            if (counts.isEmpty()) {
+                                ClientMessages.info("还没有引擎粒子。");
+                                return 0;
+                            }
+                            StringBuilder sb = new StringBuilder("分组（当前 = ")
+                                    .append(EngineParticles.currentGroup()).append("）：");
+                            boolean first = true;
+                            for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
+                                if (!first) {
+                                    sb.append(" · ");
+                                }
+                                sb.append(e.getKey()).append(' ').append(e.getValue());
+                                first = false;
+                            }
+                            ClientMessages.info(sb.toString());
+                            return counts.size();
+                        }))
+                        .then(ClientCommands.literal("default").executes(ctx -> {
+                            EngineParticles.setCurrentGroup("default");
+                            ClientMessages.info("当前分组：default（新粒子进这里，指令也只作用在这里）");
+                            return 1;
+                        }))
+                        .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                            String name = StringArgumentType.getString(ctx, "name");
+                            EngineParticles.setCurrentGroup(name);
+                            ClientMessages.info("当前分组：" + EngineParticles.currentGroup()
+                                    + "（现有 " + EngineParticles.countIn(EngineParticles.currentGroup())
+                                    + " 颗；之后生成/力场/清理都只作用于这组）");
+                            return 1;
+                        }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> channel =
                 ClientCommands.literal("channel")
@@ -1092,7 +1140,8 @@ public final class ParticleLabCommand {
                         .executes(ctx -> setNoDepth(1));
 
         return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
-                .then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten).then(trail).then(bbox)
+                .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
+                .then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                 .then(axis).then(forces)
@@ -1290,16 +1339,33 @@ public final class ParticleLabCommand {
         // 球壳的脉动是这一墙里唯一的"整体起伏"，幅度给 30%、速度 0.15
         // （0.05 是 2 分钟一个周期，站在那儿看不出来；0.15 约 40 秒一轮）。
         EngineParticles.setPulse(0.30f, 0.15f);
+        // 每项各占一个分组：展示墙上六个形状共用一个力场会互相拖拽（比如给球壳加重力，
+        // 环带跟着往下掉）。分组之后 `engine group g0` + `engine gravity` 只会动那一项。
+        String previous = EngineParticles.currentGroup();
         int total = 0;
-        total += placeEffect(mc, eye, look, right, up, distance, -gapX, baseY + gapY, radius, "shell");
-        total += placeEffect(mc, eye, look, right, up, distance, 0.0, baseY + gapY, radius, "ring");
-        total += placeEffect(mc, eye, look, right, up, distance, +gapX, baseY + gapY, radius, "spiral");
-        total += placeEffect(mc, eye, look, right, up, distance, -gapX, baseY, radius, "nebula");
-        total += placeEffect(mc, eye, look, right, up, distance, 0.0, baseY, radius, "heart");
-        total += placeEffect(mc, eye, look, right, up, distance, +gapX, baseY, radius, "star");
+        total += placeGrouped(mc, eye, look, right, up, distance, -gapX, baseY + gapY, radius, "shell", "g0");
+        total += placeGrouped(mc, eye, look, right, up, distance, 0.0, baseY + gapY, radius, "ring", "g1");
+        total += placeGrouped(mc, eye, look, right, up, distance, +gapX, baseY + gapY, radius, "spiral", "g2");
+        total += placeGrouped(mc, eye, look, right, up, distance, -gapX, baseY, radius, "nebula", "g3");
+        total += placeGrouped(mc, eye, look, right, up, distance, 0.0, baseY, radius, "heart", "g4");
+        total += placeGrouped(mc, eye, look, right, up, distance, +gapX, baseY, radius, "star", "g5");
+        EngineParticles.setCurrentGroup(previous);
 
-        ClientMessages.info("展示墙：球壳(脉动) 环带 螺旋 / 星云 心形 星形，共 " + total + " 颗");
+        ClientMessages.info("展示墙：球壳(脉动)=g0 环带=g1 螺旋=g2 / 星云=g3 心形=g4 星形=g5，共 " + total
+                + " 颗；当前分组仍是 " + EngineParticles.currentGroup()
+                + "（`engine group g0` 切过去，力场就只作用在那一项上）");
         return total;
+    }
+
+    /** 摆一项到指定分组里，摆完把当前分组还原 —— 展示墙不该改掉用户正在用的组。 */
+    private static int placeGrouped(Minecraft mc, Vec3 eye, Vec3 look, Vec3 right, Vec3 up,
+                                    double depth, double lateral, double lift, double radius,
+                                    String kind, String group) {
+        String previous = EngineParticles.currentGroup();
+        EngineParticles.setCurrentGroup(group);
+        int n = placeEffect(mc, eye, look, right, up, depth, lateral, lift, radius, kind);
+        EngineParticles.setCurrentGroup(previous);
+        return n;
     }
 
     /** 在展示墙上摆一个效果。depth 是沿视线的前方距离，lateral 是右向偏移，lift 是上向偏移。 */

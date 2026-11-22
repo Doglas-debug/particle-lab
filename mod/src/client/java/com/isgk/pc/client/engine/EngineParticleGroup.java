@@ -38,6 +38,38 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
 
     /** 调试用：本组粒子的世界坐标包围盒（排版问题只能靠实测坐标定位，别靠截图猜）。 */
     public String describeBounds() {
+        return this.describeBounds(null);
+    }
+
+    /** 只量一个分组的包围盒；null 表示全部。 */
+    public String describeBounds(String group) {
+        int count = 0;
+        double mnX = Double.MAX_VALUE, mxX = -Double.MAX_VALUE;
+        double mnY = Double.MAX_VALUE, mxY = -Double.MAX_VALUE;
+        double mnZ = Double.MAX_VALUE, mxZ = -Double.MAX_VALUE;
+        for (EngineParticle p : this.particles) {
+            if (group != null && !p.groupName().equals(group)) {
+                continue;
+            }
+            count++;
+            double px = p.xPos(), py = p.yPos(), pz = p.zPos();
+            if (px < mnX) mnX = px;
+            if (px > mxX) mxX = px;
+            if (py < mnY) mnY = py;
+            if (py > mxY) mxY = py;
+            if (pz < mnZ) mnZ = pz;
+            if (pz > mxZ) mxZ = pz;
+        }
+        if (count == 0) {
+            return group == null ? "空" : ("组 " + group + " 空");
+        }
+        return String.format("n=%d x[%.2f,%.2f] w=%.2f y[%.2f,%.2f] h=%.2f z[%.2f,%.2f] d=%.2f 中心(%.2f,%.2f,%.2f)",
+                count, mnX, mxX, mxX - mnX, mnY, mxY, mxY - mnY,
+                mnZ, mxZ, mxZ - mnZ, (mnX + mxX) / 2.0, (mnY + mxY) / 2.0, (mnZ + mxZ) / 2.0);
+    }
+
+    /** 旧的全量包围盒（保留给同一文件里其它调用点）。 */
+    private String describeBoundsAll() {
         if (this.particles.isEmpty()) {
             return "空";
         }
@@ -75,6 +107,52 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
             n++;
         }
         return n;
+    }
+
+    /** 按分组对粒子做一件事，返回处理了几颗。力场 / 生命周期 / 清空都走这里。 */
+    public int forEachIn(String group, java.util.function.Consumer<EngineParticle> action) {
+        int n = 0;
+        for (EngineParticle particle : this.particles) {
+            if (!particle.groupName().equals(group)) {
+                continue;
+            }
+            action.accept(particle);
+            n++;
+        }
+        return n;
+    }
+
+    /** 某个分组现有多少颗。 */
+    public int sizeIn(String group) {
+        int n = 0;
+        for (EngineParticle particle : this.particles) {
+            if (particle.groupName().equals(group)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** 清掉一个分组，返回颗数。null 表示清全部。 */
+    public int clearGroup(String group) {
+        int n = 0;
+        for (EngineParticle particle : this.particles) {
+            if (group != null && !particle.groupName().equals(group)) {
+                continue;
+            }
+            particle.remove();
+            n++;
+        }
+        return n;
+    }
+
+    /** 分组名 → 颗数。用 LinkedHashMap 保持「按加入顺序」便于读回显。 */
+    public java.util.Map<String, Integer> groupCounts() {
+        java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        for (EngineParticle particle : this.particles) {
+            out.merge(particle.groupName(), 1, Integer::sum);
+        }
+        return out;
     }
 
     /**
