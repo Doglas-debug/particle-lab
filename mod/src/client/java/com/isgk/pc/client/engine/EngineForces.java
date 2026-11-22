@@ -148,7 +148,12 @@ final class EngineForces {
         if (soft <= 0.0) {
             return 0.0;
         }
-        double spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+        // 差速旋臂：omega = vt / sqrt(r^2 + rc^2)。恒定 omega 是刚体旋转，与「形状自转」
+        // 在画面上完全一样，看不出涡流做了什么；随半径下降之后内圈快外圈慢，环带会自己卷成旋臂。
+        // rc 是实心核半径（核内 omega 近似恒定、切向速度趋 0），vt 是峰值切向速度。
+        double rc = Math.max(0.5, radius * 0.35);
+        double vt = Math.min(MAX_TANGENT, Math.abs(strength) * 0.55);
+        double spin = vt * rlen / Math.sqrt(rlen * rlen + rc * rc);
         return (strength < 0.0 ? -1.0 : 1.0) * (spin / rlen) * soft;
     }
 

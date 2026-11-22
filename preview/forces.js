@@ -206,7 +206,15 @@ export function vortexAngleStep(px, py, pz, axisX, axisY, axisZ, strength, radiu
   if (rlen < 1e-4 || rlen >= reach) return 0;
   const soft = Math.max(0, Math.min(1, (reach - rlen) / (reach * 0.5)));
   if (soft <= 0) return 0;
-  const spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+  // 差速旋臂：角速度 ω = vt / sqrt(r² + rc²)（平坦旋转曲线的「实心核 + 开普勒尾」）。
+  //
+  // 为什么不能沿用 ω = 常数：那是刚体旋转，与「形状自转」在画面上完全一样，
+  // 用户看不出涡流在做什么（实测就是这么反馈的）。改成随半径下降之后，内圈跑得快、
+  // 外圈慢，环带会自己卷成旋臂 —— 这才是涡流该有的样子。
+  // rc 是实心核半径（核内 ω 近似常数、切向速度趋于 0），vt 是峰值切向速度。
+  const rc = Math.max(0.5, radius * 0.35);
+  const vt = Math.min(MAX_TANGENT, Math.abs(strength) * 0.55);
+  const spin = vt * rlen / Math.sqrt(rlen * rlen + rc * rc);
   return (strength < 0 ? -1 : 1) * (spin / rlen) * soft;
 }
 

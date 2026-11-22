@@ -19,7 +19,11 @@ function angleStep(rlen, strength, radius) {
   if (rlen < 1e-4 || rlen >= reach) return 0;
   const soft = Math.max(0, Math.min(1, (reach - rlen) / (reach * 0.5)));
   if (soft <= 0) return 0;
-  const spin = Math.min(MAX_TANGENT, Math.abs(strength) * 0.07 * rlen);
+  // 与 forces.js 的 vortexAngleStep 同一个公式（差速旋臂：omega = vt / sqrt(r² + rc²)）。
+  // 这里保留一份副本是刻意的：判据要能独立成模，直接用被测函数就测不出「合成方式」错。
+  const rc = Math.max(0.5, radius * 0.35);
+  const vt = Math.min(MAX_TANGENT, Math.abs(strength) * 0.55);
+  const spin = vt * rlen / Math.sqrt(rlen * rlen + rc * rc);
   return (strength < 0 ? -1 : 1) * (spin / rlen) * soft;
 }
 
@@ -38,7 +42,7 @@ function rotPoint(px, py, pz, ax, ay, az, pxv, pyv, pzv, theta) {
 
 function run(kind, n, radius, strength, seconds, opts = {}) {
   const g = buildShape(kind, n, radius);
-  const { mode = 'B', gravity = 0, windX = 0, axis = [0, 1, 0] } = opts;
+  const { mode = 'B', gravity = 0, windX = 0, axis = [0, 1, 0], vortexRadius = radius * 0.7 } = opts;
   const [ax, ay, az] = axis;
 
   const bx = new Float64Array(n), by = new Float64Array(n), bz = new Float64Array(n);
@@ -50,7 +54,7 @@ function run(kind, n, radius, strength, seconds, opts = {}) {
   }
 
   const f = defaultField();
-  f.vortexRadius = radius * 0.7;
+  f.vortexRadius = vortexRadius;
   f.drag = 1.0;
   f.gravity = gravity;
   f.windX = windX;
@@ -131,3 +135,43 @@ const gw = run('shell', 600, 9, 0.5, 20, { mode: 'B', windX: 0.002 });
 console.log(`涡流+侧风(windX=0.002 20s)  meanDev ${gw.meanDev.toFixed(4)}（风把整团横向吹走，半径本身会变，这是真实位移）`);
 const gt = run('shell', 600, 9, 0.5, 20, { mode: 'B', axis: [0.70710678, 0, 0.70710678] });
 console.log(`涡流+倾斜轴(1,0,1)/√2 20s    meanDev ${gt.meanDev.toFixed(4)} spin ${gt.spinDeg.toFixed(0)}°`);
+
+// ---------------------------------------------------------------- 差速旋臂
+//
+// 为什么单列一节：涡流原本是「角速度与半径无关」，那等于刚体旋转，和「形状自转」在画面上
+// 完全一样 —— 用户就是这么反馈的（看不出涡流在做什么）。改成 omega = vt/sqrt(r²+rc²) 之后，
+// 内圈必须明显快于外圈，环带才会自己卷成旋臂。这一节判的就是这件事。
+console.log('\n=== 差速旋臂：内圈必须比外圈快 ===');
+let failed = 0;
+function check(name, ok, detail) {
+  if (ok) {
+    console.log(`  PASS  ${name}  ${detail}`);
+  } else {
+    failed++;
+    console.log(`  FAIL  ${name}  ${detail}`);
+  }
+}
+
+// 解析式：直接量当前公式的角速度
+const wIn = Math.abs(angleStep(1.0, 0.4, 4.0));
+const wMid = Math.abs(angleStep(4.0, 0.4, 4.0));
+// 外圈取 12 而不是 16：reach = radius×4 = 16，超过就被截断成 0，比值会变成无穷大（假通过）
+const wOut = Math.abs(angleStep(12.0, 0.4, 4.0));
+check('角速度随半径单调下降', wIn > wMid && wMid > wOut,
+  `ω(1)=${wIn.toFixed(4)} > ω(4)=${wMid.toFixed(4)} > ω(12)=${wOut.toFixed(4)}`);
+check('内圈比外圈快 5 倍以上', wIn / wOut > 5, `比值 ${(wIn / wOut).toFixed(2)}`);
+// strength 3 时 vt 已经打满 0.55，此时切向速度必须仍然 ≤ 上限
+check('切向线速度不超过上限 0.55', Math.abs(angleStep(12, 3.0, 4.0)) * 12 < 0.5501,
+  `ω(12)·12=${(Math.abs(angleStep(12, 3.0, 4.0)) * 12).toFixed(4)}`);
+
+// 端到端：同一个涡流参数下，半径 2 的环与半径 16 的环各自转过多少度
+const small = run('shell', 300, 2, 0.4, 20, { mode: 'B', vortexRadius: 4.0 });
+const big = run('shell', 300, 12, 0.4, 20, { mode: 'B', vortexRadius: 4.0 });
+check('端到端：小半径环转得多', small.spinDeg > big.spinDeg * 3,
+  `r=2 转 ${small.spinDeg.toFixed(0)}° vs r=12 转 ${big.spinDeg.toFixed(0)}°（${(small.spinDeg / big.spinDeg).toFixed(2)}×）`);
+
+if (failed > 0) {
+  console.log(`\n失败 ${failed} 条`);
+  process.exit(1);
+}
+console.log('\n全部通过');
