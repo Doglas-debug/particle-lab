@@ -27,7 +27,10 @@ export class Sim {
     this.shapeKind = 'shell';
     this.radius = 9;
     this.spinEnabled = true;
-    this.pulse = { amp: 0, speed: 0.15 };
+    this.pulse = { amp: 0, speed: 0.05 };
+    // 呼吸：每颗粒子沿自己那条半径进出，相位各不相同 —— 与脉动（整组按一个乘子胀缩）
+    // 是两件事。默认给一点（12%），否则「一堆静止珠子」和「一团活的光」的差别看不出来。
+    this.breathe = { amp: 0.12, speed: 0.05 };
     // 表达式：文本 + 编译产物 + 每个粒子共享的 struct（与 Java 端 ClassExpression 一致，
     // 一个表达式只编译一个类，所有粒子共用一个 MethodHandle，struct 各自一份）。
     this.exprText = '';
@@ -110,6 +113,12 @@ export class Sim {
     this.allocExpressionState(n);
     // destroy 非 0 的粒子被标记，渲染时 alpha 归零（游戏里是真的 remove）。
     this.dead = new Uint8Array(n);
+    // 呼吸相位用黄金角均分：Java 端是 noise(i,4)*2π，条件一样 —— 各不相同即可。
+    // 用 Math.random 会让判据脚本每次跑出不同画面。
+    this.breathePhase = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      this.breathePhase[i] = (i * 2.399963229728653) % (Math.PI * 2);
+    }
     // 表达式中心：Java 端只设一次（expressionCenterSet），取第一颗粒子的出生点。
     this.exprCenter = null;
     if (this.exprBlock) this.restoreExpressionState();
@@ -136,13 +145,24 @@ export class Sim {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
+  /**
+   * 当前 tick 数。
+   *
+   * <p>Java 的 {@code Particle.age} 是 int，每 tick 加一；预览器的 {@code this.age} 是秒。
+   * 所有照抄 Java 的 {@code sin(age * speed + phase)} 都必须用 tick 而不是秒，
+   * 否则周期会被拉长 20 倍 —— 呼吸从 6.3 秒变成 126 秒，看上去就是「没有呼吸」。
+   */
+  get ticks() {
+    return this.age * TICK_RATE;
+  }
+
   /** 把 rbase（已含自转与涡流旋转）+ off + 波 写进 pos。 */
   syncPositions() {
     const n = this.count;
     const { rbase, off, pos } = this;
     const waveAmp = this.field.waveAmp;
     const waveSpeed = this.field.waveSpeed;
-    const a = this.age;
+    const a = this.ticks;
 
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
@@ -150,19 +170,17 @@ export class Sim {
       const by = rbase[i3 + 1];
       const bz = rbase[i3 + 2];
 
-      // 呼吸 / 脉动：整组按一个乘子伸缩，是"形状本身在动"，与力场偏移无关。
-      let scale = 1;
-      if (this.pulse.amp > 0) {
-        scale += this.pulse.amp * Math.sin(a * this.pulse.speed + (i % 7) * 0.9);
-      }
+      // 呼吸与脉动已经在 step() 里写进 rbase 了 —— 它们改的是真实位置（Java 的 setOrbit
+      // 是重写 baseX/baseY/baseZ），不是渲染时的缩放。放在这里当缩放会让碰撞、
+      // 表达式读到的位置与画面对不上（实测落地后 y 比地面低 0.35）。
 
       // 波是位移，只作用在世界 Y 上，逐粒子错相位 —— 同相位的话整团会像电梯一样升降。
       const phase = (i % 13) * 0.48;
       const wy = waveAmp !== 0 ? waveOffset(waveAmp, waveSpeed, phase, a) : 0;
 
-      pos[i3] = bx * scale + off[i3];
-      pos[i3 + 1] = by * scale + off[i3 + 1] + wy;
-      pos[i3 + 2] = bz * scale + off[i3 + 2];
+      pos[i3] = bx + off[i3];
+      pos[i3 + 1] = by + off[i3 + 1] + wy;
+      pos[i3 + 2] = bz + off[i3 + 2];
     }
   }
 
@@ -223,7 +241,7 @@ export class Sim {
         d.cb = this.exprRgb ? this.exprRgb[i3 + 2] : 1;
         d.alpha = 1;
         d.light = 1;
-        d.age = this.age;
+        d.age = this.ticks;
         d.t = this.exprT[i];
         this.exprT[i] += this.exprStep;
         this.exprBlock.invoke(d);
@@ -250,13 +268,37 @@ export class Sim {
 
       // 3) 形状基准：自转先算出来
       let bx = this.base[i3];
-      const by = this.base[i3 + 1];
+      let by = this.base[i3 + 1];
       let bz = this.base[i3 + 2];
-      if (this.spinEnabled && this.shape.spinRadius[i] > 0) {
+      // 呼吸与脉动只在「没有公转半径」的形状上生效，也就是只有球壳。
+      //
+      // 对应 Java 的 `if (spinning) { spinAngle += ...; applySpin(); }
+      // else if (hasOrbit) { ...呼吸与脉动... }`（EngineParticle.java:925-947）：
+      // 那里是 `else if`，且 setOrbit 只在 spawnShell 里调过一次（EngineParticles.java:467），
+      // 所以环带/螺旋/星云/心形/星形即使调了 setPulse 也不会被应用 —— 只有球壳会呼吸。
+      // 这里照着来，判据才和游戏一致。注意用的是 spinRadius 判据、不看 spinEnabled：
+      // Java 侧那不是开关，是形状本身有没有公转半径。
+      const hasOrbitThis = this.shape.spinRadius[i] === 0;
+      if (!hasOrbitThis && this.spinEnabled) {
         const r = this.shape.spinRadius[i];
         const ang = this.shape.spinAngle[i] + this.spin[i];
         bx = Math.cos(ang) * r;
         bz = Math.sin(ang) * r;
+      } else if (hasOrbitThis) {
+        // 位置乘在基准上（= center + dir * shellRadius * scale），不是渲染时缩放：
+        // 缩放只改画面，碰撞与表达式读到的还是原位置 —— 实测那样落地后会比地面低 0.35。
+        let scale = 1;
+        if (this.breathe.amp > 0) {
+          scale += this.breathe.amp * Math.sin(this.ticks * this.breathe.speed + this.breathePhase[i]);
+        }
+        if (this.pulse.amp > 0) {
+          scale += this.pulse.amp * Math.sin(this.ticks * this.pulse.speed + (i % 7) * 0.9);
+        }
+        if (scale !== 1) {
+          bx *= scale;
+          by *= scale;
+          bz *= scale;
+        }
       }
 
       // 4) 涡流：累积一个旋转角，不往 off 里写位移。

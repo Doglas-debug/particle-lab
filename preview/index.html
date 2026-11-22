@@ -146,15 +146,28 @@
       <span>形状自转</span>
     </label>
     <label class="row">
+      <span>呼吸幅度</span>
+      <input type="range" id="breatheAmp" min="0" max="0.5" step="0.01" value="0.12">
+      <output id="breatheAmp-v">0.12</output>
+    </label>
+    <label class="row">
+      <span>呼吸速度</span>
+      <input type="range" id="breatheSpeed" min="0.01" max="0.4" step="0.01" value="0.05">
+      <output id="breatheSpeed-v">0.05</output>
+    </label>
+    <label class="row">
       <span>脉动幅度</span>
       <input type="range" id="pulseAmp" min="0" max="0.5" step="0.01" value="0">
       <output id="pulseAmp-v">0</output>
     </label>
     <label class="row">
       <span>脉动速度</span>
-      <input type="range" id="pulseSpeed" min="0.02" max="0.8" step="0.01" value="0.15">
-      <output id="pulseSpeed-v">0.15</output>
+      <input type="range" id="pulseSpeed" min="0.01" max="0.4" step="0.01" value="0.05">
+      <output id="pulseSpeed-v">0.05</output>
     </label>
+    <p class="note">呼吸是每颗粒子沿自己那条半径进出（相位各不相同），只有<strong>球壳</strong>生效：
+      其余形状有公转半径，游戏端走的是 <code>else if</code> 分支，即使设了脉动也不会应用。
+      这正是 <code>engine breathe</code> 的行为。</p>
   </section>
 
   <section class="group">

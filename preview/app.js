@@ -198,6 +198,15 @@ $('radius').addEventListener('input', (e) => {
   rebuild();
 });
 
+$('breatheAmp').addEventListener('input', (e) => {
+  sim.breathe.amp = Number(e.target.value);
+  $('breatheAmp-v').textContent = Number(e.target.value).toFixed(2);
+});
+$('breatheSpeed').addEventListener('input', (e) => {
+  sim.breathe.speed = Number(e.target.value);
+  $('breatheSpeed-v').textContent = Number(e.target.value).toFixed(2);
+});
+
 $('pulseAmp').addEventListener('input', (e) => {
   sim.pulse.amp = Number(e.target.value);
   $('pulseAmp-v').textContent = Number(e.target.value).toFixed(2);
@@ -391,7 +400,8 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!dragging) return;
-  cam.rotate((e.clientX - lastX) * 0.006, -(e.clientY - lastY) * 0.006);
+  // 符号与旧预览器 web/renderer.js:81-82 一致：拖右看图往右走（yaw 减），拖下看图往下走（pitch 加）。
+  cam.rotate(-(e.clientX - lastX) * 0.006, (e.clientY - lastY) * 0.006);
   lastX = e.clientX;
   lastY = e.clientY;
 });

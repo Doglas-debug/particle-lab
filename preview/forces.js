@@ -111,9 +111,15 @@ export function collideGround(out, velOut, px, py, pz, velX, velY, velZ, f, rnd0
   let nz = pz + velZ;
   let hit = false;
   const g = f.groundY;
-  if (ny < g && velY < 0) {
+  // 只要落到地面以下就夹回来，**不要求 velY < 0**。
+  //
+  // 原来的条件带了 velY < 0，是假设「地面以下的粒子一定在往下掉」。加了呼吸之后不成立：
+  // 呼吸每 tick 重写形状基准，粒子停稳（velY≈0）之后基准往内一缩，py 就滑到地面以下，
+  // 而那时 velY 不是负的，夹不回来 —— 实测落地后 minY 比地面低 0.012~0.35。
+  // 区分仍然保留：只有真的在往下走才记一次撞击、才反弹；被基准带下去只是把位置扶正。
+  if (ny < g) {
     ny = g;
-    hit = true;
+    hit = velY < 0;
   }
   out[0] = nx - px;
   out[1] = ny - py;
