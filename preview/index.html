@@ -85,6 +85,11 @@
       <input type="range" id="attractorStrength" min="-1" max="1" step="0.02" value="0.3">
       <output id="attractorStrength-v">0.3</output>
     </label>
+    <label class="row" data-dep="attractorOn">
+      <span>捕获半径</span>
+      <input type="range" id="attractorCapture" min="0" max="2" step="0.05" value="0">
+      <output id="attractorCapture-v">0（弹弓）</output>
+    </label>
 
     <label class="check">
       <input type="checkbox" id="vortexOn">
@@ -165,9 +170,15 @@
       <input type="range" id="pulseSpeed" min="0.01" max="0.4" step="0.01" value="0.05">
       <output id="pulseSpeed-v">0.05</output>
     </label>
-    <p class="note">呼吸是每颗粒子沿自己那条半径进出（相位各不相同），只有<strong>球壳</strong>生效：
-      其余形状有公转半径，游戏端走的是 <code>else if</code> 分支，即使设了脉动也不会应用。
-      这正是 <code>engine breathe</code> 的行为。</p>
+    <label class="check">
+      <input type="checkbox" id="pulseWave">
+      <span>脉动成波（沿形状跑）</span>
+    </label>
+    <p class="note"><strong>呼吸</strong>是每颗粒子沿自己那条半径进出（相位各不相同），只有<strong>球壳</strong>生效：
+      其余形状有公转半径，游戏端走的是 <code>else if</code> 分支。<strong>脉动</strong>则两条分支都生效
+      （游戏端 <code>applySpin()</code> 与 <code>tick()</code> 各乘一次），差别在于相位：
+      不勾「脉动成波」时全形状一起胀缩，勾上时相位按形状上的角度错开，是一圈波纹在跑 ——
+      对应游戏里的 <code>engine pulsewave</code>。</p>
   </section>
 
   <section class="group">

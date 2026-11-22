@@ -15,6 +15,9 @@ package com.isgk.pc.client.engine;
 final class EngineForces {
 
     /** 切向线速度上限（格/tick）。约 0.5 格/tick 对应 9 格半径 6 秒一圈。 */
+    /** 引力点的软化长度（格）：小于它的距离上加速度不再随 1/d 增长。 */
+    private static final double SOFT = 0.35;
+
     private static final double MAX_TANGENT = 0.55;
     private EngineForces() {
     }
@@ -55,10 +58,11 @@ final class EngineForces {
             double dz = attractorZ - pz;
             double d2 = dx * dx + dy * dy + dz * dz;
             double d = Math.sqrt(d2);
-            if (d > 0.05) {
-                // 1/r² 在大距离上趋近 0、在小距离上爆炸，两端都不可用；
-                // 除以 (d+1) 让近处有限、远处仍按 1/d 衰减，观感上更接近磁力。
-                double k = attractorStrength / (d2 + d * 0.5);
+            if (d > 1.0E-4) {
+                // 1/r² 在大距离上趋近 0、在小距离上爆炸，两端都不可用。
+                // 分母里的 SOFT² 是软化长度：d → 0 时加速度收敛到 strength/SOFT²，
+                // 不再像原来那样按 2·strength/d 发散 —— 那是粒子被弹到一万格外的原因。
+                double k = attractorStrength / (d2 + d * 0.5 + SOFT * SOFT);
                 ax += dx / d * k;
                 ay += dy / d * k;
                 az += dz / d * k;

@@ -710,6 +710,8 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("attract")
                         .then(ClientCommands.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-2.0, 2.0, 0.30))
+                                .then(ClientCommands.argument("capture",
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 5.0, 0.0))
                                 .executes(ctx -> {
                                     double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30);
                                     Minecraft mc = Minecraft.getInstance();
@@ -720,12 +722,18 @@ public final class ParticleLabCommand {
                                     // 吸引点放在视线前方 6 格：放在玩家脚下的话，
                                     // 所有粒子都往脚下掉，看起来只是"重力大了一点"，看不出是中心。
                                     Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+                                    EngineParticles.setAttractorCapture(
+                                            DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0));
                                     int n = EngineParticles.applyAttractor(center, strength);
                                     ClientMessages.info((strength >= 0 ? "吸引" : "排斥") + "点 "
                                             + String.format("%.1f,%.1f,%.1f", center.x, center.y, center.z)
-                                            + " 强度 " + strength + "，作用到 " + n + " 颗");
+                                            + " 强度 " + strength
+                                            + (EngineParticles.attractorCapture() > 0.0
+                                                    ? " 捕获半径 " + EngineParticles.attractorCapture()
+                                                    : "（捕获关，会弹弓飞出）")
+                                            + "，作用到 " + n + " 颗");
                                     return n;
-                                }));
+                                })));
 
         LiteralArgumentBuilder<FabricClientCommandSource> vortex =
                 ClientCommands.literal("vortex")

@@ -47,7 +47,7 @@ export class Sim {
     this.shapeKind = 'shell';
     this.radius = 9;
     this.spinEnabled = true;
-    this.pulse = { amp: 0, speed: 0.05 };
+    this.pulse = { amp: 0, speed: 0.05, wave: false };
     // 呼吸：每颗粒子沿自己那条半径进出，相位各不相同 —— 与脉动（整组按一个乘子胀缩）
     // 是两件事。默认给一点（12%），否则「一堆静止珠子」和「一团活的光」的差别看不出来。
     this.breathe = { amp: 0.12, speed: 0.05 };
@@ -323,20 +323,31 @@ export class Sim {
       // 这里照着来，判据才和游戏一致。注意用的是 spinRadius 判据、不看 spinEnabled：
       // Java 侧那不是开关，是形状本身有没有公转半径。
       const hasOrbitThis = this.shape.spinRadius[i] === 0;
+      // 脉动：两条分支都要乘。Java 侧就是这样 —— applySpin() 乘半径，
+      // hasOrbit 分支乘 scale；只写在一个分支里会让另一类形状完全没脉动。
+      //
+      // 相位：pulseWave 开时取形状上的角度（波纹沿形状跑），关时全取 0（整体胀缩）。
+      // 与 Java 的 pulsePhaseFor(angle) 同一套语义。旧实现用 (i % 7) * 0.9，
+      // 既不是整体也不是角度波，是七组各转各的 —— 看着像抖动而不是脉动。
+      let pulseScale = 1;
+      if (this.pulse.amp > 0) {
+        const phase = this.pulse.wave
+          ? (hasOrbitThis ? Math.atan2(bz, bx) : this.shape.spinAngle[i])
+          : 0;
+        pulseScale += this.pulse.amp * Math.sin(this.ticks * this.pulse.speed + phase);
+      }
       if (!hasOrbitThis && this.spinEnabled) {
-        const r = this.shape.spinRadius[i];
+        // 半径乘脉动（= Java 的 applySpin），高度 by 不动
+        const r = this.shape.spinRadius[i] * pulseScale;
         const ang = this.shape.spinAngle[i] + this.spin[i];
         bx = Math.cos(ang) * r;
         bz = Math.sin(ang) * r;
       } else if (hasOrbitThis) {
         // 位置乘在基准上（= center + dir * shellRadius * scale），不是渲染时缩放：
         // 缩放只改画面，碰撞与表达式读到的还是原位置 —— 实测那样落地后会比地面低 0.35。
-        let scale = 1;
+        let scale = pulseScale;
         if (this.breathe.amp > 0) {
           scale += this.breathe.amp * Math.sin(this.ticks * this.breathe.speed + this.breathePhase[i]);
-        }
-        if (this.pulse.amp > 0) {
-          scale += this.pulse.amp * Math.sin(this.ticks * this.pulse.speed + (i % 7) * 0.9);
         }
         if (scale !== 1) {
           bx *= scale;
@@ -382,7 +393,43 @@ export class Sim {
       this.vel[i3 + 1] = (this.vel[i3 + 1] + acc[1] * drag) * drag;
       this.vel[i3 + 2] = (this.vel[i3 + 2] + acc[2] * drag) * drag;
 
-      if (f.collideOn) {
+      // 捕获：这一 tick 的位移段如果穿过捕获球，就把粒子钉到中心并停住。
+      //
+      // 为什么必须做「扫掠」而不是只判「当前是否在球内」：粒子靠近核心时
+      // 速度可以到 9 格/tick，捕获球半径才 1 格 —— 它一步就跨过去了，
+      // 逐帧判距离永远判不到。这不修的话，粒子会被中心加速加到极高速度、
+      // 穿心而过飞到几千格以外，那就是用户看到的「吸进去又飞出去」。
+      let captured = false;
+      if (f.attractorOn && f.attractorCapture > 0) {
+        const cdx = f.attractorX - px;
+        const cdy = f.attractorY - py;
+        const cdz = f.attractorZ - pz;
+        const vx = this.vel[i3];
+        const vy = this.vel[i3 + 1];
+        const vz = this.vel[i3 + 2];
+        const vv = vx * vx + vy * vy + vz * vz;
+        if (vv > 1e-12) {
+          let t = -(cdx * vx + cdy * vy + cdz * vz) / vv;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const qx = cdx + vx * t;
+          const qy = cdy + vy * t;
+          const qz = cdz + vz * t;
+          if (qx * qx + qy * qy + qz * qz < f.attractorCapture * f.attractorCapture) {
+            this.off[i3] = f.attractorX - bx;
+            this.off[i3 + 1] = f.attractorY - by;
+            this.off[i3 + 2] = f.attractorZ - bz;
+            this.vel[i3] = 0;
+            this.vel[i3 + 1] = 0;
+            this.vel[i3 + 2] = 0;
+            captured = true;
+          }
+        }
+      }
+
+      if (captured) {
+        // 已钉在中心，本 tick 不再积分
+      } else if (f.collideOn) {
         // 用裁过的位移代替裸加法；撞到地面就把速度换成反弹后的值。
         const slam = collideGround(clipped, rebound,
           px, py, pz, this.vel[i3], this.vel[i3 + 1], this.vel[i3 + 2], f,

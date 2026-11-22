@@ -36,7 +36,7 @@ const PRESETS = [
   { id: 'gravity', label: '重力', apply: { gravity: 0.05, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: false, drag: 0.98 } },
   { id: 'wind', label: '风', apply: { gravity: 0, windX: 0.04, windY: 0, windZ: 0.02, attractorOn: false, vortexOn: false, drag: 0.99 } },
   { id: 'wave', label: '正弦波', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, waveAmp: 1.2, waveSpeed: 0.25, attractorOn: false, vortexOn: false } },
-  { id: 'attractor', label: '引力点', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: true, attractorStrength: 0.6, vortexOn: false, drag: 0.96 } },
+  { id: 'attractor', label: '引力点', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: true, attractorStrength: 0.6, attractorCapture: 1.0, vortexOn: false, drag: 0.96 } },
   { id: 'vortex', label: '涡流', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 1.0 } },
   { id: 'vortex-drag', label: '涡流+阻力', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 0.94 } },
   {
@@ -165,6 +165,7 @@ bindRange('windZ', f, 'windZ', (v) => v.toFixed(3));
 bindRange('waveAmp', f, 'waveAmp', (v) => v.toFixed(2));
 bindRange('waveSpeed', f, 'waveSpeed', (v) => v.toFixed(2));
 bindRange('attractorStrength', f, 'attractorStrength', (v) => v.toFixed(2));
+bindRange('attractorCapture', f, 'attractorCapture', (v) => (v === 0 ? '0（弹弓）' : v.toFixed(2)));
 bindRange('vortexStrength', f, 'vortexStrength', (v) => v.toFixed(2));
 bindRange('vortexRadius', f, 'vortexRadius', (v) => v.toFixed(1));
 bindRange('drag', f, 'drag', (v) => v.toFixed(3));
@@ -215,6 +216,7 @@ $('pulseSpeed').addEventListener('input', (e) => {
   sim.pulse.speed = Number(e.target.value);
   $('pulseSpeed-v').textContent = Number(e.target.value).toFixed(2);
 });
+bindCheck('pulseWave', (v) => { sim.pulse.wave = v; });
 
 bindView('sizeMul', 'sizeMul', (v) => v.toFixed(2));
 bindView('atten', 'atten', (v) => (v === 0 ? '关' : String(v)));
@@ -343,6 +345,7 @@ function applyPreset(values) {
     waveAmp: ['waveAmp', f.waveAmp, (v) => v.toFixed(2)],
     waveSpeed: ['waveSpeed', f.waveSpeed, (v) => v.toFixed(2)],
     attractorStrength: ['attractorStrength', f.attractorStrength, (v) => v.toFixed(2)],
+    attractorCapture: ['attractorCapture', f.attractorCapture, (v) => (v === 0 ? '0（弹弓）' : v.toFixed(2))],
     vortexStrength: ['vortexStrength', f.vortexStrength, (v) => v.toFixed(2)],
     vortexRadius: ['vortexRadius', f.vortexRadius, (v) => v.toFixed(1)],
     drag: ['drag', f.drag, (v) => v.toFixed(3)],

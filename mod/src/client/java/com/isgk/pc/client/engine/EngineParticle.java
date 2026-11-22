@@ -191,6 +191,8 @@ public class EngineParticle extends Particle {
     private double attractorY;
     private double attractorZ;
     private double attractorStrength;
+    /** 捕获半径：0 = 只吸不捕。见 EngineParticles#setAttractorCapture。 */
+    private double attractorCapture;
     private boolean hasAttractor;
     private double vortexX;
     private double vortexY;
@@ -394,11 +396,12 @@ public class EngineParticle extends Particle {
     }
 
     /** 点吸引/排斥：{@code strength} 为正时被吸过去，为负时被推开。 */
-    public void setAttractor(double x, double y, double z, double strength) {
+    public void setAttractor(double x, double y, double z, double strength, double capture) {
         this.attractorX = x;
         this.attractorY = y;
         this.attractorZ = z;
         this.attractorStrength = strength;
+        this.attractorCapture = Math.max(0.0, capture);
         this.hasAttractor = strength != 0.0;
     }
 
@@ -594,7 +597,40 @@ public class EngineParticle extends Particle {
         this.velX = (this.velX + ax * this.dragFactor) * this.dragFactor;
         this.velY = (this.velY + ay * this.dragFactor) * this.dragFactor;
         this.velZ = (this.velZ + az * this.dragFactor) * this.dragFactor;
-        if (this.collideOn) {
+        // 捕获：这一 tick 的位移段如果穿过捕获球，就把粒子钉到中心并停住。
+        //
+        // 必须做「扫掠」而不是只判「当前是否在球内」：粒子靠近核心时速度能到
+        // 9 格/tick，而捕获球半径才 1 格 —— 一步就跨过去了，逐帧判距离永远判不到。
+        boolean captured = false;
+        if (this.hasAttractor && this.attractorCapture > 0.0) {
+            double cdx = this.attractorX - px;
+            double cdy = this.attractorY - py;
+            double cdz = this.attractorZ - pz;
+            double vv = this.velX * this.velX + this.velY * this.velY + this.velZ * this.velZ;
+            if (vv > 1.0E-12) {
+                double t = -(cdx * this.velX + cdy * this.velY + cdz * this.velZ) / vv;
+                if (t < 0.0) {
+                    t = 0.0;
+                } else if (t > 1.0) {
+                    t = 1.0;
+                }
+                double qx = cdx + this.velX * t;
+                double qy = cdy + this.velY * t;
+                double qz = cdz + this.velZ * t;
+                if (qx * qx + qy * qy + qz * qz < this.attractorCapture * this.attractorCapture) {
+                    this.offX = this.attractorX - this.rotBaseX;
+                    this.offY = this.attractorY - this.rotBaseY;
+                    this.offZ = this.attractorZ - this.rotBaseZ;
+                    this.velX = 0.0;
+                    this.velY = 0.0;
+                    this.velZ = 0.0;
+                    captured = true;
+                }
+            }
+        }
+        if (captured) {
+            // 已钉在中心，本 tick 不再积分
+        } else if (this.collideOn) {
             this.stepCollide();
         } else {
             this.offX += this.velX;

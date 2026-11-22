@@ -173,13 +173,31 @@ public final class EngineParticles {
         return group.forEach(p -> p.setWave(accel, speed, (float) (noise((int) (accel * 1000.0), 91) * Math.PI * 2.0)));
     }
 
+    /**
+     * 引力点的捕获半径（格）：0 = 只吸不捕（弹弓），&gt; 0 时穿过这个球的粒子会被钉在中心。
+     *
+     * <p>为什么需要它：吸引力的近处加速度极大，粒子会以约 9 格/tick 穿过核心，
+     * 靠吸引力在远处按 1/d 衰减根本拉不回来 —— 实测 20 秒后整团飞到 3400 格外，
+     * 120 秒 7800 格，永不返回。捕获半径把「吸进去」变成真的进去。
+     */
+    private static double attractorCapture = 0.0;
+
+    public static void setAttractorCapture(double radius) {
+        attractorCapture = Math.max(0.0, Math.min(5.0, radius));
+    }
+
+    public static double attractorCapture() {
+        return attractorCapture;
+    }
+
     /** 吸引/排斥点：{@code strength} 正为吸引、负为排斥。0 关闭。 */
     public static int applyAttractor(Vec3 center, double strength) {
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
         }
-        return group.forEach(p -> p.setAttractor(center.x, center.y, center.z, strength));
+        double capture = attractorCapture;
+        return group.forEach(p -> p.setAttractor(center.x, center.y, center.z, strength, capture));
     }
 
     public static int applyVortex(Vec3 axis, double strength, double radius) {
@@ -273,7 +291,7 @@ public final class EngineParticles {
             p.setDrag(1.0);
             p.setWind(0.0, 0.0, 0.0);
             p.setWave(0.0, 0.0, 0.0);
-            p.setAttractor(0.0, 0.0, 0.0, 0.0);
+            p.setAttractor(0.0, 0.0, 0.0, 0.0, 0.0);
             p.setVortex(0.0, 0.0, 0.0, 0.0, 1.0);
         });
     }

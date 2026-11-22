@@ -144,6 +144,9 @@ export function collideGround(out, velOut, px, py, pz, velX, velY, velZ, f, rnd0
  * 全部是线性叠加 —— 这是构造出来的性质：每一项只往 out 上加，不覆盖。
  * 唯一例外是阻力，它在积分那一步乘系数，本来就不是可加的。
  */
+// 引力点的软化长度（格）。小于它的距离上加速度不再随 1/d 增长。
+const SOFT = 0.35;
+
 export function accumulate(out, px, py, pz, f) {
   let ax = f.windX;
   let ay = f.windY - f.gravity;
@@ -155,10 +158,11 @@ export function accumulate(out, px, py, pz, f) {
     const dz = f.attractorZ - pz;
     const d2 = dx * dx + dy * dy + dz * dz;
     const d = Math.sqrt(d2);
-    if (d > 0.05) {
-      // 1/r² 在大距离上趋近 0、在小距离上爆炸，两端都不可用；
-      // 除以 (d+1) 让近处有限、远处仍按 1/d 衰减，观感上更接近磁力。
-      const k = f.attractorStrength / (d2 + d * 0.5);
+    if (d > 1e-4) {
+      // 1/r² 在大距离上趋近 0、在小距离上爆炸，两端都不可用。
+      // 分母里的 SOFT² 是软化长度：d → 0 时加速度收敛到 strength/SOFT²，
+      // 不再像原来那样按 2·strength/d 发散 —— 那是粒子被弹到一万格外的原因。
+      const k = f.attractorStrength / (d2 + d * 0.5 + SOFT * SOFT);
       ax += (dx / d) * k;
       ay += (dy / d) * k;
       az += (dz / d) * k;
@@ -269,6 +273,9 @@ export function defaultField() {
     waveAmp: 0, waveSpeed: 0.10,
     attractorOn: false,
     attractorX: 0, attractorY: 0, attractorZ: 0, attractorStrength: 0.3,
+    // 捕获半径（格）：0 = 关。粒子进到这个球里会被额外阻尼，最终停在中心，
+    // 而不是加速穿过再弹飞出去。
+    attractorCapture: 0,
     vortexOn: false,
     vortexAxisX: 0, vortexAxisY: 1, vortexAxisZ: 0,
     vortexStrength: 0.4, vortexRadius: 4,
