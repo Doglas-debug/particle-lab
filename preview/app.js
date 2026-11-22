@@ -38,7 +38,7 @@ const PRESETS = [
   { id: 'wave', label: '正弦波', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, waveAmp: 1.2, waveSpeed: 0.25, attractorOn: false, vortexOn: false } },
   { id: 'attractor', label: '引力点', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: true, attractorStrength: 0.6, attractorCapture: 1.0, vortexOn: false, drag: 0.96 } },
   { id: 'vortex', label: '涡流', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 1.0 } },
-  { id: 'vortex-drag', label: '涡流+阻力', apply: { gravity: 0, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 0.94 } },
+  { id: 'vortex-drag', label: '涡流+阻力（下沉）', apply: { gravity: 0.02, windX: 0, windY: 0, windZ: 0, attractorOn: false, vortexOn: true, vortexStrength: 0.5, vortexRadius: 6, drag: 0.94 } },
   {
     id: 'bounce', label: '重力 + 碰撞',
     // scatter 是「切向速度 = scatter × 入射速度」的倍数。自由落体 6 秒后入射能到
