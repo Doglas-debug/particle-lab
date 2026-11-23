@@ -15,7 +15,7 @@ import { Sim } from '../sim.js';
 import {
   SCHEMA_VERSION, STORAGE_KEY, shellRadius,
   captureState, normalize, applyState,
-  toEngineCommands, parseEngineCommands,
+  toEngineCommands, toMcfunctions, parseEngineCommands,
   save, load, clear,
 } from '../preset_io.js';
 
@@ -358,6 +358,50 @@ const makeView = () => ({ pixelRatio: 1, maxPixel: 24, atten: 40, sizeMul: 1.8, 
   row('没有表达式时不写 expr 命令', !lines.some((l) => l.startsWith('particlex engine expr ')));
   row('没有生命周期时不写 life 命令', !lines.some((l) => l.startsWith('particlex engine life ')));
   row('默认状态下仍有铺点命令', lines.some((l) => /engine (spawn|ring|prim) /.test(l)));
+}
+
+// ---------------------------------------------------------------- 导出 mcfunction
+//
+// 判据为什么是这个角度：mcfunction 有两个「静默失败」点，两个都不会报错，
+// 只会在游戏里表现为「函数不存在」或「一点反应都没有」：
+//   ① 行首带 `/` —— 整个文件被判加载失败，调用时报「未知的函数」；
+//   ② 直接把 `particlex engine ...` 写进去 —— 那是客户端指令，服务端函数里
+//      不认识它，静默什么都不做。
+// 所以这里判的是：每一行都能被服务端执行（`particlexs run <target>` 开头）、
+// 且包装里那半截和 toEngineCommands 逐条对得上（不是另写一套）。
+{
+  const sim = new Sim();
+  const view = makeView();
+  const snap = captureState({ sim, view, shapeKind: 'ring', count: 900, radius: 11 });
+  const { lines } = toEngineCommands(snap);
+  const mc = toMcfunctions(snap);
+  const rows = mc.body.split('\n');
+
+  const commands = rows.filter((l) => l && !l.startsWith('#'));
+  row('mcfunction 每条命令都以 particlexs run 开头',
+    commands.length > 0 && commands.every((l) => l.startsWith('particlexs run @p ')),
+    `${commands.length} 条`);
+  row('mcfunction 行首没有斜杠',
+    rows.every((l) => !l.startsWith('/')));
+  row('mcfunction 命令条数与 toEngineCommands 一致',
+    commands.length === lines.length, `${commands.length} vs ${lines.length}`);
+  row('mcfunction 每条都能追回原始命令',
+    commands.every((l, i) => l === `particlexs run @p ${lines[i]}`));
+
+  // 自定义 target 要真的落到每一行上，不能只改注释
+  const mcAll = toMcfunctions(snap, { target: '@a' });
+  const cmdAll = mcAll.body.split('\n').filter((l) => l && !l.startsWith('#'));
+  row('自定义 target 落到每条命令上',
+    cmdAll.every((l) => l.startsWith('particlexs run @a ')));
+  row('文件名固定且以 .mcfunction 结尾', mc.name.endsWith('.mcfunction'), mc.name);
+
+  // 空状态也要能导出（不能因为没表达式就崩），且仍然有铺点命令
+  const bare = captureState({ sim: new Sim(), view: makeView(), shapeKind: 'shell', count: 2600, radius: 9 });
+  const bareMc = toMcfunctions(bare);
+  const bareCmds = bareMc.body.split('\n').filter((l) => l && !l.startsWith('#'));
+  row('空状态也能导出 mcfunction', bareCmds.length > 0);
+  row('空状态的 mcfunction 仍有铺点命令',
+    bareCmds.some((l) => /engine (spawn|ring|prim) /.test(l)));
 }
 
 console.log(`\n通过 ${pass} / 失败 ${fail}`);

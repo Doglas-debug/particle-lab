@@ -42,10 +42,22 @@ import org.joml.Quaternionf;
 public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     /** 平躺时绕 X 轴转 90°：把基础 quad 所在的 XY 平面转到 XZ 平面。 */
-    /** 每次 capture 都会重排粒子列表；超过这个数量排序本身比画面收益更贵。 */
+    /**
+     * 每次 capture 都会重排粒子列表；超过这个数量排序本身比画面收益更贵。
+     *
+     * <p><b>超了不是"不排"而是"静默不排"</b>：这个上限曾经只在注释里，
+     * {@code engine sort} 照样回显「开（远→近提交）」，于是四万颗的场上你以为在排序、
+     * 其实按生成顺序提交。现在 {@link #lastSortSkipped()} 会把实际情况报给命令层。
+     */
     private static final int MAX_SORTED_PARTICLES = 20000;
 
     private static boolean depthSort = true;
+
+    /** 上一帧实际参与排序的颗数（0 = 没排）。 */
+    private static int lastSorted = 0;
+
+    /** 上一帧因为超过 {@link #MAX_SORTED_PARTICLES} 而被跳过排序的颗数（0 = 没跳过）。 */
+    private static int lastSortSkipped = 0;
 
     /**
      * 单颗光点在屏幕上的最大直径（像素），0 = 不限制（默认）。
@@ -160,6 +172,21 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     public static boolean depthSort() {
         return depthSort;
+    }
+
+    /** 上一帧实际参与排序的颗数（0 = 没排）。 */
+    public static int lastSorted() {
+        return lastSorted;
+    }
+
+    /** 上一帧因为超过上限而没排序的颗数（0 = 没跳过）。 */
+    public static int lastSortSkipped() {
+        return lastSortSkipped;
+    }
+
+    /** 排序上限（颗）。命令层用它解释"为什么没排"。 */
+    public static int maxSortedParticles() {
+        return MAX_SORTED_PARTICLES;
     }
 
     private static final float HALF_PI = (float) (Math.PI / 2.0);
@@ -317,8 +344,15 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
         // 深度排序：alpha 混合是「后画的盖住先画的」，原版不排序，于是密集重叠时
         // 谁盖谁看提交顺序，出现一块块随视角跳变的色斑。从远到近提交能让
         // 半透明叠加符合直觉；代价是 n log n 一次排序，超过上限就跳过（那时已经糊成一片）。
+        // 排序与不排序都要把"这一帧到底排了多少"记下来：命令回显与诊断靠它，
+        // 否则「开了排序」和「排序真的发生了」在界面上是同一句话。
         if (depthSort && n <= MAX_SORTED_PARTICLES) {
             particles.sort((a, b) -> Double.compare(b.squaredDistanceTo(cam), a.squaredDistanceTo(cam)));
+            lastSorted = n;
+            lastSortSkipped = 0;
+        } else {
+            lastSorted = 0;
+            lastSortSkipped = depthSort ? n : 0;
         }
         float centerDistance = this.centerDistance(particles, cam);
         for (int i = 0; i < n; i++) {

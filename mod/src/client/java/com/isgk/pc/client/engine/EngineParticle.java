@@ -831,11 +831,53 @@ public class EngineParticle extends Particle {
      * 两万颗 × 20 tick/s 就是每秒一百六十万次分配，所以这条默认关着，
      * 只在「少量粒子 + 要看落地」的场景打开（{@code /particlex engine collide 1}）。
      */
-    /** 子步的最大长度（格）。碰撞盒高度是 {@code bbHeight}，留足余量。 */
+    /** 子步的最大长度（格）。取 0.05 是「一格方块的二十分之一」，细到不会跳过窄面。 */
     private static final double COLLIDE_STEP = 0.05;
 
     /** 一 tick 最多切几段。再快就直接当穿过去，不无限细分。 */
     private static final int COLLIDE_SUBSTEPS = 8;
+
+    /**
+     * 碰撞盒的半边长（格）。跟粒子画出来的大小走，不用父类的 {@code bbWidth}/{@code bbHeight}。
+     *
+     * <p><b>为什么不用父类那两个字段</b>：{@code Particle.bbWidth} 默认 0.6、{@code bbHeight}
+     * 默认 1.8，是<b>玩家的尺寸</b>；本类从来没调过父类的两参 {@code setSize}，所以一直是原值。
+     * 结果是一颗直径 0.27 格的光点拿着一个 0.6 宽、1.8 高的碰撞盒 —— 盒子比粒子大得多，
+     * 落在地上时中心停在方块顶面、下半身整个埋进地里；{@code spawn size 3} 以上这种
+     * 「视觉与碰撞对不上」最刺眼。（{@code engine/16-碰撞.md} 早先写「实际是 0.2 x 0.2」，
+     * 那条是错的，2026-11-23 反编译确认过默认值。）
+     *
+     * <p><b>尺寸怎么算</b>：渲染侧 {@code base = p.size() * lookSizeMul} 是<b>半边长</b>
+     * （{@code quad.add} 的 scale 参数才是全边长，传的是 {@code base * 2}）。所以世界半边长
+     * 就是 {@code size * lookSizeMul}。默认 {@code size} 0.062、{@code lookSizeMul} 2.2，
+     * 得到 0.136 格。
+     *
+     * <p><b>为什么不乘生命周期缩放</b>：{@code lifeScale()} 让粒子在生命末端缩到 0.35 倍。
+     * 如果碰撞盒跟着缩，落地后粒子一边缩小一边往下沉 —— 位置会被动跟着"变小"往下挪。
+     * 碰撞该回答的是「这颗粒子有多大」，不是「这一帧画多大」。
+     *
+     * <p><b>每次现算，不缓存</b>：表达式可以改 {@code size}（{@code data.size} 写回
+     * {@code this.size}），{@code engine look} 也能改 {@code lookSizeMul}，两者都可能在一 tick
+     * 之内变化。缓存要维护失效点，算一次只是一次乘法。
+     *
+     * <p><b>下限 0.02</b>：扫掠碰撞本身不靠盒子大小防穿透（那靠 {@link #COLLIDE_STEP} 细分），
+     * 但盒子太扁时「贴面静止」与「悬空」的差别会被浮点噪声吃掉，落地后开始抖。
+     */
+    private double collideHalfExtent() {
+        double half = this.size * EngineParticleRenderState.lookSizeMul();
+        return Math.max(0.02, half);
+    }
+
+    /**
+     * 抬升搜索的上限（格）：找出「陷进方块里」之后要往上顶多高。
+     *
+     * <p>原来写死 3.0，那是按 1.8 高的固定盒子留的余量。盒子跟尺寸走之后，
+     * {@code prim size 64} 这类大颗粒的盒子能有十几格高，3 格找不到出口。
+     * 取「一整个盒子高度 + 3 格」，至少保证能跨过自己。
+     */
+    private double escapeLiftLimit() {
+        return this.collideHalfExtent() * 2.0 + 3.0;
+    }
 
     /**
      * 带碰撞的积分。
@@ -880,9 +922,11 @@ public class EngineParticle extends Particle {
             double px = this.rotBaseX + this.offX;
             double py = this.rotBaseY + this.offY;
             double pz = this.rotBaseZ + this.offZ;
-            double hw = this.bbWidth * 0.5;
+            double hw = this.collideHalfExtent();
+            // 盒子以粒子中心为中心，不用父类「底面在 y、往上 bbHeight」那套：
+            // 渲染时 quad 的中心就是这个点，盒子偏心会让贴地时半个粒子埋进方块。
             net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
-                    px - hw, py, pz - hw, px + hw, py + this.bbHeight, pz + hw);
+                    px - hw, py - hw, pz - hw, px + hw, py + hw, pz + hw);
             net.minecraft.world.phys.Vec3 clipped = net.minecraft.world.entity.Entity.collideBoundingBox(
                     net.minecraft.world.phys.shapes.CollisionContext.positionContext(py),
                     new net.minecraft.world.phys.Vec3(stepX, stepY, stepZ),
@@ -942,12 +986,12 @@ public class EngineParticle extends Particle {
         double px = this.rotBaseX + this.offX;
         double py = this.rotBaseY + this.offY;
         double pz = this.rotBaseZ + this.offZ;
-        double hw = this.bbWidth * 0.5;
-        if (!this.intersectsBlock(px, py, pz, hw)) {
+        if (!this.intersectsBlock(px, py, pz)) {
             return;
         }
-        for (double lift = 0.05; lift <= 3.0; lift += 0.05) {
-            if (!this.intersectsBlock(px, py + lift, pz, hw)) {
+        double limit = this.escapeLiftLimit();
+        for (double lift = 0.05; lift <= limit; lift += 0.05) {
+            if (!this.intersectsBlock(px, py + lift, pz)) {
                 this.offY += lift;
                 if (this.velY < 0.0) {
                     this.velY = 0.0;
@@ -957,10 +1001,13 @@ public class EngineParticle extends Particle {
         }
     }
 
-    /** 以 {@code (px, py, pz)} 为底面中心的碰撞盒是否与任何方块相交。 */
-    private boolean intersectsBlock(double px, double py, double pz, double hw) {
+    /** 以 {@code (px, py, pz)} 为中心、边长 {@code 2 * collideHalfExtent()} 的盒子是否与任何方块相交。 */
+    private boolean intersectsBlock(double px, double py, double pz) {
+        double hw = this.collideHalfExtent();
+        // 底面抬 1e-4：盒子正好贴着方块顶面时，相交判定在浮点上不分上下，
+        // 会把「已经站在地上」误判成「陷在里面」，于是每 tick 都被顶一下，落地后跳个不停。
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
-                px - hw, py + 1.0E-4, pz - hw, px + hw, py + this.bbHeight, pz + hw);
+                px - hw, py - hw + 1.0E-4, pz - hw, px + hw, py + hw, pz + hw);
         for (net.minecraft.world.phys.shapes.VoxelShape shape : this.level.getBlockCollisionsFromContext(
                 net.minecraft.world.phys.shapes.CollisionContext.positionContext(py), box)) {
             if (!shape.isEmpty()) {

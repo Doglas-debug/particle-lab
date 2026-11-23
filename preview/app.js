@@ -8,7 +8,7 @@ import { Sim } from './sim.js';
 import { OrbitCamera } from './camera.js';
 import { SHAPES, buildShape, TICK_RATE, defaultField } from './forces.js';
 import {
-  captureState, applyState, normalize, toEngineCommands, parseEngineCommands,
+  captureState, applyState, normalize, toEngineCommands, toMcfunctions, parseEngineCommands,
   save, load, clear, STORAGE_KEY,
 } from './preset_io.js';
 
@@ -643,12 +643,106 @@ $('io-export-json').addEventListener('click', async () => {
 
 $('io-export-cmd').addEventListener('click', async () => {
   const { lines, warnings } = toEngineCommands(snapshot());
-  const text = lines.join('\n');
+  // 带前导斜杠：粘进聊天栏要它。DebugServer 与 particlexs 都会自己去掉，多写不坏。
+  const text = lines.map((l) => '/' + l).join('\n');
   const ok = await copyText(text);
+
+  // 聊天栏有 256 字符的硬上限（ChatScreen 的 EditBox.setMaxLength），超了会被
+  // 静默截断成半截命令 —— 这不是我们能修的，只能说清哪几条超了、让人走命令方块。
+  const tooLong = lines.filter((l) => l.length + 1 > 256);
+  const longNote = tooLong.length
+    ? `\n注意：有 ${tooLong.length} 条超过聊天栏 256 字符上限，直接粘会被截断。`
+      + '这些请用「发送到游戏」（32700 上限）或「下载 mcfunction」。'
+    : '';
+
   ioMessage((ok
-    ? `已复制 ${lines.length} 条命令，粘进游戏聊天框即可（一条一行）`
-    : '复制失败：浏览器不允许写剪贴板') + describeWarnings(warnings),
-  ok ? (warnings.length ? 'warn' : 'ok') : 'warn');
+    ? `已复制 ${lines.length} 条命令（带前导斜杠），粘进游戏聊天栏即可`
+    : '复制失败：浏览器不允许写剪贴板') + longNote + describeWarnings(warnings),
+  ok ? (warnings.length || tooLong.length ? 'warn' : 'ok') : 'warn');
+});
+
+// ---------------------------------------------------------------------------
+// 发送到游戏
+//
+// 和旧引擎 web/ 走同一条路：同源打 /api/cmd，由 tools/serve.mjs 反代到游戏的
+// 25580（DebugServer 的 POST /cmd）。预览器自己不发跨域请求，所以只要页面是从
+// serve.mjs 起的（http://127.0.0.1:8712/preview/index.html），这条链路就通。
+//
+// 与 web/ 的一个区别：这里不带 /particlex group remove。预览器一次只模拟一个
+// 形状、也没有 group 概念，导出的命令里不会出现 group，推多少次都不会累加到
+// 16384 —— 那个上限只在同名组反复推送时才咬人。
+// ---------------------------------------------------------------------------
+
+/** 调 serve.mjs 的反代。返回解析后的 JSON；失败抛带中文消息的 Error。 */
+async function gameApi(path, init) {
+  let res;
+  try {
+    res = await fetch('/api/' + path, init);
+  } catch (e) {
+    // fetch 自己抛（不是 4xx/5xx）通常意味着页面不是从 serve.mjs 起的
+    throw new Error(`连不上预览服务：${e.message}`);
+  }
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { raw: text };
+  }
+  if (!res.ok) {
+    const msg = data.message || data.raw || `HTTP ${res.status}`;
+    throw new Error(data.error === 'game-unreachable' ? `连不上游戏（模组没开？）：${msg}` : msg);
+  }
+  return data;
+}
+
+$('io-push').addEventListener('click', async () => {
+  const { lines, warnings } = toEngineCommands(snapshot());
+  if (!lines.length) {
+    ioMessage('没有可发送的命令', 'warn');
+    return;
+  }
+
+  // 按顺序一条一条发：一条失败就停，并说清停在哪一条。
+  // 一次全塞进 /api/cmd 也行（它按 \R 拆行），但那样失败时不知道该怪谁。
+  ioMessage(`正在发送 0 / ${lines.length}…`, null);
+  for (let i = 0; i < lines.length; i++) {
+    const cmd = '/' + lines[i];
+    try {
+      await gameApi('cmd', {
+        method: 'POST',
+        // serve.mjs 对 /api/cmd 强制要求 application/json：
+        // 跨域 simple request 不需要预检就能发出，但同源页面自己发则畅通。
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: cmd }),
+      });
+    } catch (e) {
+      ioMessage(`发送失败（第 ${i + 1}/${lines.length} 条：${lines[i]}）：${e.message}`
+        + describeWarnings(warnings), 'warn');
+      return;
+    }
+    if (i % 4 === 3) ioMessage(`正在发送 ${i + 1} / ${lines.length}…`, null);
+  }
+  ioMessage(`已发送 ${lines.length} 条到游戏` + describeWarnings(warnings),
+    warnings.length ? 'warn' : 'ok');
+});
+
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('io-download-mcfunction').addEventListener('click', () => {
+  const { name, body, warnings } = toMcfunctions(snapshot());
+  download(name, body, 'text/plain;charset=utf-8');
+  ioMessage(`已下载 ${name}（${body.split('\n').length - 1} 行）。`
+    + '放进 datapacks/<包名>/data/<命名空间>/functions/ 后 /reload 即可调用。'
+    + describeWarnings(warnings), warnings.length ? 'warn' : 'ok');
 });
 
 $('io-import').addEventListener('click', () => {

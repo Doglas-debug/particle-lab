@@ -397,6 +397,41 @@ export function toEngineCommands(raw) {
   return { lines: out, warnings };
 }
 
+/**
+ * 生成一个 `.mcfunction` 文件的内容。
+ *
+ * 与 {@link toEngineCommands} 的唯一差别是**行首不能有斜杠**：mcfunction 里写
+ * `/particlex ...` 会整行报 `Unknown or invalid command (did you mean 'particlex'?
+ * Do not use a preceding forwards slash.)`，那个文件随后被判为加载失败、整条函数
+ * 不存在，调用时报「未知的函数」。所以聊天栏那份带 `/`，这份不带 —— 两边共用
+ * 同一份命令文本，只在前缀上分叉。
+ *
+ * 与 `toEngineCommands` 的另一个差别：这里只有铺点和力的命令，没有 `channel` /
+ * `sprite` / `look` 那些渲染命令 —— 数据包里的函数是**服务端**执行的，而
+ * `particlex engine ...` 全部是客户端指令。函数里真正能跑的是
+ * `particlexs run @p <command>` 这一层包装，所以这里每条都包成它。
+ *
+ * @returns {{name: string, body: string, warnings: string[]}}
+ */
+export function toMcfunctions(raw, { target = '@p' } = {}) {
+  const { lines, warnings } = toEngineCommands(raw);
+  const next = [...warnings];
+
+  // 只有客户端指令，进服务端函数必须走 particlexs 桥。包装后每条多 21 字符左右，
+  // 而命令方块/函数每行上限 32500，够用；但要提醒它需要层级 2 权限。
+  const body = [
+    '# 由粒子预览器导出',
+    `# ${lines.length} 条 particlex 命令，全部经 particlexs 桥转发给 ${target}`,
+    '# 需要权限等级 2（命令方块默认就是），且目标玩家装了这个模组',
+    '# 坐标里的 ~ 按目标玩家位置解析，不是命令方块位置',
+    '',
+    ...lines.map((l) => `particlexs run ${target} ${l}`),
+    '',
+  ].join('\n');
+
+  return { name: 'particlex_effect.mcfunction', body, warnings: next };
+}
+
 // ---------------------------------------------------------------- 反向导入命令
 
 /**

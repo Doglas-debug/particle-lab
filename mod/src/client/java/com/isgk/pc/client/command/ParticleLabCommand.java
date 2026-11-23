@@ -1021,8 +1021,25 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> {
                                     int on = DefaultedArgumentType.IntArg.get(ctx, "on", 1);
                                     com.isgk.pc.client.engine.EngineParticleRenderState.setDepthSort(on != 0);
-                                    ClientMessages.info("深度排序：" + (on != 0 ? "开（远→近提交）" : "关（按生成顺序）"));
-                                    return on;
+                                    if (on == 0) {
+                                        ClientMessages.info("深度排序：关（按生成顺序）");
+                                        return 0;
+                                    }
+                                    // 报的是<b>刚发生的那一帧</b>：上一帧排了没有、跳过没有。
+                                    // 只报开关状态会让「四万颗静默不排」看起来和「排了」一模一样。
+                                    int sorted = com.isgk.pc.client.engine.EngineParticleRenderState.lastSorted();
+                                    int skipped = com.isgk.pc.client.engine.EngineParticleRenderState.lastSortSkipped();
+                                    int cap = com.isgk.pc.client.engine.EngineParticleRenderState.maxSortedParticles();
+                                    if (skipped > 0) {
+                                        ClientMessages.warn("深度排序：开，但上一帧 " + skipped
+                                                + " 颗超过上限 " + cap + "，实际没有排序（按生成顺序提交）。"
+                                                + " 想让它生效就分组、把单组压到 " + cap + " 颗以内。");
+                                    } else if (sorted > 0) {
+                                        ClientMessages.info("深度排序：开，上一帧排了 " + sorted + " 颗（上限 " + cap + "）");
+                                    } else {
+                                        ClientMessages.info("深度排序：开，上一帧场上没有可见粒子（上限 " + cap + "）");
+                                    }
+                                    return 1;
                                 }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> trail =
