@@ -705,7 +705,7 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> gravity =
                 ClientCommands.literal("gravity")
                         .then(ClientCommands.argument("accel",
-                                        DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.05))
+                                        DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.05))
                                 .executes(ctx -> {
                                     double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05);
                                     int n = EngineParticles.applyGravity(accel);
@@ -718,7 +718,7 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> drag =
                 ClientCommands.literal("drag")
                         .then(ClientCommands.argument("keep",
-                                        DefaultedArgumentType.DoubleArg.of(0.50, 1.0, 0.96))
+                                        DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.96))
                                 .executes(ctx -> {
                                     double keep = DefaultedArgumentType.DoubleArg.get(ctx, "keep", 0.96);
                                     int n = EngineParticles.applyDrag(keep);
@@ -728,10 +728,10 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> wind =
                 ClientCommands.literal("wind")
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.02))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.0))
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.02))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
                                         .then(ClientCommands.argument("z",
-                                                        DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.0))
+                                                        DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
                                                 .executes(ctx -> {
                                                     double x = DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02);
                                                     double y = DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0);
@@ -745,9 +745,9 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> wave =
                 ClientCommands.literal("wave")
                         .then(ClientCommands.argument("accel",
-                                        DefaultedArgumentType.DoubleArg.of(-0.5, 0.5, 0.04))
+                                        DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.04))
                                 .then(ClientCommands.argument("speed",
-                                                DefaultedArgumentType.DoubleArg.of(0.01, 1.0, 0.10))
+                                                DefaultedArgumentType.DoubleArg.of(0.001, 20.0, 0.10))
                                         .executes(ctx -> applyWave(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10)))
@@ -757,9 +757,9 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> attract =
                 ClientCommands.literal("attract")
                         .then(ClientCommands.argument("strength",
-                                        DefaultedArgumentType.DoubleArg.of(-2.0, 2.0, 0.30))
+                                        DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.30))
                                 .then(ClientCommands.argument("capture",
-                                                DefaultedArgumentType.DoubleArg.of(0.0, 5.0, 0.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 64.0, 0.0))
                                 .executes(ctx -> {
                                     double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30);
                                     Minecraft mc = Minecraft.getInstance();
@@ -786,11 +786,11 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> vortex =
                 ClientCommands.literal("vortex")
                         .then(ClientCommands.argument("strength",
-                                        DefaultedArgumentType.DoubleArg.of(-2.0, 2.0, 0.40))
+                                        DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.40))
                                 .then(ClientCommands.argument("radius",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 20.0, 4.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 4.0))
                                         .then(ClientCommands.argument("reach",
-                                                        DefaultedArgumentType.DoubleArg.of(0.5, 200.0, 12.0))
+                                                        DefaultedArgumentType.DoubleArg.of(0.1, 1024.0, 12.0))
                                                 .executes(ctx -> applyVortex(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "radius", 4.0),
@@ -811,7 +811,7 @@ public final class ParticleLabCommand {
                                                 .then(ClientCommands.argument("z",
                                                                 DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
                                                         .then(ClientCommands.argument("radius",
-                                                                        DefaultedArgumentType.DoubleArg.of(0.5, 60.0, 8.0))
+                                                                        DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 8.0))
                                                                 .then(ClientCommands.argument("soft",
                                                                                 DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
                                                                         .executes(ctx -> applyZoneAt(
@@ -829,7 +829,7 @@ public final class ParticleLabCommand {
                                                                         DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
                                                                         0.35)))))))
                         .then(ClientCommands.argument("radius",
-                                        DefaultedArgumentType.DoubleArg.of(0.5, 60.0, 8.0))
+                                        DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 8.0))
                                 .then(ClientCommands.argument("soft",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
                                         .executes(ctx -> applyZoneHere(
@@ -843,14 +843,14 @@ public final class ParticleLabCommand {
                         .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0))
                         .then(ClientCommands.literal("reset")
                                 .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0)))
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                 .executes(ctx -> applySpinAxis(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 1.0, 0.0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 1.0))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
                                         .executes(ctx -> applySpinAxis(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0), 0.0))
-                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                                 .executes(ctx -> applySpinAxis(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
@@ -861,9 +861,9 @@ public final class ParticleLabCommand {
                         .executes(ctx -> applyTint(0.0, 100.0))
                         .then(ClientCommands.literal("reset")
                                 .executes(ctx -> applyTint(0.0, 100.0)))
-                        .then(ClientCommands.argument("hue", DefaultedArgumentType.DoubleArg.of(-180.0, 180.0, 0.0))
+                        .then(ClientCommands.argument("hue", DefaultedArgumentType.DoubleArg.of(-720.0, 720.0, 0.0))
                                 .executes(ctx -> applyTint(DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0), 100.0))
-                                .then(ClientCommands.argument("saturation", DefaultedArgumentType.DoubleArg.of(0.0, 200.0, 100.0))
+                                .then(ClientCommands.argument("saturation", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
                                         .executes(ctx -> applyTint(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "saturation", 100.0)))));
@@ -873,9 +873,9 @@ public final class ParticleLabCommand {
                         .executes(ctx -> applyOrient(0.0, 0.0, 0.0))
                         .then(ClientCommands.literal("reset")
                                 .executes(ctx -> applyOrient(0.0, 0.0, 0.0)))
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
-                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 1.0))
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
                                                 .executes(ctx -> applyOrient(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
@@ -887,7 +887,7 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.literal("off")
                                 .executes(ctx -> applySpin(0.0)))
                         .then(ClientCommands.argument("degreesPerSecond",
-                                        DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 12.0))
+                                        DefaultedArgumentType.DoubleArg.of(-3000.0, 3000.0, 12.0))
                                 .executes(ctx -> applySpin(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "degreesPerSecond", 12.0))));
 
@@ -907,11 +907,11 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("collide")
                         .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
                                 .then(ClientCommands.argument("bounce",
-                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.4))
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.4))
                                         .then(ClientCommands.argument("scatter",
-                                                        DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.6))
+                                                        DefaultedArgumentType.DoubleArg.of(0.0, 20.0, 0.6))
                                                 .then(ClientCommands.argument("friction",
-                                                                DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.55))
+                                                                DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.55))
                                                         .executes(ctx -> applyCollide(
                                                                 DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0,
                                                                 DefaultedArgumentType.DoubleArg.get(ctx, "bounce", 0.4),
@@ -934,15 +934,15 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> life =
                 ClientCommands.literal("life")
                         .executes(ctx -> runLife(ctx))
-                        .then(ClientCommands.argument("ticks", DefaultedArgumentType.IntArg.of(20, 12000, 600))
+                        .then(ClientCommands.argument("ticks", DefaultedArgumentType.IntArg.of(1, 200000, 600))
                                 .executes(ctx -> runLife(ctx))
-                                .then(ClientCommands.argument("fadein", DefaultedArgumentType.IntArg.of(0, 2000, 40))
+                                .then(ClientCommands.argument("fadein", DefaultedArgumentType.IntArg.of(0, 200000, 40))
                                         .executes(ctx -> runLife(ctx))
                                         .then(ClientCommands.argument("fadeout",
-                                                        DefaultedArgumentType.IntArg.of(0, 2000, 120))
+                                                        DefaultedArgumentType.IntArg.of(0, 200000, 120))
                                                 .executes(ctx -> runLife(ctx))
                                                 .then(ClientCommands.argument("endscale",
-                                                                DefaultedArgumentType.DoubleArg.of(0.05, 3.0, 0.35))
+                                                                DefaultedArgumentType.DoubleArg.of(0.0, 20.0, 0.35))
                                                         .executes(ctx -> runLife(ctx))
                                                         .then(ClientCommands.argument("curve",
                                                                         EnumArgumentType.lifeCurve())
@@ -972,7 +972,7 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> look =
                 ClientCommands.literal("look")
                         .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
-                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(2, 100, 0))
+                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(1, 400, 0))
                                         .then(ClientCommands.argument("whiten",
                                                         DefaultedArgumentType.IntArg.of(0, 100, 12))
                                                 .executes(ctx -> applyLook(
@@ -1004,7 +1004,7 @@ public final class ParticleLabCommand {
                         // 在 100% 时亮度只有 0.55，压不住色调映射；要让它"发光"
                         // 必须能把颜色推到过曝区，剩下的交给 bloom 去扩散。
                         .then(ClientCommands.argument("percent",
-                                        DefaultedArgumentType.IntArg.of(5, 400, 80))
+                                        DefaultedArgumentType.IntArg.of(1, 4000, 80))
                                 .executes(ctx -> {
                                     int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 80);
                                     com.isgk.pc.client.engine.EngineParticles.setTargetLuminance(percent / 100.0f);
@@ -1063,7 +1063,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnShape("ring", 400, 3.0, 1))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 400))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                         .executes(ctx -> spawnShape("ring",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 400),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
@@ -1075,7 +1075,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnShape("spiral", 600, 3.0, 3))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 600))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                         .then(ClientCommands.argument("turns",
                                                         DefaultedArgumentType.IntArg.of(1, 12, 3))
                                                 .executes(ctx -> spawnShape("spiral",
@@ -1092,7 +1092,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnShape("nebula", 700, 3.0, 1))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                         .executes(ctx -> spawnShape("nebula",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
@@ -1104,7 +1104,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnShape("heart", 700, 3.0, 5))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                         .executes(ctx -> spawnShape("heart",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
@@ -1116,7 +1116,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnShape("star", 700, 3.0, 5))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                         .then(ClientCommands.argument("points",
                                                         DefaultedArgumentType.IntArg.of(3, 12, 5))
                                                 .executes(ctx -> spawnShape("star",
@@ -1138,7 +1138,7 @@ public final class ParticleLabCommand {
                                 .then(ClientCommands.argument("count",
                                                 DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                         .then(ClientCommands.argument("size",
-                                                        DefaultedArgumentType.DoubleArg.of(0.5, 8.0, 3.0))
+                                                        DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
                                                 .executes(ctx -> spawnPrim(
                                                         EnumArgumentType.get(ctx, "kind"),
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700),
@@ -1277,12 +1277,20 @@ public final class ParticleLabCommand {
     private static int applySpin(double degreesPerSecond) {
         double radPerTick = (degreesPerSecond * Math.PI / 180.0) / 20.0;
         int n = EngineParticles.applySpinSpeed(radPerTick);
-        if (Math.abs(degreesPerSecond) < 1.0E-6) {
+        // 回显用夹取后的真实值：setSpinSpeed 把 |speed| 夹在 0.5 弧度/tick（±2864.8°/秒），
+        // 报用户填的原始数字会让人以为 900 度/秒真的生效了。
+        double effective = EngineParticles.spinSpeed();
+        double effectiveDeg = effective * 20.0 * 180.0 / Math.PI;
+        if (Math.abs(effective) < 1.0E-6) {
             ClientMessages.info("自转已停（转速 0）。之后生成的形状也不转，直到 engine spin 再开。");
+        } else if (Math.abs(effectiveDeg - degreesPerSecond) > 0.05) {
+            ClientMessages.info(String.format(
+                    "自转速度：%.1f 度/秒（夹取自 %.1f，上限 ±573），作用到 %d 颗；之后生成的形状继承",
+                    effectiveDeg, degreesPerSecond, n));
         } else {
             ClientMessages.info(String.format(
                     "自转速度：%.1f 度/秒（%.4f 弧度/tick），作用到 %d 颗；之后生成的形状继承这个速度",
-                    degreesPerSecond, radPerTick, n));
+                    effectiveDeg, effective, n));
         }
         return n;
     }
@@ -1348,7 +1356,13 @@ public final class ParticleLabCommand {
         int fadeIn = DefaultedArgumentType.IntArg.get(ctx, "fadein", 40);
         int fadeOut = DefaultedArgumentType.IntArg.get(ctx, "fadeout", 120);
         double endScale = DefaultedArgumentType.DoubleArg.get(ctx, "endscale", 0.35);
-        int curve = EngineParticle.curveCode(EnumArgumentType.get(ctx, "curve"));
+        // 只有真的写了 curve 这一层才去读它：EnumArgumentType.get 走 getArgument，
+        // 参数不存在时 Brigadier 直接抛 IllegalArgumentException（报「No such argument」），
+        // 不会返回 null —— 所以先看解析出的节点里有没有这个名字。
+        boolean hasCurve = ctx.getNodes().stream()
+                .anyMatch(node -> "curve".equals(node.getNode().getName()));
+        int curve = hasCurve ? EngineParticle.curveCode(EnumArgumentType.get(ctx, "curve"))
+                : EngineParticle.CURVE_LINEAR;
         return applyLife(ticks, fadeIn, fadeOut, 1.0, endScale, curve);
     }
 

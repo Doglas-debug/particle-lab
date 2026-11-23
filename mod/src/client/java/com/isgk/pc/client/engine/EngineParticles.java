@@ -183,7 +183,7 @@ public final class EngineParticles {
     private static double attractorCapture = 0.0;
 
     public static void setAttractorCapture(double radius) {
-        attractorCapture = Math.max(0.0, Math.min(5.0, radius));
+        attractorCapture = Math.max(0.0, Math.min(64.0, radius));
     }
 
     public static double attractorCapture() {
@@ -246,7 +246,7 @@ public final class EngineParticles {
 
     public static void setTint(float hueDegrees, float saturation) {
         tintHue = hueDegrees;
-        tintSat = Math.max(0.0f, Math.min(2.0f, saturation));
+        tintSat = Math.max(0.0f, Math.min(4.0f, saturation));
     }
 
     public static int applyTint(float hueDegrees, float saturation) {

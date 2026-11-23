@@ -1354,7 +1354,7 @@ public class EngineParticle extends Particle {
     /** 设置色相旋转（度）与饱和度倍率，并立刻按基准色重算。 */
     public void setTint(float hueDegrees, float saturation) {
         this.tintHue = hueDegrees;
-        this.tintSat = Math.max(0.0f, Math.min(2.0f, saturation));
+        this.tintSat = Math.max(0.0f, Math.min(4.0f, saturation));
         this.retint();
     }
 
