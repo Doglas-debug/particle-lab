@@ -17,16 +17,22 @@
        早先是 position: fixed + z-index，标题压在滚动内容上会重影。 -->
   <header id="titlebar">
     <h1>粒子引擎预览器</h1>
-    <p>与 Java 同一套公式 · 20 tick/s</p>
+    <p>与 Java 同一套公式 · <span id="tb-rate">1×</span> · 20 tick/s</p>
+    <!-- 8 组全平铺时这一列有 3000px 高，找「呼吸」得滚很久。
+         这里给一排跳转锚点，点一下滚到那组并把它展开。 -->
+    <nav id="jump"></nav>
   </header>
 
-  <section class="group">
-    <h2>预设</h2>
+  <section class="group" id="presets-sec">
+    <details open>
+      <summary><h2>预设</h2></summary>
     <div class="presets" id="presets"></div>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>形状</h2>
+  <section class="group" id="shape-sec">
+    <details open>
+      <summary><h2>形状</h2></summary>
     <div class="shape-grid" id="shapes"></div>
     <label class="row">
       <span>粒子数</span>
@@ -38,10 +44,12 @@
       <input type="range" id="radius" min="2" max="30" step="0.5" value="9">
       <output id="radius-v">9</output>
     </label>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>力场</h2>
+  <section class="group" id="force-sec">
+    <details>
+      <summary><h2>力场</h2></summary>
 
     <label class="row">
       <span>重力</span>
@@ -111,10 +119,12 @@
       <input type="range" id="drag" min="0.80" max="1.0" step="0.005" value="0.96">
       <output id="drag-v">0.96</output>
     </label>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>力场作用域</h2>
+  <section class="group" id="zone-sec">
+    <details>
+      <summary><h2>力场作用域</h2></summary>
     <label class="check">
       <input type="checkbox" id="zoneOn">
       <span>只在这一球内生效</span>
@@ -146,10 +156,12 @@
     </label>
     <p class="note">勾上之后整组力场（重力、风、引力点、涡流）都只在球内生效，球外粒子一动不动；
       跨过边界时按「软边」那段渐变，避免力突然出现。游戏端同一条规则见 <code>engine zone</code>。</p>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>碰撞</h2>
+  <section class="group" id="collide-sec">
+    <details>
+      <summary><h2>碰撞</h2></summary>
     <label class="check">
       <input type="checkbox" id="collide">
       <span>与地面碰撞</span>
@@ -177,10 +189,12 @@
     <p class="note">撞到地面按「反弹」弹回，切向按「散开」打散 —— 幅度与入射速度成正比。
       停下之后每一 tick 切向还会按「地面摩擦」衰减（0 = 冰面一路滑，1 = 撞上就停）。
       游戏端同一条公式见 <code>engine collide</code>。</p>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>运动</h2>
+  <section class="group" id="motion-sec">
+    <details>
+      <summary><h2>运动</h2></summary>
     <label class="check">
       <input type="checkbox" id="spinEnabled">
       <span>形状自转</span>
@@ -243,10 +257,12 @@
       （游戏端 <code>applySpin()</code> 与 <code>tick()</code> 各乘一次），差别在于相位：
       不勾「脉动成波」时全形状一起胀缩，勾上时相位按形状上的角度错开，是一圈波纹在跑 ——
       对应游戏里的 <code>engine pulsewave</code>。</p>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>表达式与生命周期</h2>
+  <section class="group" id="expr-sec">
+    <details open>
+      <summary><h2>表达式与生命周期</h2></summary>
     <label class="row">
       <span>示例</span>
       <select id="expr-preset"></select>
@@ -273,10 +289,12 @@
         <option value="out">缓停（先快后慢）</option>
       </select>
     </label>
+    </details>
   </section>
 
-  <section class="group">
-    <h2>外观</h2>
+  <section class="group" id="look-sec">
+    <details>
+      <summary><h2>外观</h2></summary>
     <label class="row">
       <span>剖面</span>
       <select id="profile"></select>
@@ -301,12 +319,14 @@
       <input type="range" id="maxPixel" min="0" max="200" step="2" value="0">
       <output id="maxPixel-v">关</output>
     </label>
+    </details>
   </section>
 
   <!-- 存取与带走。放在最后一组，因为它是「调完之后」的动作。
        这里的三样东西解决的是同一件事：参数不该只活在这页的滑块里。 -->
-  <section class="group">
-    <h2>导出与存档</h2>
+  <section class="group" id="io-sec">
+    <details open>
+      <summary><h2>导出与存档</h2></summary>
     <div class="presets" id="io-actions">
       <button id="io-export-json">复制 JSON</button>
       <button id="io-export-cmd">复制游戏命令</button>
@@ -323,6 +343,7 @@
         <button id="io-cancel">取消</button>
       </div>
     </div>
+    </details>
   </section>
 
 </aside>
@@ -333,12 +354,20 @@
   <dl>
     <dt>帧率</dt><dd id="d-fps">—</dd>
     <dt>粒子</dt><dd id="d-count">—</dd>
+    <dt>时钟</dt><dd id="d-tick">—</dd>
     <dt>包围盒</dt><dd id="d-bbox">—</dd>
     <dt>平均散布</dt><dd id="d-spread">—</dd>
   </dl>
+  <div class="diag-speed">
+    <span>速度</span>
+    <input type="range" id="speed" min="0" max="1" step="0.01" value="0.5">
+    <output id="speed-v">1×</output>
+  </div>
   <div class="diag-actions">
-    <button id="btn-reset">重置偏移</button>
+    <button id="btn-rewind" title="把年龄、速度、位移全部归零，从头看一遍">回 0</button>
+    <button id="btn-reset" title="只清位移与速度，保留形状和自转角度">重置偏移</button>
     <button id="btn-pause">暂停</button>
+    <button id="btn-fit" title="按当前包围盒重新取景（表达式把粒子吹跑了就点这个）">对准</button>
     <button id="btn-cam">停止旋转</button>
   </div>
 </div>

@@ -133,6 +133,123 @@ rebuild();
 
 const $ = (id) => document.getElementById(id);
 
+// ---------------------------------------------------------------- 折叠与跳转
+//
+// 9 组参数全平铺是 3000px 的长滚：想找「呼吸」得滚过力场、作用域、碰撞整三组。
+// 这里做两件事：①每组包进 <details> 可折叠 ②标题下给一排跳转胶囊。
+//
+// 清单从 DOM 读，不再抄一份「组名表」—— 上面已经有一份 40 项的「字段→控件」
+// 清单了（applyPreset 里的 map），再抄一份组名就是又一处会漂移的真相。
+{
+  const jump = $('jump');
+  const sections = [...document.querySelectorAll('#panel > section.group')];
+  for (const sec of sections) {
+    const title = sec.querySelector('summary h2, h2');
+    if (!title || !jump) continue;
+    const full = title.textContent.trim();
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    // 两字缩写：中文组名取前两字就够认（力场作用域 → 力场 会撞上级，
+    // 所以对已知的长名单独给缩写）
+    const short = {
+      '力场作用域': '作用域',
+      '表达式与生命周期': '表达式',
+      '导出与存档': '导出',
+    }[full] || full.slice(0, 2);
+    btn.textContent = short;
+    btn.title = `跳到「${full}」`;
+    btn.addEventListener('click', () => {
+      const details = sec.querySelector('details');
+      if (details) details.open = true;
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      for (const b of jump.querySelectorAll('button')) b.classList.toggle('on', b === btn);
+    });
+    jump.appendChild(btn);
+  }
+}
+
+/**
+ * 把一个 `<output>` 换成可输入的框，提交后写回滑块。
+ *
+ * 为什么要它：面板上 40 个控件里 36 个是 `type="range"`，唯一的 number 是表达式步长。
+ * 于是「把重力精确设成 0.07」只能靠拖 —— 拖不准、拖过了还得反向拖回去。
+ * 滑块本身保留（它擅长扫范围），但数值必须能直接打字。
+ */
+function openEditor(el, out, applyValue) {
+  if (out.dataset.editing === '1') return;
+  out.dataset.editing = '1';
+
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.className = 'row-edit';
+  input.step = el.step || 'any';
+  if (el.min !== '') input.min = el.min;
+  if (el.max !== '') input.max = el.max;
+  input.value = String(Number(el.value));
+  out.replaceWith(input);
+  input.focus();
+  input.select();
+
+  // done 守卫：Enter 之后 input 会被移出 DOM，那会再触发一次 blur，
+  // 没有这个标记就会提交两遍（第二遍读到的是已经拆掉的元素）。
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    if (commit) {
+      let v = Number(input.value);
+      if (!Number.isFinite(v) || input.value.trim() === '') v = Number(el.value);
+      // 先夹到量程再交给滑块：range 会自己吸附到 step，越界值会被浏览器
+      // 静默截到端点而不报错，这里夹一次至少让行为可预期。
+      if (el.min !== '') v = Math.max(Number(el.min), v);
+      if (el.max !== '') v = Math.min(Number(el.max), v);
+      el.value = String(v);
+      applyValue();
+    }
+    input.replaceWith(out);
+    out.dataset.editing = '';
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+/**
+ * 给一个滑块补上「调参三件基本操作」：双击标签回默认、点数值直接打字、数值跟手。
+ *
+ * 双击复位照抄 web/shape_ui.js 的做法（那里的注释写着「这不是完整的撤销栈，
+ * 但解决了『调过头只能手拖回去』这个最常见的场景，代价几乎为零」）——
+ * 预览器这边连这个都没有，两种调参通道都堵着。
+ *
+ * 默认值取 `el.defaultValue`（HTML 属性），不是绑定时的 `el.value`：
+ * 后者在启动恢复存档之后会被改掉，那时双击就"复位到上次的存档值"了。
+ */
+function makeAdjustable(el, out, applyValue) {
+  const def = el.defaultValue;
+
+  const label = el.parentElement && el.parentElement.querySelector('span');
+  if (label) {
+    label.title = '双击复位';
+    label.style.cursor = 'pointer';
+    label.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      el.value = def;
+      applyValue();
+    });
+  }
+
+  out.title = '点一下可以直接输入';
+  out.style.cursor = 'text';
+  out.addEventListener('click', (e) => {
+    // 外层是 <label>，不拦的话点 output 会转发成点滑块，焦点立刻被抢走。
+    e.preventDefault();
+    e.stopPropagation();
+    openEditor(el, out, applyValue);
+  });
+}
+
 /** 把一个 range 绑到 sim.field 的某个字段，并同步右侧的数字。 */
 function bindRange(id, target, key, format) {
   const el = $(id);
@@ -143,6 +260,7 @@ function bindRange(id, target, key, format) {
     if (target) target[key] = v;
   };
   el.addEventListener('input', show);
+  makeAdjustable(el, out, show);
   show();
   return el;
 }
@@ -157,6 +275,7 @@ function bindView(id, key, format) {
     out.textContent = format ? format(v) : el.value;
   };
   el.addEventListener('input', show);
+  makeAdjustable(el, out, show);
   show();
   return el;
 }
@@ -209,17 +328,46 @@ const syncSpin = () => {
 spinEl.addEventListener('input', syncSpin);
 syncSpin();
 
-// 粒子数 / 半径改动后要重建形状（位置是按 count 铺的，增量改会错位）
-$('count').addEventListener('input', (e) => {
-  count = Number(e.target.value);
-  $('count-v').textContent = String(count);
-  rebuild();
-});
-$('radius').addEventListener('input', (e) => {
-  radius = Number(e.target.value);
-  $('radius-v').textContent = radius.toFixed(1);
-  rebuild();
-});
+// 粒子数 / 半径：拖动时只更新数字，**松手才重建**。
+//
+// 原先两行都是 input 里直接 rebuild()。实测 buildShape+load 2600 颗 0.77ms、
+// 40000 颗 5.08ms —— 不卡，但语义是错的：滑块每动一格就把整团粒子重新铺一遍，
+// 全部位置、速度、自转角度归零。用户想表达的是「变密一点」，看到的是「重生」，
+// 而且一路拖到底不可能停在想要的密度上（松手那一下才决定终值）。
+//
+// 松手用 change 事件（拖动结束才发）。keydown 的方向键只发 input 不发 change，
+// 所以再补一个 300ms 的防抖兜底 —— 否则键盘调参完全不生效。
+function bindRebuild(id, onValue, format) {
+  const el = $(id);
+  const out = $(`${id}-v`);
+  let timer = 0;
+
+  const commit = () => {
+    clearTimeout(timer);
+    timer = 0;
+    onValue(Number(el.value));
+    rebuild();
+  };
+  const show = () => {
+    out.textContent = format(Number(el.value));
+    // 拖动中：先挂一个兜底，等到真的松手时 change 会先把它清掉。
+    // 兜底里也要写 state —— 键盘方向键只发 input 不发 change，
+    // 只 rebuild 不写 state 会让画面与滑块长期不一致。
+    clearTimeout(timer);
+    timer = setTimeout(commit, 300);
+  };
+
+  el.addEventListener('input', show);
+  el.addEventListener('change', commit);
+  makeAdjustable(el, out, show);
+  out.textContent = format(Number(el.value));
+  return el;
+}
+
+// 注意 onValue 只在真正提交时写 —— 拖动中途圆值不进 state，
+// 否则「松手前已 rebuild 一次」的窗口里 count 和画面对不上。
+bindRebuild('count', (v) => { count = v; }, (v) => String(v));
+bindRebuild('radius', (v) => { radius = v; }, (v) => v.toFixed(1));
 
 // 自转轴：三个滑块合成一个方向。全 0 时回落到 Y 轴（否则归一化除零）。
 const bindAxis = () => {
@@ -819,7 +967,47 @@ $('io-reset-all').addEventListener('click', () => {
 });
 
 // 诊断按钮
+
+// 回 0：年龄 / 表达式时间 / 速度 / 位移 / 自转全部归零，等于「重新播放一遍」。
+// 与「重置偏移」的差别是它连 age 和 exprT 一起清 —— 生命周期与表达式都从头算。
+$('btn-rewind').addEventListener('click', () => {
+  sim.reset();
+  updateDiag();
+});
+
 $('btn-reset').addEventListener('click', () => sim.clearOffsets());
+
+// 对准：按当前包围盒重设 target 与 distance。
+//
+// 之前相机距离只在 rebuild() 里设一次（radius*3.2），于是「表达式把粒子吹到
+// 200 格外」「groundY 调到 -20」「zone 球心偏移」之后画面可能整个空掉，
+// 而没有任何提示。有这个按钮就随时能找回来。
+//
+// 取距离的公式与 rebuild() 一致（r*3.2），但用包围盒的**对角线半径**而不是
+// shape 的 radius：后者是生成时的标称值，力场跑一会儿之后就没意义了。
+// 让包围球刚好塞满视口所对应的距离。
+//
+// 不能用 rebuild() 里那个 `radius * 3.2`：那个系数是给「生成时取景」定的，
+// 目标是让形状占屏幕三分之一左右、留出看力场效果的余地。而「对准」的语义是
+// 「把这个东西完整放进画面」，3.2 会让它只占三分之一（20 格的团算出来 45 格远，
+// 而按 70° FOV 只要约 26 格就满屏）。
+//
+// 取包围球半径 0.5*|(w,h,d)| 而不是最大半边长：相机能转到任意角度，
+// 取最大半边长只在正对一个面时成立，斜着看会切角。
+function fitDistance(b) {
+  const R = 0.5 * Math.hypot(b.w, b.h, b.d);
+  // 竖直半 FOV 决定了能装多高（水平那边更宽，不是约束）
+  const halfFov = (cam.fov * Math.PI) / 360;
+  // 1.06 是余量：正好贴边时粒子自身还有直径，压线会有一圈被切掉
+  return R / Math.tan(halfFov) * 1.06;
+}
+
+$('btn-fit').addEventListener('click', () => {
+  const b = sim.bounds();
+  if (!b) return;
+  cam.target = [b.center[0], b.center[1], b.center[2]];
+  cam.distance = Math.max(2, Math.min(400, fitDistance(b)));
+});
 $('btn-pause').addEventListener('click', (e) => {
   paused = !paused;
   e.target.classList.toggle('on', paused);
@@ -860,9 +1048,18 @@ canvas.addEventListener('wheel', (e) => {
   cam.zoom(e.deltaY > 0 ? 1.08 : 1 / 1.08);
 }, { passive: false });
 window.addEventListener('keydown', (e) => {
+  // 在输入框里打字时不要抢键 —— 表达式与导入框都要能正常打字。
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.code === 'Space') {
     e.preventDefault();
     $('btn-pause').click();
+  } else if (e.code === 'Home') {
+    e.preventDefault();
+    $('btn-rewind').click();
+  } else if (e.code === 'KeyF') {
+    e.preventDefault();
+    $('btn-fit').click();
   }
 });
 
@@ -879,6 +1076,42 @@ bindRange('contactFriction', sim.field, 'contactFriction', (v) => v.toFixed(2));
 
 // ---------------------------------------------------------------- 主循环
 
+// 时间倍率。滑块 0..1 上「1× 恰好在正中间」，左边对数降到 0.05×、右边对数升到 4×。
+//
+// 为什么分段而不是一条 log：0.05~4 的几何中点是 0.447×，一条 log 会让中点在
+// 0.45× 而不是 1× —— 默认状态就不在中间，往两边拖的手感还不对称。
+// 为什么对数而不是线性：线性时慢速区（0.1~0.5×）挤在最左边几个像素里，
+// 而那正是最常用的「慢放看清涡流」区间。
+const SPEED_MIN = 0.05;
+const SPEED_MAX = 4;
+const SPEED_LOG_MIN = Math.log(SPEED_MIN);   // 负数
+const SPEED_LOG_MAX = Math.log(SPEED_MAX);   // 正数
+
+/** t=0 → 0.05×、t=0.5 → 1×、t=1 → 4×，两侧各自对数。 */
+function speedFromSlider(t) {
+  const u = Math.max(0, Math.min(1, t));
+  return u <= 0.5
+    ? Math.exp(SPEED_LOG_MIN * (1 - u * 2))
+    : Math.exp(SPEED_LOG_MAX * (u * 2 - 1));
+}
+
+/** 显示用：小于 1 给一位小数，整倍给整数。 */
+function formatSpeed(v) {
+  return (v < 1 ? v.toFixed(2).replace(/0$/, '') : v.toFixed(2)) + '×';
+}
+
+let speedMul = 1;
+
+$('speed').addEventListener('input', (e) => {
+  speedMul = speedFromSlider(Number(e.target.value));
+  const text = formatSpeed(speedMul);
+  $('speed-v').textContent = text;
+  $('tb-rate').textContent = text;
+});
+// 初始化一次，让 titlebar 与滑块一致（滑块默认 0.5 恰好是 1×）
+$('speed').value = '0.5';
+$('speed').dispatchEvent(new Event('input'));
+
 let lastTime = performance.now();
 let acc = 0;              // 累积的仿真时间（毫秒）
 let frames = 0;
@@ -892,10 +1125,13 @@ function frame(now) {
   // 固定步长推进：仿真永远按 1/20 秒走，与游戏 tick 一致。
   // 按真实帧间隔走的话，帧率一变涡流的手感就变了，测出来的数也没法和游戏比。
   if (!paused) {
-    acc += dt;
+    acc += dt * speedMul;
     const stepMs = 1000 / TICK_RATE;
     let guard = 0;
-    while (acc >= stepMs && guard < 8) {
+    // 上限跟着倍率走：4× 时一帧最多要补 8*4=32 tick，仍限成 32 是有意的 ——
+    // 掉帧时宁可让仿真落后一点，也不要一帧里补出几百 tick 把画面卡死。
+    const maxSub = Math.min(64, Math.max(8, Math.ceil(8 * speedMul)));
+    while (acc >= stepMs && guard < maxSub) {
       sim.step();
       acc -= stepMs;
       guard++;
@@ -934,6 +1170,11 @@ function frame(now) {
 function updateDiag() {
   $('d-fps').textContent = `${fps}`;
   $('d-count').textContent = String(sim.count);
+  // 时钟：tick 是游戏里的时间单位（20 tick = 1 秒），age 是预览器内部的秒。
+  // 两个都给，因为表达式里的 age / t 用 tick、life 用 tick、而人读秒。
+  // age 是浮点累加的，直接乘 20 会得到 78.99999999999989 这种尾巴 —— 显示取整。
+  const ticks = Math.round(sim.ticks);
+  $('d-tick').textContent = `${ticks} · ${(ticks / TICK_RATE).toFixed(1)}s`;
   const b = sim.bounds();
   if (b) {
     $('d-bbox').textContent = `${b.w.toFixed(1)} × ${b.h.toFixed(1)} × ${b.d.toFixed(1)}`;

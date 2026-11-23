@@ -180,6 +180,37 @@ html, body {
 
 .group {
   margin-bottom: 22px;
+  /* 锚点跳转要给 sticky 标题栏留位置：不留的话跳过去那一组的标题
+     正好被压在标题栏底下（实测被盖 136px，等于白跳）。 */
+  scroll-margin-top: 150px;
+}
+/* 折叠：9 组全展开是 3000px 的长滚，一次只看得到一组多。
+   改成 details 之后默认只开 4 组（预设/形状/表达式/导出），
+   其余点标题展开 —— 也顺手让浏览器自带的「找页面内容」能搜到标题。 */
+.group > details > summary {
+  /* 默认的三角记号太丑，自己画一个（见下面 ::before） */
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  padding-left: 13px;
+}
+.group > details > summary::-webkit-details-marker { display: none; }
+.group > details > summary::before {
+  content: "▸";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  font-size: 9px;
+  color: var(--dim2);
+  transition: transform 0.15s;
+  transform-origin: 3px 6px;
+}
+.group > details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.group > details > summary:hover h2 {
+  color: var(--text);
 }
 .group h2 {
   margin: 0 0 10px;
@@ -188,6 +219,7 @@ html, body {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--dim);
+  transition: color 0.15s;
 }
 .group h2::after {
   content: "";
@@ -268,6 +300,41 @@ html, body {
   color: var(--gold);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  /* 点一下变输入框（见 app.js 的 openEditor）——留出可点的暗示 */
+  padding: 1px 2px;
+  border-radius: 4px;
+  transition: background 0.12s;
+}
+.row > output:hover {
+  background: rgba(255, 204, 102, 0.12);
+}
+/* 原地替换 output 的数字输入框。宽度、字号、颜色都对齐 output，
+   这样「点开输入」时行高不跳。 */
+.row > input.row-edit {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 2px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11px;
+  color: var(--gold);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 204, 102, 0.10);
+  border: 1px solid rgba(255, 204, 102, 0.45);
+  border-radius: 4px;
+  outline: none;
+  /* Firefox/Chrome 的数字微调箭头会把这 46px 的列撑开，藏掉 */
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.row > input.row-edit::-webkit-outer-spin-button,
+.row > input.row-edit::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+/* 标签可双击复位 —— 给个淡淡的手势提示 */
+.row > span[title] {
+  border-bottom: 1px dotted rgba(255, 255, 255, 0.12);
 }
 .row[data-dep].off {
   opacity: 0.32;
@@ -393,7 +460,7 @@ select option { background: var(--panel-solid); }
   position: fixed;
   right: 22px;
   bottom: 22px;
-  width: 216px;
+  width: 248px;
   padding: 13px 15px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -424,13 +491,37 @@ select option { background: var(--panel-solid); }
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+/* 速度倍率：0..1 映射到 0.05×..4×（对数），跟 web/ 的 range 手感对齐。
+   放在诊断框里而不是面板里，因为它是「看的时候」用的，不是「调的时候」用的。 */
+.diag-speed {
+  display: grid;
+  grid-template-columns: 28px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 11px;
+  color: var(--dim2);
+}
+.diag-speed input[type="range"] {
+  width: 100%;
+  margin: 0;
+}
+.diag-speed output {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .diag-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 11px;
 }
 .diag-actions button {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 52px;
   padding: 6px 4px;
   font-size: 11px;
   font-family: inherit;
@@ -453,6 +544,32 @@ select option { background: var(--panel-solid); }
 }
 
 /* ---------------------------------------------------------------- 提示 */
+
+/* 锚点跳转条：一行 9 个小胶囊，点一下滚到那组。
+   300px 宽放不下 9 个汉字标签，所以只留两字缩写，title 给全名。 */
+#jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 9px;
+}
+#jump button {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: inherit;
+  color: var(--dim2);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+#jump button:hover,
+#jump button.on {
+  color: var(--gold);
+  border-color: rgba(255, 204, 102, 0.4);
+  background: rgba(255, 204, 102, 0.10);
+}
 
 #hint {
   position: fixed;

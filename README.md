@@ -40,7 +40,16 @@
 
 ### 网页预览
 
-**最省事**：双击项目根目录的 **`start-web.bat`** —— 它会起服务并自动打开浏览器，关掉那个黑窗口即停止。
+**两个页面，两个入口**（在同一个服务上，端口 8712 复用）：
+
+| 页面 | 双击 | 直接访问 |
+|---|---|---|
+| **旧引擎编辑器**（`web/`，指令字符串 → 点云） | `start-web.bat` | `http://127.0.0.1:8712/` |
+| **新引擎预览器**（`preview/`，力场 + 生命周期） | `start-preview.bat` | `http://127.0.0.1:8712/preview/index.html` |
+
+两个 .bat 都会「服务已经在跑就复用、没跑就起一个再开浏览器」，关掉黑窗口即停止。
+`start-preview.bat` 起服务时会等服务真的 listen 之后再开浏览器（`tools/open-when-ready.mjs`），
+否则先打开的那一页会看到 `ECONNREFUSED` 错误页且不会自动重试。
 
 命令行三种都行（等价）：
 
@@ -49,8 +58,6 @@ npm start                  # 推荐，最短
 node tools/serve.mjs       # 直接跑脚本
 node tools/serve.mjs 9000  # 换端口
 ```
-
-然后访问 `http://127.0.0.1:8712/`（换端口时用对应端口）。
 
 **不要双击 `web/index.html`**：预览页是用 ES module 写的，`file://` 下的模块导入会被浏览器按跨域拒绝，控制台只报 `blocked by CORS policy`，看着像路径写错了。必须有这个本地服务器。
 
