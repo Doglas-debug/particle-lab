@@ -303,6 +303,26 @@
     </label>
   </section>
 
+  <!-- 存取与带走。放在最后一组，因为它是「调完之后」的动作。
+       这里的三样东西解决的是同一件事：参数不该只活在这页的滑块里。 -->
+  <section class="group">
+    <h2>导出与存档</h2>
+    <div class="presets" id="io-actions">
+      <button id="io-export-json">复制 JSON</button>
+      <button id="io-export-cmd">复制游戏命令</button>
+      <button id="io-import">从文本导入…</button>
+      <button id="io-reset-all">恢复默认</button>
+    </div>
+    <p class="note" id="io-note">参数会自动存到本机，下次打开还在。</p>
+    <div id="io-import-wrap" hidden>
+      <textarea id="io-text" rows="4" placeholder="/particlex engine gravity 0.05&#10;/particlex engine vortex 0.4 4 16"></textarea>
+      <div class="expr-row">
+        <button id="io-apply">应用</button>
+        <button id="io-cancel">取消</button>
+      </div>
+    </div>
+  </section>
+
 </aside>
 
 <!-- 右下诊断 -->

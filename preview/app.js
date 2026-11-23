@@ -7,6 +7,10 @@ import { PointRenderer, GizmoRenderer } from './renderer.js';
 import { Sim } from './sim.js';
 import { OrbitCamera } from './camera.js';
 import { SHAPES, buildShape, TICK_RATE, defaultField } from './forces.js';
+import {
+  captureState, applyState, normalize, toEngineCommands, parseEngineCommands,
+  save, load, clear, STORAGE_KEY,
+} from './preset_io.js';
 
 // ---------------------------------------------------------------- 剖面表
 //
@@ -424,6 +428,302 @@ function applyPreset(values) {
   sim.clearOffsets();
 }
 
+// ---------------------------------------------------------------- 导出 / 导入 / 自动保存
+//
+// 这一段的写法有个刻意的选择：回填控件时不去复制一份「字段 → 控件」的清单，
+// 而是把值塞进控件再派发一次 input/change，让已经绑好的监听器自己去写 sim。
+// 上面那 40 个控件的绑定本来就存在，再抄一份清单就有了两份真相 ——
+// 加一个参数要改两处，漏一处就是「面板显示的和仿真跑的不一样」。
+// applyPreset 里那份手写 map 是历史包袱（它还得顺带复位），这里不再增加同一类债。
+
+const ioNote = $('io-note');
+const ioNoteHtml = ioNote.innerHTML;
+const ioText = $('io-text');
+const ioImportWrap = $('io-import-wrap');
+
+/** 在提示行上显示一句话。kind = 'ok' | 'warn' | ''（恢复默认文案）。 */
+function ioMessage(text, kind) {
+  ioNote.classList.toggle('ok', kind === 'ok');
+  ioNote.classList.toggle('warn', kind === 'warn');
+  if (text === null) ioNote.innerHTML = ioNoteHtml;
+  else ioNote.textContent = text;
+}
+
+/** 设置控件值并派发事件，让既有监听器把改动写回 sim / view。 */
+function pokeInput(id, value) {
+  const el = $(id);
+  if (!el) return;
+  el.value = String(value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function pokeCheck(id, checked) {
+  const el = $(id);
+  if (!el) return;
+  el.checked = Boolean(checked);
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function pokeSelect(id, value) {
+  const el = $(id);
+  if (!el) return;
+  el.value = String(value);
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+// 导入可能带来任意生命周期（比如从游戏命令里读到的 180 tick），
+// 而下拉里只有四档固定值。这时插一条「自定义」而不是把 sim.life 悄悄清掉。
+let customLifeOption = null;
+function syncLifeSelect() {
+  let match = LIVES.find((l) => {
+    if (!sim.life) return l.value === null;
+    if (!l.value) return false;
+    return l.value.ticks === sim.life.ticks
+      && l.value.fadeIn === sim.life.fadeIn
+      && l.value.fadeOut === sim.life.fadeOut
+      && Math.abs(l.value.endScale - sim.life.endScale) < 1e-9;
+  });
+
+  if (!match && sim.life) {
+    if (!customLifeOption) {
+      customLifeOption = document.createElement('option');
+      customLifeOption.value = '__custom';
+      lifeSel.appendChild(customLifeOption);
+    }
+    customLifeOption.textContent = `自定义（${sim.life.ticks} tick）`;
+    match = { id: '__custom' };
+  } else if (customLifeOption) {
+    customLifeOption.remove();
+    customLifeOption = null;
+  }
+
+  lifeSel.value = match ? match.id : 'none';
+}
+
+/** 把当前状态铺回界面。导入、恢复默认、以及首次载入存档都走它。 */
+function refreshUI(state) {
+  shapeKind = state.shape;
+  // count 与 radius 吸附到滑块的步长。理由不是"顺手"：range 控件会把 value
+  // 吸附到最近的合法值（step=200 时写 900 会变成 1000），于是拖一下就跳、
+  // 而且面板位置与实际粒子数对不上。导入的游戏命令里 count 是任意整数（如 900），
+  // 这里认它的近似值 —— 900 与 1000 颗在画面上分不出来，一致性更值钱。
+  count = Math.min(40000, Math.max(200, Math.round(state.count / 200) * 200));
+  radius = Math.round(state.radius * 2) / 2;
+
+  // 形状按钮的 active 类
+  const shapeBtns = shapeGrid.querySelectorAll('button');
+  shapeBtns.forEach((b, i) => b.classList.toggle('active', SHAPES[i].id === shapeKind));
+
+  // count / radius 的监听器会自己 rebuild()，所以这里直接写值 + 手动重建一次，
+  // 不走 input 事件：两个都 poke 会重建两次，第二次拿到的还是旧 radius。
+  $('count').value = String(count);
+  $('count-v').textContent = String(count);
+  $('radius').value = String(radius);
+  $('radius-v').textContent = radius.toFixed(1);
+  rebuild();
+
+  pokeInput('gravity', state.field.gravity);
+  pokeInput('windX', state.field.windX);
+  pokeInput('windY', state.field.windY);
+  pokeInput('windZ', state.field.windZ);
+  pokeInput('waveAmp', state.field.waveAmp);
+  pokeInput('waveSpeed', state.field.waveSpeed);
+  pokeInput('attractorStrength', state.field.attractorStrength);
+  pokeInput('attractorCapture', state.field.attractorCapture);
+  pokeInput('vortexStrength', state.field.vortexStrength);
+  pokeInput('vortexRadius', state.field.vortexRadius);
+  pokeInput('drag', state.field.drag);
+  pokeInput('zoneRadius', state.field.zoneRadius);
+  pokeInput('zoneX', state.field.zoneX);
+  pokeInput('zoneY', state.field.zoneY);
+  pokeInput('zoneZ', state.field.zoneZ);
+  pokeInput('zoneSoft', state.field.zoneSoft);
+  pokeInput('groundY', state.field.groundY);
+  pokeInput('bounce', state.field.bounce);
+  pokeInput('scatter', state.field.scatter);
+  pokeInput('contactFriction', state.field.contactFriction);
+
+  pokeCheck('attractorOn', state.field.attractorOn);
+  pokeCheck('vortexOn', state.field.vortexOn);
+  pokeCheck('zoneOn', state.field.zoneOn);
+  pokeCheck('collide', state.field.collideOn);
+
+  pokeCheck('spinEnabled', state.motion.spinEnabled);
+  pokeInput('spinSpeed', state.motion.spinSpeedDeg);
+  pokeInput('axisX', state.motion.spinAxis.x);
+  pokeInput('axisY', state.motion.spinAxis.y);
+  pokeInput('axisZ', state.motion.spinAxis.z);
+  pokeInput('breatheAmp', state.motion.breatheAmp);
+  pokeInput('breatheSpeed', state.motion.breatheSpeed);
+  pokeInput('pulseAmp', state.motion.pulseAmp);
+  pokeInput('pulseSpeed', state.motion.pulseSpeed);
+  pokeCheck('pulseWave', state.motion.pulseWave);
+  pokeInput('hue', state.motion.hue);
+  pokeInput('sat', state.motion.sat * 100);
+
+  // 剖面下拉：它连带写 view.coreFrac / view.power，所以走 change 事件。
+  pokeSelect('profile', state.view.profile);
+  pokeInput('sizeMul', state.view.sizeMul);
+  pokeInput('atten', state.view.atten);
+  pokeInput('gain', state.view.gain);
+  pokeInput('maxPixel', state.view.maxPixel);
+
+  exprText.value = state.expr.text;
+  exprStep.value = String(state.expr.step);
+  applyExpression();
+
+  syncLifeSelect();
+  pokeSelect('lifeCurve', state.lifeCurve);
+
+  sim.clearOffsets();
+}
+
+/** 当前状态的一份快照（含文本框里的内容，哪怕还没点应用）。 */
+function snapshot() {
+  return captureState({
+    sim, view, shapeKind, count, radius, exprText: exprText.value,
+  });
+}
+
+// 自动保存：40 个滑块是连续拖的，一秒钟能触发上百次 input，
+// 所以这里的防抖不是优化、是必须的（web/ 那套「每次改动即落盘」在那边成立，
+// 因为那边一次改动就是一次完整的场景重建）。
+let saveTimer = 0;
+let saveWarned = false;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const r = save(window.localStorage, snapshot());
+    if (!r.ok && !saveWarned) {
+      saveWarned = true;
+      ioMessage(`自动保存失败（${r.error}）：关掉页面后参数会丢`, 'warn');
+    }
+  }, 400);
+}
+document.addEventListener('input', scheduleSave);
+document.addEventListener('change', scheduleSave);
+
+/** 复制到剪贴板。优先用 Clipboard API，失败时退回临时 textarea。 */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 非安全上下文 / 用户拒绝授权时会抛，下面还有一条退路
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function describeWarnings(warnings) {
+  if (!warnings.length) return '';
+  return '\n' + warnings.map((w) => `· ${w}`).join('\n');
+}
+
+$('io-export-json').addEventListener('click', async () => {
+  const text = JSON.stringify(snapshot(), null, 2);
+  const ok = await copyText(text);
+  ioMessage(ok
+    ? `已复制 ${text.length} 字符的 JSON（含形状、力场、运动、表达式、外观）`
+    : '复制失败：浏览器不允许写剪贴板，请从控制台 preview.snapshot() 取', ok ? 'ok' : 'warn');
+});
+
+$('io-export-cmd').addEventListener('click', async () => {
+  const { lines, warnings } = toEngineCommands(snapshot());
+  const text = lines.join('\n');
+  const ok = await copyText(text);
+  ioMessage((ok
+    ? `已复制 ${lines.length} 条命令，粘进游戏聊天框即可（一条一行）`
+    : '复制失败：浏览器不允许写剪贴板') + describeWarnings(warnings),
+  ok ? (warnings.length ? 'warn' : 'ok') : 'warn');
+});
+
+$('io-import').addEventListener('click', () => {
+  const showing = !ioImportWrap.hidden;
+  ioImportWrap.hidden = showing;
+  if (!showing) {
+    ioText.focus();
+    ioMessage('粘一段 /particlex engine … 命令，或一份导出的 JSON', null);
+  }
+});
+
+$('io-cancel').addEventListener('click', () => {
+  ioImportWrap.hidden = true;
+  ioMessage(null);
+});
+
+$('io-apply').addEventListener('click', () => {
+  const raw = ioText.value.trim();
+  if (!raw) {
+    ioMessage('没有内容可以导入', 'warn');
+    return;
+  }
+
+  // 两种输入都收：JSON（认识 version 字段）和命令文本。
+  let next = null;
+  let warnings = [];
+  if (raw.startsWith('{')) {
+    try {
+      next = normalize(JSON.parse(raw), warnings);
+    } catch (e) {
+      ioMessage(`JSON 解析失败：${e.message}`, 'warn');
+      return;
+    }
+  } else {
+    const parsed = parseEngineCommands(raw);
+    warnings = parsed.warnings;
+    // 命令文本只描述一部分参数，未提到的沿用当前值 —— 否则粘一条 `gravity 0.1`
+    // 会顺手把形状、外观、表达式全部清掉。
+    const base = snapshot();
+    next = normalize({ ...base, ...parsed.state, field: { ...base.field, ...parsed.state.field } }, warnings);
+    if (parsed.state.motion) {
+      next.motion = { ...normalize(base).motion, ...parsed.state.motion };
+    }
+    if (parsed.state.view) {
+      next.view = { ...normalize(base).view, ...parsed.state.view };
+    }
+    if (parsed.state.expr && parsed.state.expr.text !== undefined) {
+      next.expr = { ...normalize(base).expr, ...parsed.state.expr };
+      // 表达式没写 step 时沿用当前步长
+      if (parsed.state.expr.step === undefined) next.expr.step = base.expr.step;
+    }
+    if (parsed.state.life) next.life = parsed.state.life;
+    if (parsed.state.lifeCurve) next.lifeCurve = parsed.state.lifeCurve;
+    if (parsed.state.shape) next.shape = parsed.state.shape;
+    if (parsed.state.count !== undefined) next.count = parsed.state.count;
+    if (parsed.state.radius !== undefined) next.radius = parsed.state.radius;
+  }
+
+  applyState({ sim, view }, next);
+  refreshUI(normalize(next));
+  ioImportWrap.hidden = true;
+  ioText.value = '';
+  ioMessage('已导入并应用' + describeWarnings(warnings), warnings.length ? 'warn' : 'ok');
+  scheduleSave();
+});
+
+$('io-reset-all').addEventListener('click', () => {
+  const fresh = normalize({});
+  applyState({ sim, view }, fresh);
+  refreshUI(fresh);
+  ioImportWrap.hidden = true;
+  ioMessage('已恢复默认参数（存档会在片刻后覆盖成默认值）', 'ok');
+  scheduleSave();
+});
+
 // 诊断按钮
 $('btn-reset').addEventListener('click', () => sim.clearOffsets());
 $('btn-pause').addEventListener('click', (e) => {
@@ -549,5 +849,21 @@ function updateDiag() {
 
 requestAnimationFrame(frame);
 
+// ---------------------------------------------------------------- 启动时恢复
+//
+// 放在最后：上面所有控件都已经绑好、rebuild() 也已经跑过一次，
+// 这时才用存档覆盖，就不会出现「监听器还没挂上，值已经被改掉」的空窗。
+{
+  const saved = load(window.localStorage);
+  if (saved) {
+    const warnings = applyState({ sim, view }, saved);
+    refreshUI(normalize(saved));
+    if (warnings.length) ioMessage('已恢复上次的参数' + describeWarnings(warnings), 'warn');
+  }
+}
+
 // 把句柄挂到 window 上，方便在控制台里直接调参数做对照
-window.preview = { sim, cam, renderer, gizmo, view, applyPreset, rebuild, PROFILES, PRESETS };
+window.preview = {
+  sim, cam, renderer, gizmo, view, applyPreset, rebuild, PROFILES, PRESETS,
+  snapshot, toEngineCommands, parseEngineCommands, applyState, normalize,
+};
