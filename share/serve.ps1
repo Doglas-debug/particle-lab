@@ -1,4 +1,4 @@
-# 本地预览服务（PowerShell 版，不需要 Node）
+﻿# 本地预览服务（PowerShell 版，不需要 Node）
 #
 # 做什么：
 #   1. 在 127.0.0.1:8712 上把 粒子编辑器.html 提供出来
@@ -14,7 +14,9 @@
 
 param(
   [int]$Port = 8712,
-  [string]$GamePort = 25580
+  [string]$GamePort = 25580,
+  # 自动化测试用：不自动开浏览器
+  [switch]$NoBrowser
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +46,7 @@ Write-Host "  推送到游戏走这里转发 -> http://127.0.0.1:$GamePort" -For
 Write-Host "  关掉这个窗口就停了。" -ForegroundColor DarkGray
 Write-Host ""
 
-Start-Process $prefix
+if (-not $NoBrowser) { Start-Process $prefix }
 
 # 单条指令上限，与模组侧保持一致：超了不是“指令失败”，是客户端编码失败直接掉线。
 $CmdMaxChars = 32700
