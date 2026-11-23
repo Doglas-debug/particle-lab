@@ -328,6 +328,28 @@ const syncSpin = () => {
 spinEl.addEventListener('input', syncSpin);
 syncSpin();
 
+// 整团环绕：相机不动、形状整体绕世界 Y 轴转。
+// 这事跟「形状自转」是两回事，之前藏在诊断卡的按钮里，和自转轴滑块同名不同义，
+// 是「粒子一开始就在转」的最大误解源。现在提成显式开关 + 速度滑块，且默认关。
+const worldSpinEl = $('worldSpin');
+const worldSpinRateEl = $('worldSpinRate');
+const syncWorldSpin = () => {
+  sim.worldSpinRate = Number(worldSpinRateEl.value);
+  $('worldSpinRate-v').textContent = Number(worldSpinRateEl.value).toFixed(2);
+};
+worldSpinEl.addEventListener('change', () => {
+  sim.worldSpinOn = worldSpinEl.checked;
+  document.querySelectorAll('[data-dep="worldSpin"]').forEach((row) => {
+    row.classList.toggle('off', !worldSpinEl.checked);
+  });
+  // 诊断卡那个按钮是同一个开关的另一个入口，文案要跟着走
+  syncCamButton();
+});
+worldSpinRateEl.addEventListener('input', syncWorldSpin);
+syncWorldSpin();
+worldSpinEl.checked = sim.worldSpinOn;
+
+
 // 粒子数 / 半径：拖动时只更新数字，**松手才重建**。
 //
 // 原先两行都是 input 里直接 rebuild()。实测 buildShape+load 2600 颗 0.77ms、
@@ -380,9 +402,79 @@ for (const id of ['axisX', 'axisY', 'axisZ']) {
   $(id).addEventListener('input', (e) => {
     $(id + '-v').textContent = Number(e.target.value).toFixed(2);
     bindAxis();
+    markAxisPreset();
   });
 }
 bindAxis();
+
+// 转轴预设：三个 -1..1 的分量滑块，要「绕 Z 转」得把 y 拖到 0、z 拖到 1，
+// 中间全是没意义的过渡态。给四个常用方向一个按钮，滑块留给精确调。
+// 高亮规则：当前方向归一化后与预设的夹角 < 1°，就算选中。
+const AXIS_PRESETS = [
+  { key: '0,1,0', v: [0, 1, 0] },
+  { key: '1,0,0', v: [1, 0, 0] },
+  { key: '0,0,1', v: [0, 0, 1] },
+  { key: '1,1,0', v: [1, 1, 0] },
+];
+function markAxisPreset() {
+  const a = sim.spinAxis;
+  const la = Math.hypot(a.x, a.y, a.z) || 1;
+  let best = null;
+  let bestDot = -2;
+  for (const p of AXIS_PRESETS) {
+    const lp = Math.hypot(p.v[0], p.v[1], p.v[2]);
+    const dot = (a.x * p.v[0] + a.y * p.v[1] + a.z * p.v[2]) / (la * lp);
+    if (dot > bestDot) { bestDot = dot; best = p.key; }
+  }
+  document.querySelectorAll('.axis-presets button').forEach((b) => {
+    b.classList.toggle('on', bestDot > 0.9998 && b.dataset.axis === best);
+  });
+}
+document.querySelectorAll('.axis-presets button').forEach((b) => {
+  b.addEventListener('click', () => {
+    const [x, y, z] = b.dataset.axis.split(',').map(Number);
+    $('axisX').value = String(x);
+    $('axisY').value = String(y);
+    $('axisZ').value = String(z);
+    for (const id of ['axisX', 'axisY', 'axisZ']) {
+      $(id + '-v').textContent = Number($(id).value).toFixed(2);
+    }
+    bindAxis();
+    markAxisPreset();
+  });
+});
+
+// 哪些形状有自转、哪些只有呼吸 —— 从数据判，不抄清单。
+// 球壳与波面的 spinRadius 全是 0，游戏端 `if (spinning) ... else if (hasOrbit)`
+// 走的是呼吸分支，勾了自转也不动。面板得说出来，否则就是「调了没反应」。
+function shapeSpins(kind) {
+  const sh = buildShape(kind, 64, radius);
+  for (let i = 0; i < 64; i++) if (sh.spinRadius[i] !== 0) return true;
+  return false;
+}
+function refreshSpinAvailability() {
+  const canSpin = shapeSpins(shapeKind);
+  const head = $('spinEnabled');
+  const note = $('spin-note');
+  const breatheRow = $('breathe-row');
+  head.disabled = !canSpin;
+  if (head.parentElement) head.parentElement.classList.toggle('off', !canSpin);
+  if (note) {
+    note.classList.toggle('warn', !canSpin);
+    note.textContent = canSpin
+      ? '三个分量合成一个方向（会自动归一化，长度不影响转速）。'
+      : '这个形状没有自转：它走的是「呼吸」那条分支（球壳与波面都是），勾上也不动 —— 与游戏端一致。'
+        + ' 想让它看起来在转，用上面的「整团环绕」。';
+  }
+  // 有自转的形状用不了呼吸（else if 分支），反过来也一样，所以两边互相指一下
+  if (breatheRow) {
+    breatheRow.title = canSpin
+      ? '这个形状走自转分支，呼吸对它不起作用（游戏端是 else if）'
+      : '这个形状走呼吸分支，这两个值才是它真正在用的';
+    breatheRow.style.opacity = canSpin ? '0.5' : '';
+  }
+}
+
 
 $('hue').addEventListener('input', (e) => {
   sim.hue = Number(e.target.value);
@@ -507,6 +599,7 @@ for (const s of SHAPES) {
     shapeGrid.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
     b.classList.add('active');
     rebuild();
+    refreshSpinAvailability();
   });
   shapeGrid.appendChild(b);
 }
@@ -696,6 +789,8 @@ function refreshUI(state) {
   pokeCheck('zoneOn', state.field.zoneOn);
   pokeCheck('collide', state.field.collideOn);
 
+  pokeCheck('worldSpin', state.motion.worldSpinOn);
+  pokeInput('worldSpinRate', state.motion.worldSpinRate);
   pokeCheck('spinEnabled', state.motion.spinEnabled);
   pokeInput('spinSpeed', state.motion.spinSpeedDeg);
   pokeInput('axisX', state.motion.spinAxis.x);
@@ -1008,17 +1103,39 @@ $('btn-fit').addEventListener('click', () => {
   cam.target = [b.center[0], b.center[1], b.center[2]];
   cam.distance = Math.max(2, Math.min(400, fitDistance(b)));
 });
+// 「对准」只改距离与中心，不动角度 —— 因为用户可能正从侧面看某个力场。
+// 但默认视角是斜的（yaw -0.6 / pitch 0.28），平躺的环带会被看成椭圆，
+// 很容易被当成「形状自己倾斜了」。双击这个按钮回到正视，把两件事分开。
+$('btn-fit').title = '按当前包围盒重新取景（表达式把粒子吹跑了就点这个）· 双击回正视';
+$('btn-fit').addEventListener('dblclick', () => {
+  cam.yaw = 0;
+  cam.pitch = 0;
+});
 $('btn-pause').addEventListener('click', (e) => {
   paused = !paused;
   e.target.classList.toggle('on', paused);
   e.target.textContent = paused ? '继续' : '暂停';
 });
-$('btn-cam').addEventListener('click', (e) => {
-  // 转的是形状，不是相机：相机一转，地面与坐标轴跟着走，
+// 诊断卡这个按钮和面板里的「整团环绕」是同一个开关，两个入口必须互相同步，
+// 否则会出现「面板上勾着、按钮写着停止」这种自相矛盾的状态。
+function syncCamButton() {
+  const btn = $('btn-cam');
+  if (!btn) return;
+  // 转的是整团，不是相机：相机一转，地面与坐标轴跟着走，
   // 「静止的参考物在动」比「东西在转」更扎眼。见 sim.js 的 worldSpin 注释。
+  btn.classList.toggle('on', sim.worldSpinOn);
+  btn.textContent = sim.worldSpinOn ? '停止环绕' : '开始环绕';
+  btn.title = '整团绕世界 Y 轴转（相机不动）。与「形状自转」是两回事';
+  if ($('worldSpin').checked !== sim.worldSpinOn) {
+    $('worldSpin').checked = sim.worldSpinOn;
+    document.querySelectorAll('[data-dep="worldSpin"]').forEach((row) => {
+      row.classList.toggle('off', !sim.worldSpinOn);
+    });
+  }
+}
+$('btn-cam').addEventListener('click', () => {
   sim.worldSpinOn = !sim.worldSpinOn;
-  e.target.classList.toggle('on', !sim.worldSpinOn);
-  e.target.textContent = sim.worldSpinOn ? '停止旋转' : '开始旋转';
+  syncCamButton();
 });
 
 // ---------------------------------------------------------------- 鼠标
@@ -1184,6 +1301,12 @@ function updateDiag() {
 
 requestAnimationFrame(frame);
 
+// 启动时先按当前形状把「自转 / 呼吸」的可用性标出来，
+// 再把诊断卡那个环绕按钮的文案对齐到真实状态。
+refreshSpinAvailability();
+markAxisPreset();
+syncCamButton();
+
 // ---------------------------------------------------------------- 启动时恢复
 //
 // 放在最后：上面所有控件都已经绑好、rebuild() 也已经跑过一次，
@@ -1193,6 +1316,9 @@ requestAnimationFrame(frame);
   if (saved) {
     const warnings = applyState({ sim, view }, saved);
     refreshUI(normalize(saved));
+    refreshSpinAvailability();
+    markAxisPreset();
+    syncCamButton();
     if (warnings.length) ioMessage('已恢复上次的参数' + describeWarnings(warnings), 'warn');
   }
 }

@@ -27,10 +27,16 @@ const HERE = import.meta.dirname;
 const APP = path.resolve(HERE, '..', 'app.js');
 const HTML = path.resolve(HERE, '..', 'index.html');
 const CSS = path.resolve(HERE, '..', 'style.css');
+const SIM = path.resolve(HERE, '..', 'sim.js');
+const IO = path.resolve(HERE, '..', 'preset_io.js');
 
 const appSrc = fs.readFileSync(APP, 'utf8');
 const htmlSrc = fs.readFileSync(HTML, 'utf8');
 const cssSrc = fs.readFileSync(CSS, 'utf8');
+// 自转与整团环绕横跨三个文件（物理在 sim、接线在 app、存盘在 preset_io），
+// 所以这两份源也读进来 —— 判据要能看「默认值在哪定义」而不只是「界面上有没有」。
+const simSrc = fs.readFileSync(SIM, 'utf8');
+const ioSrc = fs.readFileSync(IO, 'utf8');
 
 // ================================================================ 静态结构
 console.log('\n[结构] 面板是否真的可折叠、有没有跳转');
@@ -249,6 +255,57 @@ console.log('\n[跳转] 由 DOM 生成而不是再抄一份清单');
   row('跳转用 scrollIntoView', /scrollIntoView/.test(appSrc));
   // 缩写表只给会撞名的长组，不能整份重抄
   row('只对长组给缩写', /'力场作用域': '作用域'/.test(appSrc));
+}
+
+// ================================================================ 自转与环绕
+//
+// 这三个现象全是「用户看不出来发生了什么」，所以判据也按「面板有没有说清楚」来写：
+// 默认别自己转、说不支持要说在明处、勾上之后依赖项要跟着变。
+console.log('\n[运动] 自转与整团环绕要分得开');
+
+{
+  // 默认必须是关的。开着的时候整团一直在转，用户第一眼看到的「粒子在自己转」
+  // 多半就是它 —— 而它和面板里的「自转轴」毫无关系。
+  row('sim 里 worldSpinOn 默认 false', /this\.worldSpinOn = false;/.test(simSrc));
+  row('worldSpinOn 不再是 true', !/this\.worldSpinOn = true;/.test(simSrc));
+
+  // 两个入口（面板复选框 + 诊断卡按钮）必须走同一个状态，否则会出现
+  // 「面板上勾着、按钮写着停止」这种自相矛盾。
+  row('有 syncCamButton 统一两个入口', /function syncCamButton\(\)/.test(appSrc));
+  row('按钮点了会回写面板复选框', /\$\('worldSpin'\)\.checked = sim\.worldSpinOn/.test(appSrc));
+  row('面板改了会回写按钮', /syncCamButton\(\);/.test(appSrc));
+
+  // 「形状自转」的依赖项必须置灰：之前速度和三轴没挂 data-dep，
+  // 勾选框默认关，拖滑块完全没反应也没提示。
+  const spinDep = (htmlSrc.match(/data-dep="spinEnabled"/g) || []).length;
+  row('自转速度/三轴/预设都挂了 data-dep', spinDep >= 5, `找到 ${spinDep} 处`);
+
+  // 球壳与波面走的是呼吸分支（游戏端 else if），勾自转也不动。
+  // 面板必须从数据判出来并说出来，不能靠人工维护一份清单。
+  row('有 shapeSpins 从 spinRadius 判', /function shapeSpins\(kind\)/.test(appSrc)
+    && /sh\.spinRadius\[i\] !== 0/.test(appSrc));
+  row('切形状时刷新可用性', /refreshSpinAvailability\(\);/.test(appSrc));
+  row('不可用时禁用复选框', /head\.disabled = !canSpin/.test(appSrc));
+  row('禁用时给出原因', /这个形状没有自转/.test(appSrc));
+
+  // 转轴预设：三个 -1..1 分量滑块要拖出「绕 Z」得先把 y 归零，
+  // 中间全是没有意义的过渡态。四个常用方向给按钮。
+  const presets = ['0,1,0', '1,0,0', '0,0,1', '1,1,0'];
+  row('四个转轴预设都在', presets.every((k) => htmlSrc.includes(`data-axis="${k}"`)));
+  row('有高亮当前方向', /function markAxisPreset\(\)/.test(appSrc)
+    && /bestDot > 0\.9998/.test(appSrc));
+  row('点预设会同步三个滑块', /\$\('axisX'\)\.value = String\(x\)/.test(appSrc));
+
+  // 存档要带上它，否则刷新之后状态与面板对不上
+  row('存档含 worldSpinOn', /worldSpinOn: Boolean\(sim\.worldSpinOn\)/.test(ioSrc));
+  row('存档含 worldSpinRate', /worldSpinRate: sim\.worldSpinRate/.test(ioSrc));
+  row('normalize 补默认', /worldSpinRate: clamp\(num\(m\.worldSpinRate, 0\.12\), 0, 1\)/.test(ioSrc));
+  row('refreshUI 会回填', /pokeCheck\('worldSpin', state\.motion\.worldSpinOn\)/.test(appSrc));
+
+  // 整团环绕只是「看」的开关，游戏里没有对应命令 —— 不该写进导出。
+  const cmds = appSrc.includes('worldSpin');
+  row('导出命令里不含 worldSpin', !/cmd\(`worldSpin/.test(ioSrc) && !/engine worldSpin/.test(ioSrc),
+    cmds ? '（app.js 里出现是正常的，导出器里不该有）' : '');
 }
 
 // ================================================================ 结果

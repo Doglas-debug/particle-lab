@@ -66,6 +66,10 @@ export function captureState({ sim, view, shapeKind, count, radius, exprText }) 
       // 人打开 JSON 能直接看懂，也能直接抄进 game。
       spinSpeedDeg: sim.spinSpeed * 20 * 180 / Math.PI,
       spinAxis: { ...sim.spinAxis },
+      // 整团环绕是「看」的设置，游戏里没有对应命令（它不改粒子相对关系），
+      // 所以只进退存档、不进导出命令。默认 false —— 开着会让人误以为形状在自转。
+      worldSpinOn: Boolean(sim.worldSpinOn),
+      worldSpinRate: sim.worldSpinRate,
       breatheAmp: sim.breathe.amp,
       breatheSpeed: sim.breathe.speed,
       pulseAmp: sim.pulse.amp,
@@ -150,6 +154,8 @@ export function normalize(raw, warnings = []) {
         y: clamp(num(m.spinAxis && m.spinAxis.y, 1), -1, 1),
         z: clamp(num(m.spinAxis && m.spinAxis.z, 0), -1, 1),
       },
+      worldSpinOn: Boolean(m.worldSpinOn),
+      worldSpinRate: clamp(num(m.worldSpinRate, 0.12), 0, 1),
       breatheAmp: clamp(num(m.breatheAmp, 0.12), 0, 0.5),
       breatheSpeed: clamp(num(m.breatheSpeed, 0.05), 0.01, 0.4),
       pulseAmp: clamp(num(m.pulseAmp, 0), 0, 0.5),
@@ -195,6 +201,8 @@ export function applyState({ sim, view }, raw) {
   sim.spinEnabled = st.motion.spinEnabled;
   sim.spinSpeed = (st.motion.spinSpeedDeg * Math.PI / 180) / 20;
   sim.spinAxis = { ...st.motion.spinAxis };
+  sim.worldSpinOn = st.motion.worldSpinOn;
+  sim.worldSpinRate = st.motion.worldSpinRate;
   sim.breathe.amp = st.motion.breatheAmp;
   sim.breathe.speed = st.motion.breatheSpeed;
   sim.pulse.amp = st.motion.pulseAmp;

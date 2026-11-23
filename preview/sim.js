@@ -126,7 +126,10 @@ export class Sim {
     this.spinAxis = { x: 0, y: 1, z: 0 };
     this.worldSpin = 0;
     this.worldSpinRate = 0.12;
-    this.worldSpinOn = true;
+    // 默认关。开着的时候整团一直在绕世界 Y 轴转，用户第一眼看到的「粒子在自己转」
+    // 多半就是它 —— 而它跟面板里的「自转轴」毫无关系，是最大的误解源。
+    // 想让它像展示台一样自动转，勾面板里的「整团环绕」。
+    this.worldSpinOn = false;
     // 表达式：文本 + 编译产物 + 每个粒子共享的 struct（与 Java 端 ClassExpression 一致，
     // 一个表达式只编译一个类，所有粒子共用一个 MethodHandle，struct 各自一份）。
     this.exprText = '';

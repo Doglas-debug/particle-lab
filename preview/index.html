@@ -196,29 +196,50 @@
     <details>
       <summary><h2>运动</h2></summary>
     <label class="check">
-      <input type="checkbox" id="spinEnabled">
-      <span>形状自转</span>
+      <input type="checkbox" id="worldSpin">
+      <span>整团环绕（相机不动，形状整体绕世界 Y 轴转）</span>
     </label>
-    <label class="row"><span>自转速度（度/秒）</span>
+    <label class="row" data-dep="worldSpin">
+      <span>环绕速度（毫弧度/秒）</span>
+      <input type="range" id="worldSpinRate" min="0" max="1" step="0.01" value="0.12">
+      <output id="worldSpinRate-v">0.12</output>
+    </label>
+    <p class="note">「整团环绕」只是换个观察面，让静止的形状看起来在转 —— 游戏里没有这条（
+      它不改变任何粒子之间的相对关系）。默认关：一旦开着，你会分不清是形状在自转还是整团在环绕。</p>
+
+    <label class="check" id="spin-head">
+      <input type="checkbox" id="spinEnabled">
+      <span>形状自转（每颗粒子绕形状中心转，不改形状）</span>
+    </label>
+    <label class="row" data-dep="spinEnabled"><span>自转速度（度/秒）</span>
       <input type="range" id="spinSpeed" min="0" max="60" step="1" value="12">
       <output id="spinSpeed-v">12</output>
     </label>
-    <label class="row">
-      <span>自转轴 X</span>
+    <div class="axis-presets" data-dep="spinEnabled">
+      <span>转轴</span>
+      <button type="button" data-axis="0,1,0">绕 Y（左右转）</button>
+      <button type="button" data-axis="1,0,0">绕 X（前后翻）</button>
+      <button type="button" data-axis="0,0,1">绕 Z（左右倾）</button>
+      <button type="button" data-axis="1,1,0">斜 45°</button>
+    </div>
+    <label class="row" data-dep="spinEnabled">
+      <span>转轴 X</span>
       <input type="range" id="axisX" min="-1" max="1" step="0.05" value="0">
       <output id="axisX-v">0</output>
     </label>
-    <label class="row">
-      <span>自转轴 Y</span>
+    <label class="row" data-dep="spinEnabled">
+      <span>转轴 Y</span>
       <input type="range" id="axisY" min="-1" max="1" step="0.05" value="1">
       <output id="axisY-v">1</output>
     </label>
-    <label class="row">
-      <span>自转轴 Z</span>
+    <label class="row" data-dep="spinEnabled">
+      <span>转轴 Z</span>
       <input type="range" id="axisZ" min="-1" max="1" step="0.05" value="0">
       <output id="axisZ-v">0</output>
     </label>
-    <label class="row">
+    <p class="note" id="spin-note">三个分量合成一个方向（会自动归一化，长度不影响转速）。
+      <strong>球壳和波面没有自转</strong>：它们走的是「呼吸」那条分支，勾了也不动 —— 与游戏端一致。</p>
+    <label class="row" id="breathe-row">
       <span>呼吸幅度</span>
       <input type="range" id="breatheAmp" min="0" max="0.5" step="0.01" value="0.12">
       <output id="breatheAmp-v">0.12</output>
@@ -368,12 +389,12 @@
     <button id="btn-reset" title="只清位移与速度，保留形状和自转角度">重置偏移</button>
     <button id="btn-pause">暂停</button>
     <button id="btn-fit" title="按当前包围盒重新取景（表达式把粒子吹跑了就点这个）">对准</button>
-    <button id="btn-cam">停止旋转</button>
+    <button id="btn-cam" title="整团绕世界 Y 轴转（相机不动）。与「形状自转」是两回事">开始环绕</button>
   </div>
 </div>
 
 <!-- 底部提示 -->
-<div id="hint">拖拽旋转 · 滚轮缩放 · 空格暂停</div>
+<div id="hint">拖拽旋转 · 滚轮缩放 · 空格暂停 · F 对准（双击回正视） · Home 回 0</div>
 
 <script type="module" src="./app.js"></script>
 </body>
