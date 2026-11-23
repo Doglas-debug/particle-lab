@@ -663,19 +663,69 @@ public final class EngineParticles {
      * 整个屏幕平面转 180°：{@code look=(0,0,-1)} 时前者给 {@code (1,0,0)}，后者给 {@code (-1,0,0)}。
      * 中心对称的圆形看不出差别，但心形会上下颠倒、三角形的尖会朝左 —— 2026-11-22 实机截图确认过。
      */
+    // 平面图形的朝向：默认「生成时正对玩家视线」，也可以钉一个固定方向。
+    // 只影响**之后生成**的平面图形 —— 位置在生成时就烤进 (半径, 相位) 了，
+    // 已经在场的粒子不会自己转过来（要变就重新 spawn）。
+    private static boolean orientFixed = false;
+    private static double orientX = 0.0;
+    private static double orientY = 0.0;
+    private static double orientZ = 1.0;
+
+    /**
+     * 钉住平面图形的朝向。{@code (0,0,0)} 或不调用 = 跟随玩家视线（默认）。
+     * 参数是**法线**：{@code (0,1,0)} 让心形平躺在地上（俯视读），{@code (0,0,1)} 面朝世界 +Z。
+     */
+    public static void setOrient(double x, double y, double z) {
+        double len = Math.sqrt(x * x + y * y + z * z);
+        if (len < 1.0E-9) {
+            orientFixed = false;
+            return;
+        }
+        orientFixed = true;
+        orientX = x / len;
+        orientY = y / len;
+        orientZ = z / len;
+    }
+
+    public static void clearOrient() {
+        orientFixed = false;
+    }
+
+    public static boolean orientFixed() {
+        return orientFixed;
+    }
+
+    public static double[] orientAxis() {
+        return new double[]{orientX, orientY, orientZ};
+    }
+
     private static double[] facingBasis() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.player == null) {
-            return new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
-        }
-        net.minecraft.world.phys.Vec3 look = mc.player.getLookAngle();
         net.minecraft.world.phys.Vec3 worldUp = new net.minecraft.world.phys.Vec3(0.0, 1.0, 0.0);
-        net.minecraft.world.phys.Vec3 right = look.cross(worldUp);
+        net.minecraft.world.phys.Vec3 normal;
+        if (orientFixed) {
+            // 固定朝向：法线就是用户给的向量（+Z 就是「面朝世界 +Z 看过去」）
+            normal = new net.minecraft.world.phys.Vec3(orientX, orientY, orientZ);
+        } else if (mc.player == null) {
+            return new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+        } else {
+            // 默认：正对玩家视线。法线 = 视线反向（从形状指向玩家）
+            normal = mc.player.getLookAngle().scale(-1.0);
+        }
+        if (normal.lengthSqr() < 1.0E-9) {
+            normal = new net.minecraft.world.phys.Vec3(0.0, 0.0, 1.0);
+        }
+        normal = normal.normalize();
+        net.minecraft.world.phys.Vec3 right = worldUp.cross(normal);
         if (right.lengthSqr() < 1.0E-6) {
-            right = new net.minecraft.world.phys.Vec3(1.0, 0.0, 0.0);
+            // 法线正好竖直时 up×n 退化成零向量：换一个参考方向，平面仍然立得住
+            right = new net.minecraft.world.phys.Vec3(1.0, 0.0, 0.0).cross(normal);
+            if (right.lengthSqr() < 1.0E-6) {
+                right = new net.minecraft.world.phys.Vec3(0.0, 0.0, 1.0).cross(normal);
+            }
         }
         right = right.normalize();
-        net.minecraft.world.phys.Vec3 up = right.cross(look).normalize();
+        net.minecraft.world.phys.Vec3 up = normal.cross(right).normalize();
         return new double[]{right.x, right.y, right.z, up.x, up.y, up.z};
     }
 

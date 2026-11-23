@@ -856,6 +856,19 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> orient =
+                ClientCommands.literal("orient")
+                        .executes(ctx -> applyOrient(0.0, 0.0, 0.0))
+                        .then(ClientCommands.literal("reset")
+                                .executes(ctx -> applyOrient(0.0, 0.0, 0.0)))
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 0.0))
+                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-1.0, 1.0, 1.0))
+                                                .executes(ctx -> applyOrient(
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "z", 1.0))))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> spin =
                 ClientCommands.literal("spin")
                         .executes(ctx -> applySpin(12.0))
@@ -1154,7 +1167,7 @@ public final class ParticleLabCommand {
                 .then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
-                .then(axis).then(spin).then(forces)
+                .then(axis).then(orient).then(spin).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
@@ -1219,6 +1232,21 @@ public final class ParticleLabCommand {
     }
 
     /** 自转轴：只影响「绕世界轴公转」的形状，平面图元保持朝镜头。 */
+    /** 平面图形的朝向：0,0,0 = 跟随视线；否则钉一个法线方向（只影响之后生成的形状）。 */
+    private static int applyOrient(double x, double y, double z) {
+        double len = Math.sqrt(x * x + y * y + z * z);
+        if (len < 1.0E-9) {
+            EngineParticles.clearOrient();
+            ClientMessages.info("朝向：跟随视线（默认）—— 之后生成的平面图形会自动正对你。");
+            return 1;
+        }
+        EngineParticles.setOrient(x, y, z);
+        ClientMessages.info(String.format(
+                "朝向：法线 (%.2f, %.2f, %.2f)。之后生成的平面图形按这个方向立起来；"
+                        + "已在场的不会转过来（位置在生成时就定了）", x / len, y / len, z / len));
+        return 1;
+    }
+
     /** 全局自转速度：度/秒 → 弧度/tick（20 tick = 1 秒），并作用到已在场的粒子。 */
     private static int applySpin(double degreesPerSecond) {
         double radPerTick = (degreesPerSecond * Math.PI / 180.0) / 20.0;
