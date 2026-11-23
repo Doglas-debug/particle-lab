@@ -192,6 +192,18 @@ bindCheck('attractorOn', (v) => { f.attractorOn = v; });
 bindCheck('vortexOn', (v) => { f.vortexOn = v; });
 bindCheck('zoneOn', (v) => { f.zoneOn = v; });
 bindCheck('spinEnabled', (v) => { sim.spinEnabled = v; });
+// 度/秒 → 弧度/tick（20 tick = 1 秒），与 Java 的 engine spin 单位一致。
+// bindRange 只做「滑块 → target[key]」，所以 target 给 sim、key 先指向一个临时字段，
+// 再由监听器换算 —— 直接用 key: 'spinSpeed' 会把度当成弧度写进去。
+const spinEl = $('spinSpeed');
+const spinOut = $('spinSpeed-v');
+const syncSpin = () => {
+  const degPerSec = Number(spinEl.value);
+  spinOut.textContent = degPerSec.toFixed(0);
+  sim.spinSpeed = (degPerSec * Math.PI / 180) / 20;
+};
+spinEl.addEventListener('input', syncSpin);
+syncSpin();
 
 // 粒子数 / 半径改动后要重建形状（位置是按 count 铺的，增量改会错位）
 $('count').addEventListener('input', (e) => {

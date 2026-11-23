@@ -237,6 +237,30 @@ public final class EngineParticles {
         return zoneRadius;
     }
 
+    // 自转速度（弧度/tick）：所有形状共用，新生成的自带这个值。默认 0 = 不自转。
+    // 以前每种造型把自己的转速写死在 spawn* 里（ring 0.030、heart 0.002 …），
+    // 于是「换个形状，转法就变了」，而且没有任何命令能改。
+    private static double spinSpeed = 0.0;
+
+    public static void setSpinSpeed(double value) {
+        spinSpeed = Math.max(-0.5, Math.min(0.5, value));
+    }
+
+    public static double spinSpeed() {
+        return spinSpeed;
+    }
+
+    /** 改速度时也作用到已在场的粒子：否则会让人以为「设置丢了、换形状才生效」。 */
+    public static int applySpinSpeed(double value) {
+        setSpinSpeed(value);
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        double v = spinSpeed;
+        return forEachCurrent(p -> p.setSpinSpeed(v));
+    }
+
     // 自转轴：所有「绕世界轴公转」的形状共用（平面图元自带朝向基，不受影响）。
     private static double spinAxisX = 0.0;
     private static double spinAxisY = 1.0;
@@ -758,39 +782,40 @@ public final class EngineParticles {
                                  double sizeScale, int lightMode, double speed) {
         int n = Math.max(1, count);
         double[] b = facingBasis();
+        // 第一遍：点集的局部重心。心形的原点在顶部凹口，绕原点转时整颗会被"甩着走"
+        // （实测 12 秒里包围盒中心漂了 2.7 格）—— 自转中心必须落在重心上。
+        double meanX = 0.0;
+        double meanY = 0.0;
         for (int i = 0; i < n; i++) {
-            double t = noise(i, 71) * Math.PI * 2.0;
-            double st = Math.sin(t);
-            double hx = 16.0 * st * st * st;
-            double hy = 13.0 * Math.cos(t) - 5.0 * Math.cos(2.0 * t)
-                    - 2.0 * Math.cos(3.0 * t) - Math.cos(4.0 * t);
-            // 曲线 x∈[-16,16]、y∈[-17,12]；归一化后再把重心挪到 0（不然心尖沉在下面）
-            double nx = hx / 16.0;
-            double ny = (hy + 2.4) / 16.0;
-            // 六成压在轮廓上、四成铺在里面：心形靠"边缘"读出来，
-            // 纯面积均匀填充时内部那团亮得把心尖的细窄处盖掉，看着是一块云。
-            // 七成五压轮廓、两成五铺面内，且面内那部分往边缘挤（sqrt 偏大）。
-            // 原来六成/四成时，内部那团把心尖的细窄处填平，整颗读成"一块饼"而不是心。
+            double[] lp = heartLocal(i, radius);
+            meanX += lp[0];
+            meanY += lp[1];
+        }
+        meanX /= n;
+        meanY /= n;
+        double spinX = center.x + b[0] * meanX + b[3] * meanY;
+        double spinY = center.y + b[1] * meanX + b[4] * meanY;
+        double spinZ = center.z + b[2] * meanX + b[5] * meanY;
+        for (int i = 0; i < n; i++) {
+            double[] lp = heartLocal(i, radius);
+            double lx = lp[0] - meanX;
+            double ly = lp[1] - meanY;
             double s = (i % 100 < 75)
                     ? 0.97 + 0.03 * noise(i, 72)
                     : 0.45 + 0.50 * Math.sqrt(noise(i, 72));
-            // 以**重心**为中心做径向填充，不是以原点（原点落在心形顶部凹口上，
-            // 从那儿放射出去会把右下那片区域留空 —— 之前渲染出来是个带洞的偏块）。
-            double cxN = 0.0, cyN = -0.22;
-            double lx = (cxN + (nx - cxN) * s) * radius;
-            double ly = (cyN + (ny - cyN) * s) * radius;
             double rr = Math.hypot(lx, ly) * (1.0 + (noise(i, 73) - 0.5) * 0.03);
             double angle = Math.atan2(ly, lx);
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(dim(rampColor((float) s * 0.9f + (noise(i, 74) - 0.5f) * 0.08f, 0.95f, 0.10f),
                     0.80f + 0.40f * noise(i, 75)));
             p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
-            p.setSpin(center.x, center.y, center.z, rr, angle, speed, 0.0);
+            p.setSpin(spinX, spinY, spinZ, rr, angle, speed, 0.0);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;
     }
+
 
     /**
      * 星形：{@code points} 角星铺在屏幕平面上，外顶点到内顶点之间按直线插值。
@@ -798,53 +823,90 @@ public final class EngineParticles {
      * <p>内顶点取外顶点的 0.42 倍 —— 这是五角星的标准比例；改大就变成"齿轮"，改小变成"炸开的刺"。
      * 和心形一样，位置存成 (半径, 相位)，所以能整体旋转。
      */
+    /**
+     * 心形第 {@code i} 颗的局部坐标（未加抖动）。抽成函数是因为要跑两遍：
+     * 第一遍算点集重心当自转中心，第二遍才铺点 —— 两遍必须算出同一个点。
+     */
+    private static double[] heartLocal(int i, double radius) {
+        double t = noise(i, 71) * Math.PI * 2.0;
+        double st = Math.sin(t);
+        double hx = 16.0 * st * st * st;
+        double hy = 13.0 * Math.cos(t) - 5.0 * Math.cos(2.0 * t)
+                - 2.0 * Math.cos(3.0 * t) - Math.cos(4.0 * t);
+        // 曲线 x∈[-16,16]、y∈[-17,12]；归一化后再把重心挪到 0（不然心尖沉在下面）
+        double nx = hx / 16.0;
+        double ny = (hy + 2.4) / 16.0;
+        // 七成五压轮廓、两成五铺面内，且面内那部分往边缘挤（sqrt 偏大）
+        double s = (i % 100 < 75)
+                ? 0.97 + 0.03 * noise(i, 72)
+                : 0.45 + 0.50 * Math.sqrt(noise(i, 72));
+        // 以**重心**为中心做径向填充，不是以原点（原点落在心形顶部凹口上）
+        double cxN = 0.0;
+        double cyN = -0.22;
+        return new double[]{
+                (cxN + (nx - cxN) * s) * radius,
+                (cyN + (ny - cyN) * s) * radius};
+    }
+
+    /** 星形第 {@code i} 颗的局部坐标与轮廓半径比。与心形同理：要先算一遍重心。 */
+    private static double[] starLocal(int i, int n, int k, double radius) {
+        double s2 = Math.PI * 2.0 / k;
+        double h = s2 / 2.0;
+        double inner = 0.30;
+        double pick = noise(i, 81) * 2.0 * k;
+        int edgeIdx = (int) pick;
+        if (edgeIdx >= 2 * k) {
+            edgeIdx = 2 * k - 1;
+        }
+        double u = pick - edgeIdx;
+        boolean outwardFirst = edgeIdx % 2 == 0;
+        double a1 = (edgeIdx / 2) * s2 + (outwardFirst ? 0.0 : h);
+        double a2 = a1 + h;
+        double r1 = outwardFirst ? 1.0 : inner;
+        double r2 = outwardFirst ? inner : 1.0;
+        double bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
+        double by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
+        double fill = (i % 10 < 7)
+                ? 0.92 + 0.08 * noise(i, 85)
+                : 0.55 + 0.45 * Math.sqrt(noise(i, 82));
+        return new double[]{radius * bx * fill, radius * by * fill, Math.hypot(bx, by)};
+    }
+
     public static int spawnStar(ClientLevel level, Vec3 center, double radius, int count, int points, int mode,
                                 double sizeScale, int lightMode, double speed) {
         int n = Math.max(1, count);
         int k = Math.max(3, points);
         double[] b = facingBasis();
-        // 一个完整扇区 = 相邻两个外顶点之间 = 2π/k，中间那个坑是内顶点。
-        // 之前写成 π/k（半个扇区）→ 一圈出现 2k 个尖，五角星长成了十瓣蒲公英。
-        // 星形的边界是 2k 条**直边**：外顶点 → 内顶点 → 下一个外顶点。
-        // 用「半径随角度线性变化」画出来是花瓣不是星 —— 半径线性变化得到的是向外凸的弧，
-        // 而直边在极坐标里是 r = (R·r_i·sin(h)) / (r_i·sin(h-θ) + R·sin θ) 那种曲线。
-        // 所以这里直接在直角坐标里取边上的点，再换算成 (半径, 相位) 交给 setSpin。
-        double s2 = Math.PI * 2.0 / k;          // 一个扇区 = 相邻两个外顶点
-        double h = s2 / 2.0;                    // 外顶点到内顶点的夹角
-        double inner = 0.30;                    // 内顶点半径比（0.42 是五角星标准比例，这里收更尖）
+        // 与心形同一套：先算重心，自转绕重心，避免五角星绕原点甩动。
+        double meanX = 0.0;
+        double meanY = 0.0;
         for (int i = 0; i < n; i++) {
-            double pick = noise(i, 81) * 2.0 * k;   // 2k 条边里挑一条
-            int edgeIdx = (int) pick;
-            if (edgeIdx >= 2 * k) {
-                edgeIdx = 2 * k - 1;
-            }
-            double u = pick - edgeIdx;
-            boolean outwardFirst = edgeIdx % 2 == 0;
-            double a1 = (edgeIdx / 2) * s2 + (outwardFirst ? 0.0 : h);
-            double a2 = a1 + h;
-            double r1 = outwardFirst ? 1.0 : inner;
-            double r2 = outwardFirst ? inner : 1.0;
-            double bx = r1 * Math.cos(a1) + u * (r2 * Math.cos(a2) - r1 * Math.cos(a1));
-            double by = r1 * Math.sin(a1) + u * (r2 * Math.sin(a2) - r1 * Math.sin(a1));
-            // 面积填充：三成粒子压在边界上勾轮廓，七成按 sqrt 铺在面内（星形关于中心是星形区域，
-            // 沿半径缩放就是从中心往外填，不会越界）
-            // 七成压在边上勾轮廓、三成铺在 0.55~1.0 之间 —— 中心必须留空。
-            // 之前按 sqrt 均匀铺满时，中间那团把五个角的细尖淹掉了，整颗读出来是一朵五瓣花。
-            double fill = (i % 10 < 7)
-                    ? 0.92 + 0.08 * noise(i, 85)
-                    : 0.55 + 0.45 * Math.sqrt(noise(i, 82));
-            double rr = radius * Math.hypot(bx, by) * fill;
-            double a = Math.atan2(by, bx);
+            double[] lp = starLocal(i, n, k, radius);
+            meanX += lp[0];
+            meanY += lp[1];
+        }
+        meanX /= n;
+        meanY /= n;
+        double spinX = center.x + b[0] * meanX + b[3] * meanY;
+        double spinY = center.y + b[1] * meanX + b[4] * meanY;
+        double spinZ = center.z + b[2] * meanX + b[5] * meanY;
+        for (int i = 0; i < n; i++) {
+            double[] lp = starLocal(i, n, k, radius);
+            double lx = lp[0] - meanX;
+            double ly = lp[1] - meanY;
+            double a = Math.atan2(ly, lx);
+            double rr = Math.hypot(lx, ly);
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
-            p.setColor(dim(rampColor((float) (1.0 - Math.hypot(bx, by)), 0.95f, 0.10f),
+            p.setColor(dim(rampColor((float) (1.0 - lp[2]), 0.95f, 0.10f),
                     0.82f + 0.36f * noise(i, 83)));
             p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
-            p.setSpin(center.x, center.y, center.z, rr * (1.0 + (noise(i, 84) - 0.5) * 0.03), a, speed, 0.0);
+            p.setSpin(spinX, spinY, spinZ, rr * (1.0 + (noise(i, 84) - 0.5) * 0.03), a, speed, 0.0);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(a));
             Minecraft.getInstance().particleEngine.add(p);
         }
         return n;
     }
+
 
     /**
      * 展示墙的一项：按名字生成一种效果，参数都调过（半径一致、亮度一致），
@@ -859,21 +921,21 @@ public final class EngineParticles {
             case "shell" -> spawnShell(level, center, radius, 420,
                     MODE_BILLBOARD, 1.15, EngineParticle.LIGHT_FULL);
             case "ring" -> spawnRing(level, center, radius, 700,
-                    MODE_BILLBOARD, 2.2, EngineParticle.LIGHT_FULL, 0.030);
+                    MODE_BILLBOARD, 2.2, EngineParticle.LIGHT_FULL, spinSpeed);
             case "spiral" -> spawnSpiral(level, center, radius, 800, 2, 3,
-                    MODE_BILLBOARD, 2.2, EngineParticle.LIGHT_FULL, 0.022);
+                    MODE_BILLBOARD, 2.2, EngineParticle.LIGHT_FULL, spinSpeed);
             // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾。
             // 半径乘 1.5：spawnNebula 内部用 |gauss|*0.66R 铺点，实际半径只有别人的三分之二，
             // 摆在同一排里会明显小一圈（第一版就是这样，看着像一粒灰）。
             // 星云再大也是"雾"：颗粒数和尺寸一上来，中心就成了一个死白的洞，
             // 该让边缘稀、中心也只是"更密"而不是"更亮"。
             case "nebula" -> spawnNebula(level, center, radius * 1.7, 2600,
-                    MODE_BILLBOARD, 2.2 * 0.40, EngineParticle.LIGHT_FULL, 0.012);
+                    MODE_BILLBOARD, 2.2 * 0.40, EngineParticle.LIGHT_FULL, spinSpeed);
             // 心形/星形是"线"，点比球壳还小一号，轮廓才不会被点本身糊成一条粗带
             case "heart" -> spawnHeart(level, center, radius, 900,
-                    MODE_BILLBOARD, 1.35, EngineParticle.LIGHT_FULL, 0.002);
+                    MODE_BILLBOARD, 1.35, EngineParticle.LIGHT_FULL, spinSpeed);
             case "star" -> spawnStar(level, center, radius, 900, 5,
-                    MODE_BILLBOARD, 1.35, EngineParticle.LIGHT_FULL, 0.006);
+                    MODE_BILLBOARD, 1.35, EngineParticle.LIGHT_FULL, spinSpeed);
             default -> 0;
         };
     }
@@ -940,7 +1002,7 @@ public final class EngineParticles {
                 }
                 // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
                 p.setSpin(center.x, center.y, center.z, rr,
-                        angle, def.spin() * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
+                        angle, spinSpeed * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
                 if (basis == null) {
                     // 平面图元（basis != null）自带朝向基，不参与世界轴
                     applySpinAxis(p);

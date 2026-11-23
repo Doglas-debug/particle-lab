@@ -856,6 +856,16 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> spin =
+                ClientCommands.literal("spin")
+                        .executes(ctx -> applySpin(12.0))
+                        .then(ClientCommands.literal("off")
+                                .executes(ctx -> applySpin(0.0)))
+                        .then(ClientCommands.argument("degreesPerSecond",
+                                        DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 12.0))
+                                .executes(ctx -> applySpin(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "degreesPerSecond", 12.0))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> forces =
                 ClientCommands.literal("forces")
                         .then(ClientCommands.literal("clear").executes(ctx -> {
@@ -1144,7 +1154,7 @@ public final class ParticleLabCommand {
                 .then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
-                .then(axis).then(forces)
+                .then(axis).then(spin).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
@@ -1209,6 +1219,20 @@ public final class ParticleLabCommand {
     }
 
     /** 自转轴：只影响「绕世界轴公转」的形状，平面图元保持朝镜头。 */
+    /** 全局自转速度：度/秒 → 弧度/tick（20 tick = 1 秒），并作用到已在场的粒子。 */
+    private static int applySpin(double degreesPerSecond) {
+        double radPerTick = (degreesPerSecond * Math.PI / 180.0) / 20.0;
+        int n = EngineParticles.applySpinSpeed(radPerTick);
+        if (Math.abs(degreesPerSecond) < 1.0E-6) {
+            ClientMessages.info("自转已停（转速 0）。之后生成的形状也不转，直到 engine spin 再开。");
+        } else {
+            ClientMessages.info(String.format(
+                    "自转速度：%.1f 度/秒（%.4f 弧度/tick），作用到 %d 颗；之后生成的形状继承这个速度",
+                    degreesPerSecond, radPerTick, n));
+        }
+        return n;
+    }
+
     private static int applySpinAxis(double x, double y, double z) {
         int n = EngineParticles.setSpinAxis(x, y, z);
         double len = Math.sqrt(x * x + y * y + z * z);
@@ -1449,18 +1473,23 @@ public final class ParticleLabCommand {
                 .add(mc.player.getLookAngle().scale(distance))
                 .add(0.0, radius * 0.90, 0.0);
         int spawned = switch (kind) {
+            // 转速统一走全局设置：以前每种造型写死各自的数，换形状就变转速、而且改不了。
             case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
-                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.030);
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
+                    EngineParticles.spinSpeed());
             case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, count, 2, Math.max(1, turns),
-                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.022);
-            // 0.002 rad/tick ≈ 2.4°/秒：原来 0.006 时截图总会赶上转到 70° 的姿势，读不出心形
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
+                    EngineParticles.spinSpeed());
             case "heart" -> EngineParticles.spawnHeart(mc.level, center, radius, count,
-                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.002);
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
+                    EngineParticles.spinSpeed());
             case "star" -> EngineParticles.spawnStar(mc.level, center, radius, count, Math.max(3, turns),
-                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL, 0.006);
+                    EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
+                    EngineParticles.spinSpeed());
             // 星云要"细颗粒 + 多"：颗粒大了是撒豆子，颗粒小了、数量上去了才是雾
             default -> EngineParticles.spawnNebula(mc.level, center, radius, count * 8,
-                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.45, EngineParticle.LIGHT_FULL, 0.012);
+                    EngineParticles.MODE_BILLBOARD, sizeScale * 0.45, EngineParticle.LIGHT_FULL,
+                    EngineParticles.spinSpeed());
         };
         ClientMessages.info("自研引擎：" + switch (kind) {
                     case "ring" -> "环带";

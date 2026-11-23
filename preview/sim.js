@@ -67,7 +67,10 @@ export class Sim {
     this.running = true;
     this.shapeKind = 'shell';
     this.radius = 9;
-    this.spinEnabled = true;
+    // 默认不自转：形状先"站住"让人看清轮廓，要转再自己开。
+    this.spinEnabled = false;
+    // 自转角速度（弧度/tick），对应 Java 的 engine spin。0 就是不动。
+    this.spinSpeed = 0;
     this.pulse = { amp: 0, speed: 0.05, wave: false };
     // 呼吸：每颗粒子沿自己那条半径进出，相位各不相同 —— 与脉动（整组按一个乘子胀缩）
     // 是两件事。默认给一点（12%），否则「一堆静止珠子」和「一团活的光」的差别看不出来。
@@ -278,7 +281,7 @@ export class Sim {
 
       // 1) 自转
       if (this.spinEnabled) {
-        this.spin[i] += this.shape.spinSpeed[i] * dt;
+        this.spin[i] += this.spinSpeed * dt;
       }
 
       // 2) 表达式：跑的是 src/engine/ 那套真引擎，语义逐条照抄 EngineParticle.applyExpression。
@@ -373,7 +376,10 @@ export class Sim {
           : 0;
         pulseScale += this.pulse.amp * Math.sin(this.ticks * this.pulse.speed + phase);
       }
-      if (!hasOrbitThis && this.spinEnabled) {
+      // 注意：这里**不**判 spinEnabled。Java 侧 spinning 恒为真、速度可以是 0，
+      // pulse 是在 applySpin 里乘的；如果这里因为「关了自转」整段跳过，
+      // 这类形状的脉动就会一起消失（实测脉动偏移 0.0000）。
+      if (!hasOrbitThis) {
         // 绕任意轴自转：把基准向量分解成「沿轴 + 垂直轴」两段，只转垂直段并乘脉动。
         // 轴是 Y 时与旧实现逐位等价（沿 = by、垂直 = (bx, bz)、by 不动）。
         // 转向取 −spin：Java 侧是 spinAngle += speed，方位角在 (U,V) 平面里增加，

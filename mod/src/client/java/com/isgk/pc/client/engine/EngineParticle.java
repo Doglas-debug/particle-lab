@@ -1110,6 +1110,11 @@ public class EngineParticle extends Particle {
         this.applySpin();
     }
 
+    /** 改自转速度（弧度/tick）。0 = 停住，负值 = 反向。 */
+    public void setSpinSpeed(double speed) {
+        this.spinSpeed = speed;
+    }
+
     public void setSpin(double centerX, double centerY, double centerZ,
                         double radius, double angle, double speed, double height) {
         this.spinning = true;

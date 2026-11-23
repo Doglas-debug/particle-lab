@@ -37,6 +37,8 @@ function make(kind, count) {
   sim.worldSpinOn = false;
   sim.worldSpin = 0;
   sim.spinEnabled = true;
+  // 转速现在是全局设置（对应 engine spin），形状自带的 spinSpeed 不再驱动角度
+  sim.spinSpeed = 0.01;
   return sim;
 }
 
@@ -154,7 +156,7 @@ function step(sim, ticks) {
   const sim = make('cube', 600);
   sim.spinAxis = { x: 0, y: 0, z: 1 };
   const n = sim.count;
-  sim.shape.spinSpeed.fill(0);
+  sim.spinSpeed = 0;
   sim.spin.fill(0);
   sim.step();
   const p0 = sim.rbase.slice();
