@@ -57,6 +57,20 @@ public class EngineParticle extends Particle {
      */
     private float colorGain = 1.0f;
 
+    /**
+     * 基准色：{@link #setColor(int)} 原样存下来的一份，色相/饱和度调整都从它算起。
+     *
+     * <p>为什么不能就地改 {@code red/green/blue}：{@code engine color 120} 再
+     * {@code engine color 0} 应该回到原色，而不是「在上一次调过的颜色上再调」。
+     * 存基准色之后每次重算都是幂等的，连按十次同一个色相结果不变。
+     */
+    private float baseRed = 1.0f;
+    private float baseGreen = 1.0f;
+    private float baseBlue = 1.0f;
+    /** 色相旋转（度，-180..180）与饱和度倍率（0..2），由 {@code /particlex engine color} 设置。 */
+    private float tintHue = 0.0f;
+    private float tintSat = 1.0f;
+
     /** 图集上的 UV 矩形。原版每颗 quad 都是同一个 sprite，我们保留逐颗独立。 */
     private float u0 = 0.0f;
     private float u1 = 1.0f;
@@ -82,6 +96,9 @@ public class EngineParticle extends Particle {
         // spawnShell 之类是直接 new 的（绕过 EngineParticles.create），漏一处的后果是
         // 「这一组"消失"、颗数跑到 default 里」，实测踩过一次。
         this.group = EngineParticles.currentGroup();
+        // 色调同理：构造器里继承全局设置，后面 setColor 会按它重算一次。
+        this.tintHue = EngineParticles.tintHue();
+        this.tintSat = EngineParticles.tintSaturation();
         this.mode = mode;
         this.size = 0.06f;
         // 无限寿命：验证要给粒子稳定停在视野里，`Particle.tick` 里 age>=lifetime 会 remove()
@@ -1326,10 +1343,79 @@ public class EngineParticle extends Particle {
 
     public void setColor(int argb) {
         this.packed = argb;
-        this.red = ((argb >> 16) & 0xFF) / 255.0f;
-        this.green = ((argb >> 8) & 0xFF) / 255.0f;
-        this.blue = (argb & 0xFF) / 255.0f;
+        this.baseRed = ((argb >> 16) & 0xFF) / 255.0f;
+        this.baseGreen = ((argb >> 8) & 0xFF) / 255.0f;
+        this.baseBlue = (argb & 0xFF) / 255.0f;
         this.alpha = ((argb >> 24) & 0xFF) / 255.0f;
+        // 走一遍色调重算：基准色换成新的之后，之前调的色相/饱和度仍然要生效。
+        this.retint();
+    }
+
+    /** 设置色相旋转（度）与饱和度倍率，并立刻按基准色重算。 */
+    public void setTint(float hueDegrees, float saturation) {
+        this.tintHue = hueDegrees;
+        this.tintSat = Math.max(0.0f, Math.min(2.0f, saturation));
+        this.retint();
+    }
+
+    public float tintHue() {
+        return this.tintHue;
+    }
+
+    public float tintSaturation() {
+        return this.tintSat;
+    }
+
+    /**
+     * 按基准色 + 当前色相/饱和度重算 {@code red/green/blue} 并重打包。
+     *
+     * <p>走 HSV：RGB→HSV 拿色相与饱和度，色相加偏移、饱和度乘倍率，再转回来。
+     * 不用 YIQ 矩阵是因为它在灰度附近会把极暗/极亮的颜色推向品红，
+     * 而粒子大部分是暗背景上的亮色，HSV 的行为更可预期。
+     */
+    public void retint() {
+        float r = this.baseRed;
+        float g = this.baseGreen;
+        float b = this.baseBlue;
+        if (this.tintHue != 0.0f || this.tintSat != 1.0f) {
+            float max = Math.max(r, Math.max(g, b));
+            float min = Math.min(r, Math.min(g, b));
+            float delta = max - min;
+            float h = 0.0f;
+            if (delta > 1.0E-6f) {
+                if (max == r) {
+                    h = ((g - b) / delta + 6.0f) % 6.0f;
+                } else if (max == g) {
+                    h = (b - r) / delta + 2.0f;
+                } else {
+                    h = (r - g) / delta + 4.0f;
+                }
+            }
+            float s = max <= 1.0E-6f ? 0.0f : delta / max;
+            float v = max;
+            h = (h + this.tintHue / 60.0f) % 6.0f;
+            if (h < 0.0f) {
+                h += 6.0f;
+            }
+            s = Math.max(0.0f, Math.min(1.0f, s * this.tintSat));
+            int sector = (int) Math.floor(h);
+            float f = h - sector;
+            float p = v * (1.0f - s);
+            float q = v * (1.0f - s * f);
+            float t = v * (1.0f - s * (1.0f - f));
+            switch (sector) {
+                case 0 -> { r = v; g = t; b = p; }
+                case 1 -> { r = q; g = v; b = p; }
+                case 2 -> { r = p; g = v; b = t; }
+                case 3 -> { r = p; g = q; b = v; }
+                case 4 -> { r = t; g = p; b = v; }
+                default -> { r = v; g = p; b = q; }
+            }
+        }
+        this.red = r;
+        this.green = g;
+        this.blue = b;
+        this.repackColor();
     }
 
     /**

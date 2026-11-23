@@ -856,6 +856,18 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> color =
+                ClientCommands.literal("color")
+                        .executes(ctx -> applyTint(0.0, 100.0))
+                        .then(ClientCommands.literal("reset")
+                                .executes(ctx -> applyTint(0.0, 100.0)))
+                        .then(ClientCommands.argument("hue", DefaultedArgumentType.DoubleArg.of(-180.0, 180.0, 0.0))
+                                .executes(ctx -> applyTint(DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0), 100.0))
+                                .then(ClientCommands.argument("saturation", DefaultedArgumentType.DoubleArg.of(0.0, 200.0, 100.0))
+                                        .executes(ctx -> applyTint(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "saturation", 100.0)))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> orient =
                 ClientCommands.literal("orient")
                         .executes(ctx -> applyOrient(0.0, 0.0, 0.0))
@@ -1167,7 +1179,7 @@ public final class ParticleLabCommand {
                 .then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
-                .then(axis).then(orient).then(spin).then(forces)
+                .then(axis).then(orient).then(spin).then(color).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
     }
 
@@ -1232,6 +1244,20 @@ public final class ParticleLabCommand {
     }
 
     /** 自转轴：只影响「绕世界轴公转」的形状，平面图元保持朝镜头。 */
+    /** 色调：色相旋转（度）+ 饱和度倍率（%）。作用到已在场的粒子，之后生成的继承。 */
+    private static int applyTint(double hueDegrees, double saturationPercent) {
+        float sat = (float) (saturationPercent / 100.0);
+        int n = EngineParticles.applyTint((float) hueDegrees, sat);
+        if (hueDegrees == 0.0 && Math.abs(saturationPercent - 100.0) < 1.0E-6) {
+            ClientMessages.info("色调：原色（色相 0°，饱和度 100%）—— 作用到 " + n + " 颗。");
+            return 1;
+        }
+        ClientMessages.info(String.format(
+                "色调：色相 %+.0f°，饱和度 %.0f%%，作用到 %d 颗；之后生成的形状继承这个色调",
+                hueDegrees, saturationPercent, n));
+        return 1;
+    }
+
     /** 平面图形的朝向：0,0,0 = 跟随视线；否则钉一个法线方向（只影响之后生成的形状）。 */
     private static int applyOrient(double x, double y, double z) {
         double len = Math.sqrt(x * x + y * y + z * z);

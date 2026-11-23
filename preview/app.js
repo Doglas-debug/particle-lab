@@ -232,6 +232,15 @@ for (const id of ['axisX', 'axisY', 'axisZ']) {
 }
 bindAxis();
 
+$('hue').addEventListener('input', (e) => {
+  sim.hue = Number(e.target.value);
+  $('hue-v').textContent = Number(e.target.value).toFixed(0);
+});
+$('sat').addEventListener('input', (e) => {
+  const pct = Number(e.target.value);
+  sim.sat = pct / 100;
+  $('sat-v').textContent = pct.toFixed(0) + '%';
+});
 $('breatheAmp').addEventListener('input', (e) => {
   sim.breathe.amp = Number(e.target.value);
   $('breatheAmp-v').textContent = Number(e.target.value).toFixed(2);

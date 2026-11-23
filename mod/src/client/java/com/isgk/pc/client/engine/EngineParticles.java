@@ -240,6 +240,34 @@ public final class EngineParticles {
     // 自转速度（弧度/tick）：所有形状共用，新生成的自带这个值。默认 0 = 不自转。
     // 以前每种造型把自己的转速写死在 spawn* 里（ring 0.030、heart 0.002 …），
     // 于是「换个形状，转法就变了」，而且没有任何命令能改。
+    /** 全局色调：色相旋转（度）与饱和度倍率。{@code engine color reset} 归零。 */
+    private static float tintHue = 0.0f;
+    private static float tintSat = 1.0f;
+
+    public static void setTint(float hueDegrees, float saturation) {
+        tintHue = hueDegrees;
+        tintSat = Math.max(0.0f, Math.min(2.0f, saturation));
+    }
+
+    public static int applyTint(float hueDegrees, float saturation) {
+        setTint(hueDegrees, saturation);
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        float h = tintHue;
+        float s = tintSat;
+        return forEachCurrent(p -> p.setTint(h, s));
+    }
+
+    public static float tintHue() {
+        return tintHue;
+    }
+
+    public static float tintSaturation() {
+        return tintSat;
+    }
+
     private static double spinSpeed = 0.0;
 
     public static void setSpinSpeed(double value) {

@@ -57,6 +57,47 @@ function easeCurve(curve, t) {
   }
 }
 
+/**
+ * 色相旋转 + 饱和度倍率，写回 rgb[i3..i3+2]。
+ *
+ * 跟 Java 端 `EngineParticle.retint()` 同一套 HSV 公式，判据 `tint_test.mjs` 比的是
+ * 「同一个基准色在两边算出同一个结果」，所以两处任何一边改了都要改另一边。
+ */
+export function tintPixel(rgb, i3, hueDegrees, saturation) {
+  const r = rgb[i3], g = rgb[i3 + 1], b = rgb[i3 + 2];
+  const max = Math.max(r, Math.max(g, b));
+  const min = Math.min(r, Math.min(g, b));
+  const delta = max - min;
+  let h = 0;
+  if (delta > 1e-6) {
+    if (max === r) h = ((g - b) / delta + 6) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+  }
+  let s = max <= 1e-6 ? 0 : delta / max;
+  const v = max;
+  h = (h + hueDegrees / 60) % 6;
+  if (h < 0) h += 6;
+  s = Math.max(0, Math.min(1, s * saturation));
+  const sector = Math.floor(h);
+  const f = h - sector;
+  const p = v * (1 - s);
+  const q = v * (1 - s * f);
+  const t = v * (1 - s * (1 - f));
+  let rr, gg, bb;
+  switch (sector) {
+    case 0: rr = v; gg = t; bb = p; break;
+    case 1: rr = q; gg = v; bb = p; break;
+    case 2: rr = p; gg = v; bb = t; break;
+    case 3: rr = p; gg = q; bb = v; break;
+    case 4: rr = t; gg = p; bb = v; break;
+    default: rr = v; gg = p; bb = q;
+  }
+  rgb[i3] = rr;
+  rgb[i3 + 1] = gg;
+  rgb[i3 + 2] = bb;
+}
+
 export class Sim {
   constructor() {
     this.count = 0;
@@ -95,6 +136,9 @@ export class Sim {
     this.life = null;
     // 生命曲线：淡入 / 淡出 / 尺寸插值共用一条形状，与 Java EngineParticle.ease 同一套。
     this.lifeCurve = 'linear';
+    // 色调（对应游戏端 engine color）：色相旋转（度）与饱和度倍率。
+    this.hue = 0;
+    this.sat = 1;
     this._size = null;
   }
 
@@ -619,6 +663,10 @@ export class Sim {
     if (this.exprBlock) {
       this._rgb.set(this.exprRgb);
       for (let i = 0; i < n; i++) if (this.dead[i]) this._alpha[i] = 0;
+    }
+    // 色调放在最后：不管颜色来自 ramp 还是表达式，色相/饱和度都作用在最终色上。
+    if (this.hue !== 0 || this.sat !== 1) {
+      for (let i = 0; i < n; i++) tintPixel(this._rgb, i * 3, this.hue, this.sat);
     }
     return {
       positions: this.pos,
