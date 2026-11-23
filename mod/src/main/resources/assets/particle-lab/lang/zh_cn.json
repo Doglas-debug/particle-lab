@@ -1,0 +1,4 @@
+{
+  "argument.shape.kind.invalid": "没有这个形状。可选：circle triangle pentagon sine cube tetra torus ball wave crystal heart3d star3d",
+  "argument.life.curve.invalid": "没有这条曲线。可选：linear smooth in out"
+}
