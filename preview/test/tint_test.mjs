@@ -135,14 +135,59 @@ function meanRgb(sim) {
   check('饱和度 200% 时所有通道仍在 [0,1]', bad === 0, `越界 ${bad} 个`);
 }
 {
+  // 这条判据曾经是假绿的：它把 hue 设成 120 又立刻设回 0，中间一次都没取帧，
+  // 于是"有没有累积"根本没被观测到。真正的错误形态是——
+  // 取帧时把色相原地叠加到**上一帧的结果**上，60fps 下 hue=30 一秒就绕色环一圈。
   const sim = makeSim();
+  const ref = meanRgb(makeSim());
   sim.hue = 120;
+  meanRgb(sim);              // 必须真的取一帧，让污染有机会发生
   sim.hue = 0;
   const back = meanRgb(sim);
+  check('调过去（真的取帧）再调回来 = 原色（无累积）',
+    back.every((v, k) => near(v, ref[k], 1e-4)),
+    `(${back.map((v) => v.toFixed(4)).join(', ')}) vs 原色 (${ref.map((v) => v.toFixed(4)).join(', ')})`);
+}
+{
+  // 同一组参数连取多帧必须一模一样。色相是**绝对角度**（h += hue/60 作用在基准色上），
+  // 不是每帧增量——累积就会表现为"太闪了"。
+  const sim = makeSim();
+  sim.hue = 30;
+  const first = meanRgb(sim);
+  let drift = 0;
+  for (let k = 0; k < 8; k++) {
+    const now = meanRgb(sim);
+    for (let c = 0; c < 3; c++) drift = Math.max(drift, Math.abs(now[c] - first[c]));
+  }
+  check('色相固定时连取 9 帧不漂移（色相是绝对角度）', drift < 1e-6,
+    `最大漂移 ${drift.toExponential(2)}`);
+}
+{
+  // 饱和度同理：sat=0.5 连取多帧，"越漂越灰"是同一个 bug 的另一种表现。
+  const sim = makeSim();
+  sim.sat = 0.5;
+  const first = meanRgb(sim);
+  let drift = 0;
+  for (let k = 0; k < 8; k++) {
+    const now = meanRgb(sim);
+    for (let c = 0; c < 3; c++) drift = Math.max(drift, Math.abs(now[c] - first[c]));
+  }
+  check('饱和度固定时连取 9 帧不漂移', drift < 1e-6, `最大漂移 ${drift.toExponential(2)}`);
+}
+{
+  // 换形状后不能带着上一个形状的污染：每帧都从自己的 shape.color 重算。
+  const ringSim = makeSim();
+  ringSim.load(buildShape('ring', 600, 9), 'ring', 9);
+  ringSim.hue = 90;
+  meanRgb(ringSim);
+  ringSim.load(buildShape('shell', 600, 9), 'shell', 9);
+  const after = meanRgb(ringSim);
   const fresh = makeSim();
+  fresh.hue = 90;
   const ref = meanRgb(fresh);
-  check('调过去再调回来 = 原色（无累积）',
-    back.every((v, k) => near(v, ref[k], 1e-9)), `(${back.map((v) => v.toFixed(4)).join(', ')})`);
+  check('换形状后颜色从新形状的基准色重算（无残留）',
+    after.every((v, k) => near(v, ref[k], 1e-6)),
+    `(${after.map((v) => v.toFixed(4)).join(', ')}) vs (${ref.map((v) => v.toFixed(4)).join(', ')})`);
 }
 
 console.log(`\n通过 ${pass} / 失败 ${fail}`);

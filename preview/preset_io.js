@@ -1,3 +1,5 @@
+import { buildShape } from './forces.js';
+
 // 参数的序列化、持久化与「导出成游戏命令」。
 //
 // 这个文件只搬数据，不碰 DOM、不碰渲染 —— 判据脚本要在 node 里直接跑它，
@@ -176,7 +178,7 @@ export function normalize(raw, warnings = []) {
       profile: Math.round(clamp(num(v.profile, 10), 0, 10)),
       sizeMul: clamp(num(v.sizeMul, 2.6), 0.4, 4),
       atten: clamp(num(v.atten, 55), 0, 120),
-      gain: clamp(num(v.gain, 1.5), 0.3, 3),
+      gain: clamp(num(v.gain, 1), 0.3, 3),
       maxPixel: clamp(num(v.maxPixel, 0), 0, 200),
     },
   };
@@ -278,6 +280,47 @@ const ENGINE_RANGE = {
  *
  * @returns {{lines: string[], warnings: string[]}}
  */
+/**
+ * 哪些形状在游戏端真的会自转。
+ *
+ * 判据不是「有没有 spin 命令」，而是形状本身有没有公转半径：
+ * 游戏端 EngineParticle.tick() 是 `if (spinning) ... else if (hasOrbit) ...`，
+ * 只有调过 setSpin 的形状才有 spinning。预览器的 spinRadius 与它是同一个判据
+ * （sim.step 里也是 `spinRadius === 0` 走呼吸分支），所以这里直接问 buildShape，
+ * 不再抄一份名字清单 —— 抄一份就是两份真相，加一个形状必然漏一处。
+ */
+function shapeSpins(kind) {
+  const key = String(kind);
+  if (spinCache.has(key)) return spinCache.get(key);
+  let spins = false;
+  try {
+    const shape = buildShape(key, 64, 9);
+    for (let i = 0; i < 64; i++) {
+      if (shape.spinRadius[i] !== 0) {
+        spins = true;
+        break;
+      }
+    }
+  } catch (e) {
+    // 未知形状名：当成会转，交给后续的铺点分支去报错，不要在这里静默吞掉。
+    spins = true;
+  }
+  spinCache.set(key, spins);
+  return spins;
+}
+
+const spinCache = new Map();
+
+/**
+ * 哪些形状不吃全局轴（engine axis）：它们各自带朝镜头的基。
+ *
+ * 游戏端 applySpinAxis 只在 spawnSpiral / spawnNebula / spawnPrim 里被调用；
+ * ring 用 facingBasis()、heart / star 也是自带基，所以全局 axis 命令对它们无效。
+ * 这条没法从数据判出来（buildShape 里没有「基」的概念），只能列名字。
+ */
+const OWN_BASIS_SHAPES = ['ring', 'heart', 'star', 'shell', 'wave',
+  'circle', 'triangle', 'pentagon', 'sine'];
+
 export function toEngineCommands(raw) {
   const warnings = [];
   const st = normalize(raw, warnings);
@@ -308,10 +351,23 @@ export function toEngineCommands(raw) {
     cmd(`pulse ${pulsePercent} ${int(m.pulseSpeed * 100, 0, 40)}`);
   }
   cmd(`pulsewave ${m.pulseWave ? 1 : 0}`);
-  if (m.spinEnabled) {
+  const canSpin = shapeSpins(st.shape);
+  if (m.spinEnabled && !canSpin) {
+    warnings.push(`${st.shape} 在游戏端不自转（它走的是「呼吸」那条分支），`
+      + `spin / axis 都不会生效。想让它转：换一个有自转的形状`);
+  }
+  if (m.spinEnabled && canSpin) {
     const a = m.spinAxis;
-    if (a.x === 0 && a.y === 0 && a.z === 0) cmd(`axis reset`);
-    else cmd(`axis ${fmt(a.x)} ${fmt(a.y)} ${fmt(a.z)}`);
+    const isDefault = Math.abs(a.x) < 1e-9 && Math.abs(a.y - 1) < 1e-9 && Math.abs(a.z) < 1e-9;
+    if (OWN_BASIS_SHAPES.includes(st.shape)) {
+      warnings.push(`${st.shape} 用自己朝镜头的转轴，全局 axis 对它不起作用`
+        + `（只影响以后生成的 spiral / nebula / 图元）`);
+    }
+    cmd(isDefault ? `axis reset` : `axis ${fmt(a.x)} ${fmt(a.y)} ${fmt(a.z)}`);
+  }
+  if (m.worldSpinOn && Math.abs(m.worldSpinRate) > 1e-6) {
+    warnings.push(`「整团环绕」带不过去：游戏端没有让整团绕世界轴转的命令`
+      + `（它改的是粒子之间的相对朝向，不是任何单个粒子的运动）`);
   }
 
   // ---- 铺点
@@ -379,7 +435,7 @@ export function toEngineCommands(raw) {
   }
 
   // ---- 运动与色调
-  if (m.spinEnabled && Math.abs(m.spinSpeedDeg) > 1e-6) {
+  if (m.spinEnabled && Math.abs(m.spinSpeedDeg) > 1e-6 && canSpin) {
     cmd(`spin ${fmt(m.spinSpeedDeg)}`);
   }
   if (m.hue !== 0 || Math.abs(m.sat - 1) > 1e-6) {

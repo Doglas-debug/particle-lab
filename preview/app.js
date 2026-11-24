@@ -118,7 +118,7 @@ const view = {
   profile: profile.id,
   coreFrac: profile.core,
   power: profile.power,
-  gain: 1.5,
+  gain: 1,
 };
 
 function rebuild() {

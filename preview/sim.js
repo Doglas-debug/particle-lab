@@ -215,6 +215,10 @@ export class Sim {
     // 表达式不碰时保持原样（struct 里 d.size/d.cr 也是用它们做种子）。
     this.exprSize = Float32Array.from(shape.size);
     this.exprRgb = Float32Array.from(shape.color);
+    // 基础不透明度（星云用）。表达式能改 alpha，所以它也要有"当前值"。
+    // 形状没给时按 1（老调用方与自造 shape 的判据脚本都不受影响）。
+    this.baseAlpha = shape.alpha ? shape.alpha.slice() : new Float32Array(n).fill(1);
+    this.exprAlpha = Float32Array.from(this.baseAlpha);
     this.allocExpressionState(n);
     // destroy 非 0 的粒子被标记，渲染时 alpha 归零（游戏里是真的 remove）。
     this.dead = new Uint8Array(n);
@@ -360,7 +364,7 @@ export class Sim {
         d.cr = this.exprRgb ? this.exprRgb[i3] : 1;
         d.cg = this.exprRgb ? this.exprRgb[i3 + 1] : 1;
         d.cb = this.exprRgb ? this.exprRgb[i3 + 2] : 1;
-        d.alpha = 1;
+        d.alpha = this.exprAlpha ? this.exprAlpha[i] : 1;
         d.light = 1;
         d.age = this.ticks;
         d.t = this.exprT[i];
@@ -383,6 +387,9 @@ export class Sim {
             this.exprRgb[i3] = d.cr;
             this.exprRgb[i3 + 1] = d.cg;
             this.exprRgb[i3 + 2] = d.cb;
+            // alpha 与颜色一路：游戏端 applyExpression 里也是
+            // this.alpha = clamp01(data.alpha)，所以两者必须一起写。
+            if (this.exprAlpha) this.exprAlpha[i] = d.alpha;
           }
         }
       }
@@ -644,6 +651,10 @@ export class Sim {
       this._rgb = this.shape.color.slice();
       this._alpha = new Float32Array(n);
     }
+    // 打底：逐颗基础不透明度（星云中心亮、外缘淡）。
+    // 生命周期在后面**乘**上去，不是替换 —— 游戏端是
+    // a = lookAlpha * p.alphaValue(); a *= p.lifeAlpha(); 两层相乘。
+    this._alpha.set(this.exprBlock ? this.exprAlpha : this.baseAlpha);
     // 生命周期曲线：淡入 / 淡出 + 尺寸插值，两者共用同一条缓动形状（与游戏端一致）。
     // 预览里所有粒子同龄，所以一帧只有一个 t；游戏端是逐颗算的，形状相同。
     if (this.life && this.life.ticks > 0) {
@@ -653,18 +664,27 @@ export class Sim {
       let a = 1;
       if (t < fi && fi > 0) a = easeCurve(this.lifeCurve, t / fi);
       if (t > 1 - fo && fo > 0) a = easeCurve(this.lifeCurve, (1 - t) / fo);
-      this._alpha.fill(Math.max(0, Math.min(1, a)));
+      const lifeA = Math.max(0, Math.min(1, a));
+      for (let i = 0; i < n; i++) this._alpha[i] *= lifeA;
       const end = this.life.endScale === undefined ? 1 : this.life.endScale;
       const scale = 1 + (end - 1) * easeCurve(this.lifeCurve, t);
       if (this._size === null || this._size.length !== n) this._size = new Float32Array(n);
       const src = this.exprBlock ? this.exprSize : this.shape.size;
       for (let i = 0; i < n; i++) this._size[i] = src[i] * scale;
-    } else {
-      this._alpha.fill(1);
     }
-    // 表达式改过的大小 / 颜色优先（与游戏端一样：表达式有最终话语权）。
+    // 关掉生命周期时不再 fill(1)：基础 alpha 已经在上面打过底了。
+    // 基准色：表达式改过的色优先（与游戏端一样：表达式有最终话语权），否则是形状自带的 ramp。
+    //
+    // 必须每帧从**基准色**重新写一遍，不能在上一帧的结果上继续 tint ——
+    // 色相旋转是 "h += hue/60"，原地叠下去等于每帧都再转一次：
+    // 60fps 下 hue=30 的光点一秒能转过整圈（实测连取五次 toRenderState 就绕着色环走了
+    // 30° → 60° → 90° → 120° → 150°，表现为"太闪了"）；而把 hue 拖回 0 时
+    // 分支 `hue !== 0 || sat !== 1` 不再成立，颜色就永远停在被污染的那一格，表现为
+    // "调整没变化"。Java 端 `EngineParticle.retint()` 每次都从 `baseRed/baseGreen/baseBlue`
+    // 重算，所以那边没有这个问题 —— 两边算出同一个结果这条契约也要求照它的做法。
+    const srcRgb = this.exprBlock ? this.exprRgb : this.shape.color;
+    this._rgb.set(srcRgb);
     if (this.exprBlock) {
-      this._rgb.set(this.exprRgb);
       for (let i = 0; i < n; i++) if (this.dead[i]) this._alpha[i] = 0;
     }
     // 色调放在最后：不管颜色来自 ramp 还是表达式，色相/饱和度都作用在最终色上。

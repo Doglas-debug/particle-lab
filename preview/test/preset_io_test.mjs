@@ -245,9 +245,11 @@ const makeView = () => ({ pixelRatio: 1, maxPixel: 24, atten: 40, sizeMul: 1.8, 
 
 // ---------------------------------------------------------------- 导出 → 导入 往返
 {
-  const sim = makeSim();
+  // 用 ring 而不是 shell：shell 走 setOrbit（呼吸）分支，spin 命令对它无效，
+  // 导出器现在不会再为它写 spin —— 拿 shell 测「自转速度能往返」测的是一个错误行为。
+  const sim = makeSim('ring');
   const view = makeView();
-  const snap = captureState({ sim, view, shapeKind: 'shell', count: 900, radius: 11 });
+  const snap = captureState({ sim, view, shapeKind: 'ring', count: 900, radius: 11 });
   const { lines } = toEngineCommands(snap);
   const { state, warnings } = parseEngineCommands(lines.join('\n'));
 
@@ -270,12 +272,57 @@ const makeView = () => ({ pixelRatio: 1, maxPixel: 24, atten: 40, sizeMul: 1.8, 
   row('往返：外观 profile', state.view.profile === 6, `${state.view.profile}`);
   row('往返：外观 sizeMul（百分数 → 倍率）', near(state.view.sizeMul, 1.8, 1e-9), `${state.view.sizeMul}`);
   row('往返：外观 gain（lum → gain）', near(state.view.gain, 2.1, 1e-9), `${state.view.gain}`);
-  row('往返：形状名', state.shape === 'shell', `${state.shape}`);
+  row('往返：形状名', state.shape === 'ring', `${state.shape}`);
   row('往返：半径（从 spawn 的 size 反推）', near(state.radius, 11, 0.05), `${state.radius}`);
 
   // 导入自己导出的东西，不该有「没有对应项」这类警告
   const unknown = warnings.filter((w) => w.includes('没有对应项'));
   row('往返不产生「没有对应项」警告', unknown.length === 0, unknown.join(' | ') || '(无)');
+}
+
+// ---------------------------------------------------------------- 不自转的形状不许假装
+{
+  // 判据角度：球壳与波面在游戏端走 setOrbit（呼吸）分支，
+  // EngineParticle.tick() 是 `if (spinning) ... else if (hasOrbit) ...`，
+  // 所以 spin / axis 对它们完全无效。导出器必须既不写这两条命令、
+  // 又要给出用户看得懂的警告 —— 静默丢掉和静默写错一样都是坑。
+  for (const shape of ['shell', 'wave']) {
+    const sim = makeSim(shape);
+    const snap = captureState({ sim, view: makeView(), shapeKind: shape, count: 900, radius: 11 });
+    const out = toEngineCommands(snap);
+    row(`${shape} 不写 spin（它在游戏端不自转）`,
+      !out.lines.some((l) => /engine spin /.test(l)));
+    row(`${shape} 不写 axis`,
+      !out.lines.some((l) => /engine axis /.test(l)));
+    row(`${shape} 给出不自转的警告`,
+      out.warnings.some((w) => w.includes('不自转')),
+      out.warnings.find((w) => w.includes('不自转')) || '(无)');
+  }
+  // 反过来：会转的形状必须照常写
+  const ringOut = toEngineCommands(captureState({
+    sim: makeSim('ring'), view: makeView(), shapeKind: 'ring', count: 900, radius: 11,
+  }));
+  row('ring 照常写 spin', ringOut.lines.some((l) => /engine spin /.test(l)));
+  row('ring 照常写 axis', ringOut.lines.some((l) => /engine axis /.test(l)));
+  row('ring 不做「不自转」的警告',
+    !ringOut.warnings.some((w) => w.includes('不自转')));
+}
+
+// ---------------------------------------------------------------- 整团环绕搬不过去
+{
+  // 游戏端没有任何「整团绕世界轴转」的能力（grep worldSpin 零命中），
+  // 它改的是粒子之间的相对朝向而不是任何单颗的运动，因此只能给警告。
+  const sim = makeSim('ring');
+  sim.worldSpinOn = true;
+  sim.worldSpinRate = 0.12;
+  const out = toEngineCommands(captureState({
+    sim, view: makeView(), shapeKind: 'ring', count: 900, radius: 11,
+  }));
+  row('整团环绕给出「带不过去」的警告',
+    out.warnings.some((w) => w.includes('整团环绕')),
+    out.warnings.find((w) => w.includes('整团环绕')) || '(无)');
+  row('整团环绕不产生任何命令',
+    !out.lines.some((l) => /worldspin/i.test(l)));
 }
 
 // ---------------------------------------------------------------- 六种老形状 + 图元

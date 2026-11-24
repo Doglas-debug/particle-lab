@@ -345,20 +345,99 @@ function mulberry32(seed) {
   };
 }
 
-/** 暖色渐变：内白 → 金 → 橙 → 品红。与 EngineParticles 的 rampColor 同一套观感。 */
-const RAMP = [
-  [1.00, 0.98, 0.88],
-  [1.00, 0.80, 0.42],
-  [1.00, 0.52, 0.22],
-  [0.96, 0.30, 0.55],
-];
-function ramp(t) {
-  const x = Math.min(0.9999, Math.max(0, t)) * (RAMP.length - 1);
-  const i = Math.floor(x);
-  const f = x - i;
-  const a = RAMP[i];
-  const b = RAMP[Math.min(RAMP.length - 1, i + 1)];
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+/** 按感知亮度把三通道拉回同一档，只留色相差（对应 Java 两个 ramp 末尾那段）。 */
+function normalizeLuminance(r, g, b) {
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (lum <= 0.01) return [r, g, b];
+  const k = TARGET_LUMINANCE / lum;
+  return [Math.min(1.0, r * k), Math.min(1.0, g * k), Math.min(1.0, b * k)];
+}
+
+/** 8 位量化：游戏端颜色最终落到 ARGB 的 8 位通道（Math.round(c*255)），这里提前对齐。 */
+function pack255(v) {
+  return Math.round(Math.max(0.0, Math.min(1.0, v)) * 255.0) / 255.0;
+}
+
+/** 逐颗亮度抖动（对应 Java 的 dim(argb, factor)）：乘完按 255 截顶。 */
+function dim(rgb, factor) {
+  return [pack255(rgb[0] * factor), pack255(rgb[1] * factor), pack255(rgb[2] * factor)];
+}
+
+/**
+ * 逐颗确定性伪随机，与 Java 的 EngineParticles.noise(int i, int salt) 逐位一致。
+ *
+ * 配色里的 dim 抖动要用它。用哈希而不是顺序随机流：形状按 i 铺点、彼此无关，
+ * 顺序流必须按调用次序才可复现，换个形状就全错位。
+ */
+export function noise(i, salt) {
+  let h = (Math.imul(i, 0x9E3779B1) + Math.imul(salt, 0x85EBCA6B)) | 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2545F491);
+  h ^= h >>> 13;
+  return (h & 0xFFFFFF) / 0x1000000;
+}
+
+/** 目标感知亮度：与游戏端 EngineParticles.targetLuminance 的默认值一致。 */
+const TARGET_LUMINANCE = 0.80;
+
+function lerp(from, to, t) {
+  return from + (to - from) * t;
+}
+
+/**
+ * 暖色渐变：暖白 → 金 → 橙红。**只有球壳用**。
+ *
+ * 球壳是几百颗前后叠在一起的体积，用整条色相环时前后两层一混，读起来是
+ * 「一把彩纸」；收成暖色才像「一团光」。轮廓分明的形状走 rampColor。
+ */
+function warmRamp(t) {
+  const u = Math.max(0.0, Math.min(1.0, t));
+  let r;
+  let g;
+  let b;
+  if (u < 0.5) {
+    const w = u * 2.0;
+    r = 1.00;
+    g = lerp(0.96, 0.80, w);
+    b = lerp(0.88, 0.26, w);
+  } else {
+    const w = (u - 0.5) * 2.0;
+    r = 1.00;
+    g = lerp(0.80, 0.48, w);
+    b = lerp(0.26, 0.16, w);
+  }
+  const n = normalizeLuminance(r, g, b);
+  return [pack255(n[0]), pack255(n[1]), pack255(n[2])];
+}
+
+/**
+ * 整条色相环：青蓝 → 金橙 → 品红。球壳以外的形状都用它。
+ *
+ * whiten 是向白混的比例：颜色越接近白，光影的泛光越容易把它当成发光体。
+ * 原版 end_rod 的自发光感不是靠「亮」，是靠 near-white + 全亮光照图 + 小尺寸光点。
+ */
+function rampColor(polar, whiten) {
+  const t = Math.max(0.0, Math.min(1.0, polar));
+  let r;
+  let g;
+  let b;
+  if (t < 0.5) {
+    const u = t * 2.0;
+    r = lerp(0.16, 1.00, u);
+    g = lerp(0.78, 0.66, u);
+    b = lerp(1.00, 0.10, u);
+  } else {
+    const u = (t - 0.5) * 2.0;
+    r = lerp(1.00, 1.00, u);
+    g = lerp(0.66, 0.18, u);
+    b = lerp(0.10, 0.58, u);
+  }
+  const w = Math.max(0.0, Math.min(1.0, whiten));
+  r = lerp(r, 1.0, w);
+  g = lerp(g, 1.0, w);
+  b = lerp(b, 1.0, w);
+  const n = normalizeLuminance(r, g, b);
+  return [pack255(n[0]), pack255(n[1]), pack255(n[2])];
 }
 
 export const SHAPES = [
@@ -609,6 +688,14 @@ const SHAPE_DEFS = {
   star3d: { prims: [['star3d', 1]], spin: 0.008 },
 };
 
+// 图元的随机盐：加在 noise(i, salt) 的 salt 上。与游戏端 PRIM_SALTS 逐个同值 ——
+// 配色抖动（dim 的 factor）用它，两侧必须同盐才是同一张图。
+const PRIM_SALTS = {
+  circle: 300, triangle: 310, pentagon: 320, sine: 330,
+  cube: 340, tetra: 350, torus: 360, ball: 370,
+  wave: 380, crystal: 390, heart3d: 400, star3d: 410,
+};
+
 // 每个新形状一个独立种子，否则十种形状共用同一条随机序列，
 // 抖动与厚度会一模一样（几何不同不明显，但组合形状会看出同源）。
 const KIND_SEED = {
@@ -632,13 +719,13 @@ const SIZE_BY_KIND = {
  */
 function primSlice(def, i, n) {
   const prims = def.prims;
-  if (prims.length === 1) return { id: prims[0][0], i, n };
+  if (prims.length === 1) return { id: prims[0][0], i, n, s: 0 };
   let start = 0;
   let acc = 0;
   for (let k = 0; k < prims.length; k++) {
     acc += prims[k][1];
     const end = k === prims.length - 1 ? n : Math.round(acc * n);
-    if (i < end) return { id: prims[k][0], i: i - start, n: end - start };
+    if (i < end) return { id: prims[k][0], i: i - start, n: end - start, s: k };
     start = end;
   }
   return { id: prims[prims.length - 1][0], i: 0, n: 1 };
@@ -651,6 +738,40 @@ function primSlice(def, i, n) {
  * spin（是否参与形状自转）与 roll（朝向）。基准位置与力场偏移在仿真里是分开的
  * —— 这与 Java 端 EngineParticle 的 base/off 分离是同一个设计，否则重力会覆盖掉自转。
  */
+/**
+ * 一个形状里第 i 颗粒子该是什么颜色。
+ *
+ * 逐条对应游戏端 EngineParticles 里各 spawn 方法的 setColor 调用 ——
+ * 抖动幅度与噪声 salt 都照抄，否则同一个形状在两边是两张不同的图。
+ * frag 只有图元形状用得上（拿它的切片序号算 salt）。
+ */
+function shapeColor(kind, i, n, polar, frag) {
+  if (kind === 'shell') {
+    // 暖色 + 逐颗亮度抖动：壳层不加抖动时前后两层完全重合，看着像一层塑料膜。
+    return dim(warmRamp(polar), 0.78 + 0.44 * noise(i, 7));
+  }
+  if (kind === 'ring') {
+    return rampColor(polar + (noise(i, 14) - 0.5) * 0.05, 0.10);
+  }
+  if (kind === 'spiral') {
+    return rampColor(polar + (noise(i, 24) - 0.5) * 0.05, 0.10);
+  }
+  if (kind === 'nebula') {
+    return rampColor(polar * 0.85 + (noise(i, 61) - 0.5) * 0.10, 0.10);
+  }
+  if (kind === 'heart') {
+    return dim(rampColor(polar * 0.9 + (noise(i, 74) - 0.5) * 0.08, 0.10),
+      0.80 + 0.40 * noise(i, 75));
+  }
+  if (kind === 'star') {
+    return dim(rampColor(polar, 0.10), 0.82 + 0.36 * noise(i, 83));
+  }
+  // 图元：salt 是 PRIM_SALTS[kind] + 切片序号*7（与 Java 的 baseSalt + s*7 同）。
+  const baseSalt = PRIM_SALTS[kind] !== undefined ? PRIM_SALTS[kind] : 300;
+  const salt = baseSalt + (frag ? frag.s * 7 : 0);
+  return dim(rampColor(polar, 0.10), 0.82 + 0.36 * noise(i, salt + 90));
+}
+
 export function buildShape(kind, count, radius) {
   const rnd = mulberry32(
     kind === 'shell' ? 11 : kind === 'ring' ? 22 : kind === 'spiral' ? 33
@@ -661,6 +782,11 @@ export function buildShape(kind, count, radius) {
   const base = new Float32Array(n * 3);
   const size = new Float32Array(n);
   const color = new Float32Array(n * 3);
+  // 逐颗基础不透明度。只有星云不是 1（中心亮、外缘淡）——
+  // 与游戏端的 alpha = 0.30 + 0.65*(1-fraction) 同一条式子。
+  // 其余形状在游戏里 setColor 传的也是 0.95/1.0 附近的常数，这里按 1 处理，
+  // 常数差由 look 的 alpha 统一表达，不必逐形状抄。
+  const alpha = new Float32Array(n).fill(1);
   const spinRadius = new Float32Array(n);
   const spinAngle = new Float32Array(n);
   const spinSpeed = new Float32Array(n);
@@ -670,13 +796,17 @@ export function buildShape(kind, count, radius) {
     let x = 0, y = 0, z = 0;
     let polar = 0.5;
     let sr = 0, sa = 0, ss = 0;
+    let frag = null;
 
     if (kind === 'shell') {
       // 斐波那契球：点分布均匀，不会在两极挤成一坨。
       const k = i + 0.5;
       const phi = Math.acos(1 - (2 * k) / n);
       const theta = Math.PI * (1 + Math.sqrt(5)) * k;
-      polar = phi / Math.PI;
+      // 色相喂的是「第几颗」而不是纬度角 —— 游戏端是 k = i/(count-1)。
+      // 用纬度（acos 分布）时上下半球各堆一大片同色，接缝处还会跳一下；
+      // 按序号走才是游戏里那条从底到顶连续过渡的暖色带。
+      polar = n === 1 ? 0 : i / (n - 1);
       const r = radius * (0.985 + 0.015 * rnd());
       x = r * Math.sin(phi) * Math.cos(theta);
       y = r * Math.cos(phi);
@@ -685,7 +815,10 @@ export function buildShape(kind, count, radius) {
       const t = (i / n) * Math.PI * 2;
       const jitter = 1 + (rnd() - 0.5) * 0.06;
       const thick = (rnd() - 0.5) * radius * 0.10;
-      polar = 0.5;
+      // 整圈渐变：与游戏端一样按 i/n 走色相环。
+      // 原来恒 0.5 会让整圈同色 —— 环带是「一圈」而不是「一团」，
+      // 同色时完全读不出它是一圈，只能看出一个空心圆环轮廓。
+      polar = i / n;
       x = Math.cos(t) * radius * jitter;
       y = thick;
       z = Math.sin(t) * radius * jitter;
@@ -715,7 +848,11 @@ export function buildShape(kind, count, radius) {
       x = g() * s * 1.6;
       y = g() * s;
       z = g() * s * 1.6;
-      polar = Math.min(1, Math.hypot(x, y, z) / (radius * 1.1));
+      // 游戏端 fraction = rr/radius，rr 是**平面**半径（不含高度）；
+      // 原来用 hypot(x,y,z) 且除 radius*1.1，把纵向厚度也算进了色相 → 中心那团偏白。
+      polar = Math.min(1, Math.hypot(x, z) / radius);
+      // 中心亮、外缘淡：游戏端用同一个 fraction 同时算色相与 alpha。
+      alpha[i] = 0.30 + 0.65 * (1 - polar);
       sr = Math.hypot(x, z);
       sa = Math.atan2(z, x);
       // 差速：内圈转得快、外圈慢，团块才会被拧出旋臂感。
@@ -736,14 +873,19 @@ export function buildShape(kind, count, radius) {
       x = lx;
       y = ly;
       z = (rnd() - 0.5) * radius * 0.04;
-      polar = Math.min(1, Math.hypot(lx, ly) / radius);
+      // 游戏端喂的是填充系数 s（七成五压轮廓、两成五铺面内），不是半径比。
+      // 半径比会把「轮廓上不同高度」和「面内不同深度」混成一个值，
+      // 心形的两个圆弧瓣因此跟尖端同色，读不出轮廓。
+      // 这里只给 s 本身：shapeColor 里已经乘过 0.9 并加了噪声抖动，
+      // 与游戏端的 `s*0.9 + (noise(i,74)-0.5)*0.08` 是同一条式子。
+      polar = Math.min(1, s);
       sr = Math.hypot(lx, ly);
       sa = Math.atan2(ly, lx);
       ss = 0.006;
     } else if (SHAPE_DEFS[kind] !== undefined) {
       // 图元分支：几何由 PRIMS 给，份额与自转由 SHAPE_DEFS 给。
       const def = SHAPE_DEFS[kind];
-      const frag = primSlice(def, i, n);
+      frag = primSlice(def, i, n);
       polar = PRIMS[frag.id](frag.i, frag.n, radius, rnd, pt);
       x = pt[0];
       y = pt[1];
@@ -778,7 +920,9 @@ export function buildShape(kind, count, radius) {
       x = Math.cos(a) * rr;
       y = Math.sin(a) * rr;
       z = (rnd() - 0.5) * radius * 0.04;
-      polar = Math.min(1, Math.hypot(bx, by));
+      // 游戏端喂给 rampColor 的是 1-lp[2]（lp[2] 是轮廓半径比）：
+      // 越靠尖（半径比大）越靠色环前端，中心留空那部分落在尾端。
+      polar = 1 - Math.min(1, Math.hypot(bx, by));
       sr = rr;
       sa = a;
       ss = 0.006;
@@ -788,7 +932,13 @@ export function buildShape(kind, count, radius) {
     base[i * 3 + 1] = y;
     base[i * 3 + 2] = z;
 
-    const c = ramp(kind === 'shell' ? (1 - polar) * 0.9 + 0.05 : polar * 0.9 + 0.05);
+    // 配色与游戏端逐形状对齐（EngineParticles 的各 spawn 方法）。
+    // 三处差异曾经让两边判若两色：
+    //   1) 游戏端有两条配色 —— 球壳走暖色（几百颗前后叠一起，整条色环会混成「一把彩纸」），
+    //      其余形状走整条色相环；预览器只有一条暖色，所以除球壳外全部偏橙红、缺青蓝段。
+    //   2) 每个形状喂给配色的 polar 不一样，且带自己的抖动噪声（下面按 Java 的 salt 抄）。
+    //   3) 壳层/心形/星形/图元还要叠一层逐颗亮度抖动（dim），否则同色相的粒子亮度完全一样。
+    const c = shapeColor(kind, i, n, polar, frag);
     color[i * 3] = c[0];
     color[i * 3 + 1] = c[1];
     color[i * 3 + 2] = c[2];
@@ -801,5 +951,5 @@ export function buildShape(kind, count, radius) {
     spinSpeed[i] = ss;
   }
 
-  return { base, size, color, spinRadius, spinAngle, spinSpeed };
+  return { base, size, color, alpha, spinRadius, spinAngle, spinSpeed };
 }
