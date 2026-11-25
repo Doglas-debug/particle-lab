@@ -5,9 +5,11 @@
 //      生成按 ParticleRunner.parameter 的真实循环（t 从 begin 加到 end，step 只有六位小数），
 //      运动按 ParticleMixin.customMove 的字段语义逐 tick 推进（dx dy dz 是出生量，t 每 tick 加 speedStep）。
 //   B. 新引擎 engine expr 做同一件事。中心手填，按 EngineParticle.applyExpression 的字段语义
-//      （x y z 相对自己首次调用时的位置，没有出生记忆）。
+//      （cx cy cz 是出生位置本身，x y z 是相对出生位置的偏移，实际位置 = cx+x）。
+//      起始半径由 engine ring 360 0.05 决定，最小档 1.5254 格 —— 做不出老通道的 0.6。
 //   C. 引力捕获后炸开：attract 0 + 两条径向表达式（速度按离球心距离 / 等速）。
 //      捕获落点按 EngineParticle.stepForces 的终态分布（r = capture·cbrt(u)，方向均匀）。
+//      径向式子必须写 cx+x：只写 cx 拿到的是「引力点 → 出生点」，不是「引力点 → 捕获点」。
 //   D. 视野的几何关系：投影尺寸 ∝ 1/d、保持像素大小所需颗数 ∝ 1/d²、淡入曲线两端、现有距离衰减。
 //   E. 新引擎 expr 不能带引号：greedyString 原样交给表达式，表达式不认双引号。
 //
@@ -41,6 +43,11 @@ const R_TOL = 1e-6;      // ParticleStruct 的字段是单精度量级，半径 
 log('=== A. 老通道一条指令：圆环半径 0.6 → 3.0（100 tick）后固定 ===');
 const N_RING = 360, R0 = 0.6, GROW_TICKS = 100, RUN_TICKS = 260;
 const targetR = tick => R0 * (1 + 4 * Math.min(tick / GROW_TICKS, 1));
+// 新引擎的环半径由指令算出来：EngineParticles.shellRadius(n)·√size·1.6（size 下限 0.05）
+const shellRadius = count => 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500);
+const ENGINE_SIZE = 0.05;
+const R0_B = shellRadius(N_RING) * Math.sqrt(ENGINE_SIZE) * 1.6;   // ≈ 1.5255
+const targetRB = tick => R0_B * (1 + 4 * Math.min(tick / GROW_TICKS, 1));
 const STEP6 = fmt6(1 / (N_RING - 1));      // 指令里的 step 只有六位小数
 const STEP_NUM = Number(STEP6);
 const GEN_A = `a=t*6.283185;x=cos(a)*${fmt6(R0)};y=0;z=sin(a)*${fmt6(R0)}`;
@@ -97,7 +104,7 @@ function simEngine(expr) {
   const st = newStruct(), ps = [];
   for (let i = 0; i < N_RING; i++) {
     const a = i * 2 * Math.PI / N_RING;
-    ps.push({ b: [Math.cos(a) * R0, 0, Math.sin(a) * R0], o: [0, 0, 0] });   // b = 出生位置相对环心
+    ps.push({ b: [Math.cos(a) * R0_B, 0, Math.sin(a) * R0_B], o: [0, 0, 0] });   // b = 出生位置相对环心
   }
   let maxDev = 0, maxStep = 0, holdMin = Infinity, holdMax = -Infinity, lastMin = Infinity, lastMax = -Infinity;
   for (let tick = 0; tick <= RUN_TICKS; tick++) {
@@ -112,7 +119,7 @@ function simEngine(expr) {
       q.o[0] += st.vx; q.o[1] += st.vy; q.o[2] += st.vz;          // stepForces：无力场、drag 1 时只做速度 → 位移
       const r = Math.hypot(q.b[0] + q.o[0], q.b[1] + q.o[1], q.b[2] + q.o[2]);
       lastMin = Math.min(lastMin, r); lastMax = Math.max(lastMax, r);
-      maxDev = Math.max(maxDev, Math.abs(r - EXPECT * targetR(tick)));
+      maxDev = Math.max(maxDev, Math.abs(r - EXPECT * targetRB(tick)));
       if (tick > GROW_TICKS) { holdMin = Math.min(holdMin, r); holdMax = Math.max(holdMax, r); }
     }
   }
@@ -124,13 +131,13 @@ function simEngine(expr) {
     problems.push('[B] 表达式编译失败');
   } else {
     log(`表达式 ${EXPR_B.length} 字符：${EXPR_B}`);
-    log(`与目标半径的最大偏差 ${r.maxDev.toExponential(2)}；单 tick 最大位移 ${r.maxStep.toFixed(4)} 格；t>100 后半径 ${r.holdMin.toFixed(6)}..${r.holdMax.toFixed(6)}；t=260 时 ${r.lastMin.toFixed(4)}..${r.lastMax.toFixed(4)}`);
+    log(`起始半径 ${R0_B.toFixed(4)} 格（engine ring ${N_RING} ${ENGINE_SIZE}），目标曲线是同比例放大 5 倍；与目标半径的最大偏差 ${r.maxDev.toExponential(2)}；单 tick 最大位移 ${r.maxStep.toFixed(4)} 格；t>100 后半径 ${r.holdMin.toFixed(6)}..${r.holdMax.toFixed(6)}；t=260 时 ${r.lastMin.toFixed(4)}..${r.lastMax.toFixed(4)}`);
     if (r.maxDev > R_TOL) problems.push(`[B] 圆环半径与目标曲线偏差 ${r.maxDev.toExponential(2)}，超过 ${R_TOL}`);
-    if (r.maxStep > 4 * R0 / GROW_TICKS + R_TOL) problems.push(`[B] 单 tick 位移 ${r.maxStep.toFixed(4)} 格，超过每 tick 应走的 ${fmt6(4 * R0 / GROW_TICKS)} 格（有跳变）`);
+    if (r.maxStep > 4 * R0_B / GROW_TICKS + R_TOL) problems.push(`[B] 单 tick 位移 ${r.maxStep.toFixed(4)} 格，超过每 tick 应走的 ${fmt6(4 * R0_B / GROW_TICKS)} 格（有跳变）`);
     if (r.holdMax - r.holdMin > R_TOL) problems.push(`[B] t>100 后半径仍在变：${r.holdMin.toFixed(6)}..${r.holdMax.toFixed(6)}`);
     if (EXPR_B.length > 256) problems.push(`[B] 表达式 ${EXPR_B.length} 字符，超过聊天栏的 256`);
     const w = simEngine(EXPR_B_WRONG);
-    if (w) log(`对照（只作说明，不判）：把 s 写成 1+4*k 直接乘出生位置（忘了减出生位置）→ t=260 时半径 ${w.lastMin.toFixed(4)}..${w.lastMax.toFixed(4)}，是目标的 2 倍`);
+    if (w) log(`对照（只作说明，不判）：把 s 写成 1+4*k 直接乘出生位置（忘了减出生位置）→ t=260 时半径 ${w.lastMin.toFixed(4)}..${w.lastMax.toFixed(4)}，是目标的 ${(w.lastMax / targetRB(RUN_TICKS)).toFixed(1)} 倍（起始半径的 6 倍 vs 5 倍）`);
   }
 }
 
@@ -138,9 +145,12 @@ function simEngine(expr) {
 log('');
 log('=== C. 引力捕获后炸开：attract 0 + 径向表达式 ===');
 const ATTRACTOR = [100, 64, 200], CAPTURE = 1.0, BURST = 0.2, N_CAP = 400, FLY_TICKS = 100;
-const EXPR_C1 = `vx=(cx-${ATTRACTOR[0]})*${BURST};vy=(cy-${ATTRACTOR[1]})*${BURST};vz=(cz-${ATTRACTOR[2]})*${BURST}`;
-const EXPR_C2 = `ax=cx-${ATTRACTOR[0]};ay=cy-${ATTRACTOR[1]};az=cz-${ATTRACTOR[2]};`
+// C1：速度 = 0.2 × min(到球心距离, 1)。那个 max(r,1) 是封顶，写成 ax/r 会每 tick 复算、指数发散。
+const EXPR_C1 = `ax=cx+x-${ATTRACTOR[0]};ay=cy+y-${ATTRACTOR[1]};az=cz+z-${ATTRACTOR[2]};`
+  + `r=max(sqrt(ax*ax+ay*ay+az*az),0.05);vx=ax*${BURST}/max(r,1);vy=ay*${BURST}/max(r,1);vz=az*${BURST}/max(r,1)`;
+const EXPR_C2 = `ax=cx+x-${ATTRACTOR[0]};ay=cy+y-${ATTRACTOR[1]};az=cz+z-${ATTRACTOR[2]};`
   + `r=max(sqrt(ax*ax+ay*ay+az*az),0.05);vx=ax/r*${BURST};vy=ay/r*${BURST};vz=az/r*${BURST}`;
+// 每颗粒子返回 { cap: 捕获点, birth: 出生位置 }。cx 是出生位置本身，x 是相对它的偏移，两者相加才是当前位置。
 function capturedPoints() {
   let seed = 20261125;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -148,27 +158,38 @@ function capturedPoints() {
   for (let i = 0; i < N_CAP; i++) {
     // EngineParticle.stepForces：cr = capture·cbrt(u1)，cc = 1-2u2，ph = 2π·u3
     const cr = CAPTURE * Math.cbrt(rnd()), cc = 1 - 2 * rnd(), ss = Math.sqrt(Math.max(0, 1 - cc * cc)), ph = 2 * Math.PI * rnd();
-    out.push([ATTRACTOR[0] + cr * ss * Math.cos(ph), ATTRACTOR[1] + cr * cc, ATTRACTOR[2] + cr * ss * Math.sin(ph)]);
+    const cap = [ATTRACTOR[0] + cr * ss * Math.cos(ph), ATTRACTOR[1] + cr * cc, ATTRACTOR[2] + cr * ss * Math.sin(ph)];
+    // 出生位置取在半径 R0_B 的环上（和 B 段同一个环）；离捕获点越远，x y z 越大
+    const ba = i * 2 * Math.PI / N_CAP;
+    const birth = [ATTRACTOR[0] + Math.cos(ba) * R0_B, ATTRACTOR[1], ATTRACTOR[2] + Math.sin(ba) * R0_B];
+    out.push({ cap, birth });
   }
   return out;
 }
 const crossLen = (u, v) => Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
-function simBurst(tag, label, expr, speedOf) {
+function simBurst(tag, label, expr, speedOf, steady) {
   const blk = compile(expr);
   if (!blk) { problems.push(`[${tag}] 表达式编译失败`); return; }
   const st = newStruct();
-  let maxSpeedErr = 0, maxOffRay = 0, minSpd = Infinity, maxSpd = 0, maxDist = 0;
-  for (const cap of capturedPoints()) {
+  let maxSpeedErr = 0, maxSpeedErr0 = 0, maxOffRay = 0;
+  let minSpd = Infinity, maxSpd = 0, minSpd0 = Infinity, maxSpd0 = 0, maxDist = 0;
+  for (const { cap, birth } of capturedPoints()) {
     const ray = cap.map((v, k) => v - ATTRACTOR[k]);
     const want = speedOf(ray);
     const off = [0, 0, 0];
     for (let tick = 0; tick < FLY_TICKS; tick++) {
       // attract 0 之后：captured 标记在 stepForces 里清掉，速度由表达式给，off 每 tick 累加
-      st.x = off[0]; st.y = off[1]; st.z = off[2]; st.cx = cap[0]; st.cy = cap[1]; st.cz = cap[2]; st.t = tick;
+      // cx cy cz = 出生位置，x y z = 相对出生位置的偏移；cx+x 必须等于当前（捕获点 + 已飞出）
+      st.x = cap[0] - birth[0] + off[0]; st.y = cap[1] - birth[1] + off[1]; st.z = cap[2] - birth[2] + off[2];
+      st.cx = birth[0]; st.cy = birth[1]; st.cz = birth[2]; st.t = tick;
       st.vx = 0; st.vy = 0; st.vz = 0; st.destory = 0;
       blk.invoke(st);
       const spd = Math.hypot(st.vx, st.vy, st.vz);
       minSpd = Math.min(minSpd, spd); maxSpd = Math.max(maxSpd, spd);
+      if (tick === 0) {
+        minSpd0 = Math.min(minSpd0, spd); maxSpd0 = Math.max(maxSpd0, spd);
+        maxSpeedErr0 = Math.max(maxSpeedErr0, Math.abs(spd - EXPECT * want));
+      }
       maxSpeedErr = Math.max(maxSpeedErr, Math.abs(spd - EXPECT * want));
       maxOffRay = Math.max(maxOffRay, crossLen([st.vx, st.vy, st.vz], ray) / (spd || 1));
       off[0] += st.vx; off[1] += st.vy; off[2] += st.vz;
@@ -177,31 +198,37 @@ function simBurst(tag, label, expr, speedOf) {
     maxOffRay = Math.max(maxOffRay, crossLen(moved, ray) / (Math.hypot(...moved) || 1));
     maxDist = Math.max(maxDist, Math.hypot(...off));
   }
-  log(`${tag} ${label}（${expr.length} 字符）：${N_CAP} 颗 × ${FLY_TICKS} tick，初速 ${minSpd.toFixed(4)}..${maxSpd.toFixed(4)} 格/tick，`
-    + `离「引力点 → 捕获点」射线的最大偏离 ${maxOffRay.toExponential(2)}（归一化），${FLY_TICKS} tick 后最远飞出 ${maxDist.toFixed(2)} 格`);
+  log(`${tag} ${label}（${expr.length} 字符）：${N_CAP} 颗 × ${FLY_TICKS} tick，初速 ${minSpd0.toFixed(4)}..${maxSpd0.toFixed(4)} 格/tick，`
+    + `末速 ${minSpd.toFixed(4)}..${maxSpd.toFixed(4)}，离「引力点 → 捕获点」射线的最大偏离 ${maxOffRay.toExponential(2)}（归一化），`
+    + `${FLY_TICKS} tick 后最远飞出 ${maxDist.toFixed(2)} 格`);
   log(`    ${expr}`);
-  if (maxSpeedErr > 1e-6) problems.push(`[${tag}] 初速与参照差 ${maxSpeedErr.toExponential(2)}`);
+  if (maxSpeedErr0 > 1e-6) problems.push(`[${tag}] 初速与参照差 ${maxSpeedErr0.toExponential(2)}`);
+  if (steady && maxSpeedErr > 1e-6) problems.push(`[${tag}] 速度在飞的过程中与参照不符 ${maxSpeedErr.toExponential(2)}`);
+  if (maxSpd > BURST + 1e-6) problems.push(`[${tag}] 速度发散了：最大 ${maxSpd.toFixed(4)} 格/tick，超过封顶 ${BURST}`);
   if (maxOffRay > 1e-6) problems.push(`[${tag}] 有粒子偏离射线，最大 ${maxOffRay.toExponential(2)}`);
 }
-simBurst('C1', '速度 = 0.2 × 到球心距离', EXPR_C1, ray => BURST * Math.hypot(...ray));
-simBurst('C2', '速度 = 0.2（等速）', EXPR_C2, () => BURST);
+// C1：速度随距离、但封顶在 1 格。初速 = 0.2·min(d0,1)，之后随外飞涨到封顶 0.2，所以只判初速 + 不发散。
+simBurst('C1', '速度 = 0.2 × min(到球心距离, 1)（封顶，不发散）', EXPR_C1, ray => BURST * Math.min(Math.hypot(...ray), 1), false);
+// C2 归一化后方向固定、速度恒定，整段都判
+simBurst('C2', '速度 = 0.2（等速）', EXPR_C2, () => BURST, true);
 
 // ------------------------------------------------------------------ D. 视野的几何关系
 log('');
 log('=== D. 视野的几何关系（1080p，FOV 70） ===');
 const FOV = 70, WIN_H = 1080;
 const focal = 0.5 * WIN_H / Math.tan(FOV * Math.PI / 360);
-// EngineParticleRenderState.addGlow：投影直径 = 2 × 半边长 / 深度 × 焦距
-const apparent = (size, d) => size * focal / d;
+// EngineParticleRenderState：投影直径 = (size × lookSizeMul) × 2 / 深度 × 焦距
+const LOOK_SIZE_MUL = 2.2;
+const apparent = (size, d) => size * LOOK_SIZE_MUL * 2 * focal / d;
 log(`焦距 ${focal.toFixed(1)} 像素；一颗 size 的光点在 d 格外的投影直径：`);
 for (const size of [0.35, 1.4]) {
   log(`  size ${size}: ` + [16, 32, 64, 128, 256, 512].map(d => `${d} 格 ${apparent(size, d).toFixed(2)} px`).join(' | ')
-    + `；不到 1 像素的距离 ${fmt6(size * focal)} 格，不到 2 像素 ${fmt6(size * focal / 2)} 格`);
+    + `；降到 1 像素要 ${fmt6(size * LOOK_SIZE_MUL * 2 * focal)} 格，2 像素 ${fmt6(size * LOOK_SIZE_MUL * focal)} 格`);
 }
 {
   let bad = false;
   for (const size of [0.35, 1.4]) for (const d of [16, 64, 256]) {
-    if (Math.abs(apparent(size, d) * d / (size * focal) - 1) > 1e-9) bad = true;
+    if (Math.abs(apparent(size, d) * d / (size * LOOK_SIZE_MUL * 2 * focal) - 1) > 1e-9) bad = true;
   }
   if (bad) problems.push('[D] 投影尺寸不是 ∝ 1/d');
 }
@@ -210,6 +237,10 @@ const R_SHAPE = 10, P_KEEP = 4;
 const need = d => 8 * Math.pow(R_SHAPE * focal / (d * P_KEEP), 2);
 log(`盖住半径 ${R_SHAPE} 格的形状、每颗保持约 ${P_KEEP} 像素（按 2 倍重叠估，不是实测）：`
   + [64, 128, 256, 512].map(d => `${d} 格 ${Math.round(need(d))} 颗`).join(' | '));
+// 颗数只跟「几像素一颗」有关，与 size 无关；反过来，要每颗 P 像素，size 得多大
+const sizeForPx = (d, px) => px * d / (LOOK_SIZE_MUL * 2 * focal);
+log(`  同样 ${P_KEEP} 像素下反推 size：` + [64, 128, 256, 512].map(d => `${d} 格 ${sizeForPx(d, P_KEEP).toFixed(3)}`).join(' | '));
+if (Math.abs(apparent(sizeForPx(64, P_KEEP), 64) - P_KEEP) > 1e-9) problems.push('[D] 反推 size 与投影公式不自洽');
 if (Math.abs(need(64) / need(256) - 16) > 1e-9) problems.push('[D] 等像素所需颗数不是 ∝ 1/d²');
 const FAR = 48, BAND = 16;
 const fade = d => { const f = Math.max(0, Math.min(1, (FAR - d) / BAND)); return f * f * (3 - 2 * f); };
