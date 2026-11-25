@@ -85,7 +85,7 @@ public final class EditorScreen extends Screen {
         // 呼吸：0..0.5，与 EngineParticles.setBreatheAmplitude 的夹取范围一致
         this.breathe = new ParamSlider(x, y, w, 20, "呼吸", 0.0, 0.5,
                 EngineParticles.breatheAmplitude(),
-                v -> EngineParticles.setBreatheAmplitude((float) v));
+                v -> EngineParticles.applyBreatheAmplitude((float) v));
         this.addRenderableWidget(this.breathe);
         y += 24;
 

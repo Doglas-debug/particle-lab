@@ -35,6 +35,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
@@ -830,8 +831,9 @@ public final class ParticleLabCommand {
                                     // 所有粒子都往脚下掉，看起来只是"重力大了一点"，看不出是中心。
                                     // 设了生成原点就用它：命令方块 / 桥的场景里「引力点」要固定在方块那，
                                     // 而不是每个客户端按自己的视线各算一个。
-                                    Vec3 center = spawnOrigin != null
-                                            ? spawnOrigin
+                                    Vec3 fixed = originNow();
+                                    Vec3 center = fixed != null
+                                            ? fixed
                                             : mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
                                     EngineParticles.setAttractorCapture(
                                             DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0));
@@ -1607,8 +1609,48 @@ public final class ParticleLabCommand {
      */
     private static Vec3 spawnOrigin;
 
+    /**
+     * 设原点时所在的那个 {@code ClientLevel} 实例。
+     *
+     * <p>为什么不用 {@code level.dimension()} 判：维度 key 只区分主世界/下界/末地，而两个
+     * <b>不同的存档</b>都是 {@code minecraft:overworld}。玩家换存档后原点还指着上一个世界的
+     * 坐标，表现就是「粒子铺出来了、但看不见」—— 实测在超平坦存档里，原点停在另一个世界的
+     * 高空，粒子被铺到离眼睛 266 格、比眼睛高 184 格的地方。
+     *
+     * <p>{@code ClientLevel} 每换一个世界/维度/重连都是新实例，用它判身份最严：
+     * 「这个原点属于我当时站的那个世界吗」正是这里要回答的问题。
+     */
+    private static ClientLevel spawnOriginLevel;
+
+    /**
+     * 当前有效的生成原点；跨了世界/维度就自动失效并返回 {@code null}。
+     *
+     * <p>失效时要给一句提示。不提示的话，换存档后粒子会静默退回默认取景，而玩家看到的是
+     * 「粒子上一次还在、这次没了」—— 与「根本没铺出来」在画面上是同一件事。
+     */
+    private static Vec3 originNow() {
+        if (spawnOrigin == null) {
+            return null;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.level != spawnOriginLevel) {
+            spawnOrigin = null;
+            spawnOriginLevel = null;
+            ClientMessages.warn("自研引擎：生成原点属于另一个世界（或维度），已经自动清除，改回默认取景。"
+                    + "要固定位置就重新 `engine origin <x y z>`。");
+            return null;
+        }
+        return spawnOrigin;
+    }
+
+    /** 由 {@code ParticleRunner.onStartTick()} 每 tick 调一次：切世界的当场就清掉原点，不用等下一次生成。 */
+    public static void checkOriginWorld() {
+        originNow();
+    }
+
     private static int setOrigin(Vec3 pos) {
         spawnOrigin = pos;
+        spawnOriginLevel = pos == null ? null : Minecraft.getInstance().level;
         if (pos == null) {
             ClientMessages.info("自研引擎：生成原点已关闭，回到「眼睛 + 视线 × 3.2R，抬高 0.9R」取景。");
         } else {
@@ -1621,11 +1663,12 @@ public final class ParticleLabCommand {
     }
 
     private static int showOrigin() {
-        if (spawnOrigin == null) {
+        Vec3 origin = originNow();
+        if (origin == null) {
             ClientMessages.info("自研引擎：没设生成原点，生成按「眼睛 + 视线 × 3.2R，抬高 0.9R」。");
         } else {
             ClientMessages.info("自研引擎：生成原点 "
-                    + String.format("%.2f,%.2f,%.2f", spawnOrigin.x, spawnOrigin.y, spawnOrigin.z)
+                    + String.format("%.2f,%.2f,%.2f", origin.x, origin.y, origin.z)
                     + "，`engine origin off` 关掉。");
         }
         return 1;
@@ -1647,7 +1690,7 @@ public final class ParticleLabCommand {
     }
 
     private static String centerNote(Minecraft mc, Vec3 center) {
-        if (spawnOrigin != null) {
+        if (originNow() != null) {
             return String.format("中心 %.1f,%.1f,%.1f", center.x, center.y, center.z);
         }
         return "前方 " + String.format("%.1f", center.distanceTo(mc.player.getEyePosition())) + " 格";
@@ -1660,8 +1703,9 @@ public final class ParticleLabCommand {
      * 既不动视角也不抬高 —— 位置是人指定的，再动就成了「放在别处」。
      */
     private static Vec3 spawnCenter(Minecraft mc, double radius) {
-        if (spawnOrigin != null) {
-            return spawnOrigin;
+        Vec3 origin = originNow();
+        if (origin != null) {
+            return origin;
         }
         mc.player.setXRot(0.0f);
         mc.player.setOldPosAndRot();

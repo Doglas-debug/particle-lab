@@ -91,6 +91,31 @@ public final class EngineParticles {
         return breatheAmplitude;
     }
 
+    /**
+     * 呼吸周期。0.05 弧度/tick ≈ 1257 tick 一个来回 ≈ 63 秒。
+     *
+     * <p>提到常量是因为自转形状（环带/螺旋/星云/心形/星形/图元/四维）也要用同一个速度 ——
+     * 两边各写一个数字就会变成「球壳呼吸得慢、环带呼吸得快」，而这种不一致很难从画面上
+     * 判断是故意的还是写错了。
+     */
+    private static final float BREATHE_SPEED = 0.05f;
+
+    public static float breatheSpeed() {
+        return BREATHE_SPEED;
+    }
+
+    /**
+     * 改呼吸时也作用到已在场的粒子（同 {@link #applySpinSpeed} 的理由）。
+     *
+     * <p>返回作用的颗数。之所以必须这么做：呼吸幅度是粒子在生成那一刻拷贝进自己的，
+     * 只改静态量的话，面板上拖滑杆对场上那团完全没影响，看起来就是「滑杆坏了」。
+     */
+    public static int applyBreatheAmplitude(float amplitude) {
+        setBreatheAmplitude(amplitude);
+        float a = breatheAmplitude;
+        return forEachCurrent(p -> p.setBreathe(a, BREATHE_SPEED));
+    }
+
     /** 形状级脉动：半径按正弦起伏。0 = 关。 */
     private static float pulseAmplitude = 0.0f;
     private static float pulseSpeed = 0.05f;
@@ -834,6 +859,7 @@ public final class EngineParticles {
             p.setColor(rampColor((float) base + (noise(i, 14) - 0.5f) * 0.05f, 0.95f, 0.10f));
             p.setSpinBasis(basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
             p.setSpin(center.x, center.y, center.z, r, angle, speed * (0.85 + 0.30 * noise(i, 15)), height);
+            p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -865,6 +891,7 @@ public final class EngineParticles {
             // 同速的话整条螺旋是刚体，转起来像一张贴图在转；差速才会让臂与臂之间慢慢错开。
             double armSpeed = speed * (1.0 + 0.18 * arm);
             p.setSpin(center.x, center.y, center.z, r, angle, armSpeed, height);
+            p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             applySpinAxis(p);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
@@ -893,6 +920,7 @@ public final class EngineParticles {
             float alpha = 0.30f + 0.65f * (1.0f - (float) fraction);
             p.setColor(rampColor((float) fraction * 0.85f + (noise(i, 61) - 0.5f) * 0.10f, alpha, 0.10f));
             p.setSpin(center.x, center.y, center.z, rr, angle, localSpeed, height);
+            p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             applySpinAxis(p);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
@@ -939,6 +967,7 @@ public final class EngineParticles {
                     0.80f + 0.40f * noise(i, 75)));
             p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
             p.setSpin(spinX, spinY, spinZ, rr, angle, speed, 0.0);
+            p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -1030,6 +1059,7 @@ public final class EngineParticles {
                     0.82f + 0.36f * noise(i, 83)));
             p.setSpinBasis(b[0], b[1], b[2], b[3], b[4], b[5]);
             p.setSpin(spinX, spinY, spinZ, rr * (1.0 + (noise(i, 84) - 0.5) * 0.03), a, speed, 0.0);
+            p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(a));
             Minecraft.getInstance().particleEngine.add(p);
         }
@@ -1144,6 +1174,7 @@ public final class EngineParticles {
                         applySpinAxis(p);   // 平面图元（basis != null）自带朝向基，不参与世界轴
                     }
                 }
+                p.setBreathe(breatheAmplitude, BREATHE_SPEED);
                 p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
                 Minecraft.getInstance().particleEngine.add(p);
             }

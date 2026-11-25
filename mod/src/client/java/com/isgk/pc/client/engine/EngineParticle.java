@@ -1218,6 +1218,12 @@ public class EngineParticle extends Particle {
             double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
             radius *= 1.0 + (double) this.pulseAmp * wave;
         }
+        if (this.breatheAmplitude > 0.0f) {
+            // 呼吸与脉动的差别只在相位：呼吸整团同相（所有粒子共用同一个 sin），
+            // 看到的是壳在胀缩；脉动按每颗自己的角度错开，看到的是波纹沿形状跑。
+            radius *= 1.0 + (double) this.breatheAmplitude
+                    * Math.sin(this.age * (double) this.breatheSpeed);
+        }
         double c = Math.cos(this.spinAngle) * radius;
         double s = Math.sin(this.spinAngle) * radius;
         // 只写基准位置；力场偏移在 tick() 里统一叠上去（见 stepForces）
@@ -1272,12 +1278,29 @@ public class EngineParticle extends Particle {
             double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
             radius *= 1.0 + (double) this.pulseAmp * wave;
         }
+        if (this.breatheAmplitude > 0.0f) {
+            // 与 applySpin 同一套呼吸语义：整团同相胀缩
+            radius *= 1.0 + (double) this.breatheAmplitude
+                    * Math.sin(this.age * (double) this.breatheSpeed);
+        }
         EnginePrims.wire4d(this.shape4d, this.shape4dPick, this.shape4dJitter, SHAPE4D_TMP);
         EnginePrims.project4d(SHAPE4D_TMP[0], SHAPE4D_TMP[1], SHAPE4D_TMP[2], SHAPE4D_TMP[3],
                 EngineParticles.rot4d(), EnginePrims.PERSP4D, radius, SHAPE4D_OUT);
         this.baseX = this.center4dX + SHAPE4D_OUT[0];
         this.baseY = this.center4dY + SHAPE4D_OUT[1];
         this.baseZ = this.center4dZ + SHAPE4D_OUT[2];
+    }
+
+    /**
+     * 给自转形状加呼吸：整团半径一起进出。
+     *
+     * <p>与 {@link #setOrbit} 的区别是不带轨道信息 —— 呼吸只是半径的一个乘子，挂在
+     * {@code applySpin()} 里就够了。2026-11-25 之前呼吸只对球壳有效（{@code setOrbit}
+     * 只在 {@code spawnShell} 调过），面板铺环带时拖呼吸滑杆什么都没发生。
+     */
+    public void setBreathe(float amplitude, float speed) {
+        this.breatheAmplitude = amplitude;
+        this.breatheSpeed = speed;
     }
 
     /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */
