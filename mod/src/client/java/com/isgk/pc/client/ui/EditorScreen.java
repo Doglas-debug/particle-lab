@@ -98,6 +98,15 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 控件引用
 
     private final List<ParamSlider> sliders = new ArrayList<>();
+
+    /**
+     * 下拉类控件也登记一份，好让 {@code /particlex panel <名字> <值>} 能切。
+     *
+     * <p>为什么要覆盖下拉：无头验收（{@code DebugServer} 发指令 + 截图）送不进鼠标事件，
+     * 形状和贴图都是 {@code CycleButton} 不是滑杆 —— 只认滑杆的话，「七种形状各铺一遍」
+     * 这种检查就做不了。
+     */
+    private final java.util.Map<String, CycleButton<Integer>> cycles = new java.util.HashMap<>();
     private CycleButton<Integer> shapeButton;
     private CycleButton<Integer> primButton;
     private CycleButton<Integer> modeButton;
@@ -131,6 +140,7 @@ public final class EditorScreen extends Screen {
     @Override
     protected void init() {
         this.sliders.clear();
+        this.cycles.clear();
         this.notes.clear();
         this.shapeButton = null;
         this.primButton = null;
@@ -205,6 +215,7 @@ public final class EditorScreen extends Screen {
                                 this.rebuildWidgets();
                             }
                         });
+        this.cycles.put("shape", this.shapeButton);
         this.addRenderableWidget(this.shapeButton);
         y += ROW_H;
 
@@ -214,6 +225,7 @@ public final class EditorScreen extends Screen {
                     .withValues(indexes(PRIMS.length))
                     .create(x, y, w, 18, Component.literal("图元"),
                             (btn, v) -> this.primIndex = v);
+            this.cycles.put("prim", this.primButton);
             this.addRenderableWidget(this.primButton);
             y += ROW_H;
         }
@@ -233,6 +245,7 @@ public final class EditorScreen extends Screen {
                         }), this.modeIndex)
                 .withValues(indexes(3))
                 .create(x, y, w, 18, Component.literal("模式"), (btn, v) -> this.modeIndex = v);
+        this.cycles.put("mode", this.modeButton);
         this.addRenderableWidget(this.modeButton);
         y += ROW_H;
 
@@ -241,6 +254,7 @@ public final class EditorScreen extends Screen {
                         this.lightIndex)
                 .withValues(List.of(EngineParticle.LIGHT_FULL, EngineParticle.LIGHT_WORLD))
                 .create(x, y, w, 18, Component.literal("光照"), (btn, v) -> this.lightIndex = v);
+        this.cycles.put("light", this.lightButton);
         this.addRenderableWidget(this.lightButton);
         y += ROW_H + 2;
 
@@ -336,6 +350,7 @@ public final class EditorScreen extends Screen {
                 .displayOnlyValue()
                 .create(cx, cy, colW, 18, Component.literal("贴图"),
                         (btn, v) -> EngineSprite.setProfile(v));
+        this.cycles.put("sprite", this.spriteButton);
         this.addRenderableWidget(this.spriteButton);
     }
 
@@ -768,6 +783,32 @@ public final class EditorScreen extends Screen {
      * 送不进鼠标事件。这里走的是 {@link AbstractSliderButton#setValue} —— 与真拖一次
      * 滑杆完全同一条路径（clamp → applyValue → updateMessage），不是绕过控件直接调引擎。
      */
+    /**
+     * 下拉被指令改掉之后，把面板自己的状态字段同步过来。
+     *
+     * <p>{@code CycleButton.setValue} 只写控件、不调 {@code OnValueChange} —— 所以真的点一下
+     * 和用指令设一次，走的不是同一条路。这里补上那一半，否则滑杆显示的形状和实际铺出来的不一致。
+     */
+    private void applyCycle(String key, int index) {
+        switch (key) {
+            case "shape" -> {
+                this.shapeIndex = clampIndex(index, SHAPES.length);
+                if ("prim".equals(SHAPES[this.shapeIndex])) {
+                    this.rebuildWidgets();
+                }
+            }
+            case "prim" -> this.primIndex = clampIndex(index, PRIMS.length);
+            case "mode" -> this.modeIndex = clampIndex(index, 3);
+            case "light" -> this.lightIndex = clampIndex(index, 2);
+            case "sprite" -> EngineSprite.setProfile(clampIndex(index, EngineSprite.profileCount()));
+            default -> { }
+        }
+    }
+
+    private static int clampIndex(int v, int n) {
+        return Math.max(0, Math.min(n - 1, v));
+    }
+
     public static String setParam(String name, double value) {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
@@ -778,6 +819,14 @@ public final class EditorScreen extends Screen {
                 slider.setActual(value);
                 return slider.describe();
             }
+        }
+        CycleButton<Integer> cycle = screen.cycles.get(name.toLowerCase(java.util.Locale.ROOT));
+        if (cycle != null) {
+            int index = (int) Math.round(value);
+            cycle.setValue(index);
+            // setValue 只写控件、不触发回调，所以这里要自己把状态同步过来
+            screen.applyCycle(name.toLowerCase(java.util.Locale.ROOT), index);
+            return name + " = " + index;
         }
         return "没有这个参数：" + name;
     }
@@ -795,7 +844,13 @@ public final class EditorScreen extends Screen {
             }
             sb.append(s.id());
         }
-        return sb.isEmpty() ? "这一页没有滑杆。" : sb.toString();
+        for (String key : screen.cycles.keySet()) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(key);
+        }
+        return sb.isEmpty() ? "这一页没有可调项。" : sb.toString();
     }
 
     // ---------------------------------------------------------------- 供指令层调用（无头验收）
