@@ -340,7 +340,8 @@ const makeView = () => ({ pixelRatio: 1, maxPixel: 24, atten: 40, sizeMul: 1.8, 
       bad.push(`${shape} → ${shapeLine || '(无)'}`);
     }
   }
-  row('18 种形状各自映射到正确的命令', bad.length === 0, bad.join(' | ') || '全部对上');
+  // 这里只抽查代表性形状；21 种形状（含三种四维）的完整映射在 shape4d_test.mjs 里另判。
+  row('代表形状各自映射到正确的命令', bad.length === 0, bad.join(' | ') || '全部对上');
 }
 
 // ---------------------------------------------------------------- 解析的容错

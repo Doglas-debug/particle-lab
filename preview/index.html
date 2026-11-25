@@ -239,6 +239,16 @@
     </label>
     <p class="note" id="spin-note">三个分量合成一个方向（会自动归一化，长度不影响转速）。
       <strong>球壳和波面没有自转</strong>：它们走的是「呼吸」那条分支，勾了也不动 —— 与游戏端一致。</p>
+
+    <div id="rot4d-block" hidden>
+      <label class="check">
+        <input type="checkbox" id="rot4dOn" checked>
+        <span>四维转动（绕 4D 平面转，扫出第四维的形状变化）</span>
+      </label>
+      <p class="note">这一项<strong>只在三维里看不见</strong>：顶点绕 xw / yw / zw 三个平面转，
+        投影下来整个线框会连续翻面、内外两层互相穿过 —— 这是四维形体唯一能看出来的运动。
+        游戏端没有对应命令，它只活在预览器里。</p>
+    </div>
     <label class="row" id="breathe-row">
       <span>呼吸幅度</span>
       <input type="range" id="breatheAmp" min="0" max="0.5" step="0.01" value="0.12">

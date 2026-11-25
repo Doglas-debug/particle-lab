@@ -10,6 +10,7 @@
 import {
   accumulate, vortexAngleStep, vortexRotatePoint, waveOffset, zoneWeight,
   collideGround, defaultField, TICK_RATE,
+  rot4dCache, project4d, DEFAULT_PERSP4D,
 } from './forces.js';
 // 预览器直接复用 **网页端那套表达式引擎**（src/engine/），不另写一份：
 // 它就是模组 Java 端 CodeGen 的 JS 移植，两侧语义已对拍十万条用例。
@@ -130,6 +131,14 @@ export class Sim {
     // 多半就是它 —— 而它跟面板里的「自转轴」毫无关系，是最大的误解源。
     // 想让它像展示台一样自动转，勾面板里的「整团环绕」。
     this.worldSpinOn = false;
+    // 四维形状的转动。**不在三维里转**：绕 xw / yw / zw 三个平面转，扫过第四维，
+    // 投到三维才看得出内部结构在翻。三个速度取互质感的小角度，否则会周期性地
+    // 回到同一个姿势（两个同周期正弦叠出来的运动一眼能看出是程序在绕圈）。
+    this.rot4d = { xw: 0, yw: 0, zw: 0 };
+    this.rot4dSpeed = { xw: 0.0130, yw: 0.0091, zw: 0.0053 };
+    this.rot4dOn = true;
+    // 投影距离（单位：4D 半径）。越小透视越强、内外两层的大小差越大。
+    this.persp4d = DEFAULT_PERSP4D;
     // 表达式：文本 + 编译产物 + 每个粒子共享的 struct（与 Java 端 ClassExpression 一致，
     // 一个表达式只编译一个类，所有粒子共用一个 MethodHandle，struct 各自一份）。
     this.exprText = '';
@@ -250,6 +259,9 @@ export class Sim {
     this.hits = 0;
     // 碰撞散开要用随机数，但判据脚本要能复现，所以用确定性 PRNG 而不是 Math.random。
     this.rndState = 0x9e3779b9;
+    // 四维形体的 rbase 不能只靠 shape.base（那是生成时 0 转角下的静态投影），
+    // 这里按当前转角重投一次 —— 第一帧就该是对的形状，而不是等第一次 step()。
+    this.project4dBase();
     this.syncPositions();
   }
 
@@ -276,6 +288,30 @@ export class Sim {
    */
   get ticks() {
     return this.age * TICK_RATE;
+  }
+
+  /**
+   * 把 4D 顶点按当前转角投成 rbase（只有四维形体用，其余形状直接返回 false）。
+   *
+   * 单独一个方法是因为三条路径都要它：load()（第一帧就得有位置）、
+   * reset() 与 clearOffsets()（它们会把 rbase 重置成 base，而 base 是 0 转角
+   * 那一帧的静态投影 —— 不重算的话按「重置偏移」会闪回一个歪的姿势）。
+   */
+  project4dBase() {
+    const b4 = this.shape.base4;
+    if (b4 === null || b4 === undefined) return false;
+    const n = this.count;
+    const c = rot4dCache(this.rot4d.xw, this.rot4d.yw, this.rot4d.zw);
+    const out = this._proj4 || (this._proj4 = new Float64Array(4));
+    for (let i = 0; i < n; i++) {
+      const i4 = i * 4;
+      project4d(b4[i4], b4[i4 + 1], b4[i4 + 2], b4[i4 + 3], c, this.persp4d, this.radius, out);
+      const i3 = i * 3;
+      this.rbase[i3] = out[0];
+      this.rbase[i3 + 1] = out[1];
+      this.rbase[i3 + 2] = out[2];
+    }
+    return true;
   }
 
   /** 把 rbase（已含自转与涡流旋转）+ off + 波 写进 pos。 */
@@ -326,6 +362,18 @@ export class Sim {
 
     // 捕获开关：整个 tick 只算一次，循环里只读。
     const capOn = f.attractorOn && f.attractorCapture > 0;
+    // 四维转角每 tick 推进一次（**不能放进逐颗循环**，那样转速会乘上粒子数）。
+    const is4d = this.shape.base4 !== null && this.shape.base4 !== undefined;
+    let rot4 = null;
+    if (is4d) {
+      if (this.rot4dOn) {
+        this.rot4d.xw += this.rot4dSpeed.xw * dt;
+        this.rot4d.yw += this.rot4dSpeed.yw * dt;
+        this.rot4d.zw += this.rot4dSpeed.zw * dt;
+      }
+      rot4 = rot4dCache(this.rot4d.xw, this.rot4d.yw, this.rot4d.zw);
+    }
+    const proj4 = is4d ? (this._proj4 || (this._proj4 = new Float64Array(4))) : null;
 
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
@@ -394,10 +442,26 @@ export class Sim {
         }
       }
 
-      // 3) 形状基准：世界自转 → 形状自转/呼吸
-      let bx = this.base[i3];
-      let by = this.base[i3 + 1];
-      let bz = this.base[i3 + 2];
+      // 3) 形状基准：4D 投影 → 世界自转 → 形状自转/呼吸
+      //
+      // 四维形体的基准位置**每 tick 都不一样**：4D 顶点绕 xw/yw/zw 转完再投到三维。
+      // 这是它和所有三维形状的根本区别 —— 那些形状的 base 在生成时写一次就不动了，
+      // 想让它动只能靠自转/呼吸。4D 的「动」发生在投影之前，所以必须在这里算。
+      let bx;
+      let by;
+      let bz;
+      if (is4d) {
+        const i4 = i * 4;
+        const b4 = this.shape.base4;
+        project4d(b4[i4], b4[i4 + 1], b4[i4 + 2], b4[i4 + 3], rot4, this.persp4d, this.radius, proj4);
+        bx = proj4[0];
+        by = proj4[1];
+        bz = proj4[2];
+      } else {
+        bx = this.base[i3];
+        by = this.base[i3 + 1];
+        bz = this.base[i3 + 2];
+      }
       // 世界自转：整团绕 Y 轴转，轴过原点（所以 ||p|| 不变）。
       // 放在最前面：它只是换观察面，不改变形状内部任何相对关系。
       if (this.worldSpin !== 0) {
@@ -620,6 +684,12 @@ export class Sim {
     this.spin.fill(0);
     this.vortexAngle.fill(0);
     this.rbase.set(this.base);
+    // 四维形体没有「静止的 base」可回退：base 是 0 转角那一帧的投影，
+    // 直接把 rbase 设成它等于把形状摆成一个歪姿势，必须按当前转角重投。
+    this.rot4d.xw = 0;
+    this.rot4d.yw = 0;
+    this.rot4d.zw = 0;
+    this.project4dBase();
     this.age = 0;
     this.hits = 0;
     this.worldSpin = 0;
@@ -635,6 +705,8 @@ export class Sim {
     this.vel.fill(0);
     this.vortexAngle.fill(0);
     this.rbase.set(this.base);
+    // 同 reset()：四维形体的姿势由转角决定，不从 base 来。
+    this.project4dBase();
     this.syncPositions();
   }
 

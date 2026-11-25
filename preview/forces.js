@@ -460,6 +460,10 @@ export const SHAPES = [
   { id: 'crystal', label: '水晶', hint: '立方体 60% + 三棱锥 40%，份额组合' },
   { id: 'heart3d', label: '立体心形', hint: '心形绕 Y 轴旋转，侧视压扁 0.55' },
   { id: 'star3d', label: '立体星形', hint: '五角星挤出成宝石，中部厚尖部薄' },
+  // 四维：投影由 sim.step() 每 tick 按 4D 旋转重算，不走图元通路（PRIMS 是纯 3D 的）。
+  { id: 'tesseract', label: '超立方体', hint: '16 顶点 / 32 棱，4D 旋转投到 3D' },
+  { id: 'cell16', label: '十六胞体', hint: '8 顶点 / 24 棱，正 16-cell' },
+  { id: 'cell24', label: '二十四胞体', hint: '24 顶点 / 96 棱，自对偶' },
 ];
 
 // ---------------------------------------------------------------- 图元
@@ -533,6 +537,189 @@ const TETRA_VERTS = [
   [1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1],
 ].map((v) => [v[0] / Math.sqrt(3), v[1] / Math.sqrt(3), v[2] / Math.sqrt(3)]);
 const TETRA_EDGES = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+
+// ---------------------------------------------------------------- 四维形体
+//
+// 4D 点先绕三个正交平面转（XW / YW / ZW），再用透视除法投到 3D：
+//
+//   k = persp / (persp - w)
+//
+// 与 3D 自转最大的不同：4D 里没有「不动的轴」——绕 XW 平面转时 x 与 w 一起转，
+// 所以一个立方体的截面会在 3D 里依次涨大、翻面、缩回。超立方体那个「由内向外翻」
+// 的观感是投影的几何后果，不是动画特效。这也是它必须每 tick 重算 base、
+// 不能像 3D 图元那样只在生成时定一次的原因。
+//
+// 顶点表全部归一到 4D 单位球（|p| = 1），radius 在 3D 与 4D 里才是同一个含义 ——
+// 不归一化的话同 radius 的超立方体会比球壳大一圈，摆在一起大小对不上。
+//
+// 棱表按「平方距离阈值」生成，不手写：32 条手写最容易漏，而多一条棱在投影后
+// 就是一条横穿内部的线，看得出不对但极难定位是哪条。
+
+/** 把所有 4D 顶点归一到单位球。 */
+function normalize4d(verts) {
+  const out = [];
+  for (const v of verts) {
+    const len = Math.hypot(v[0], v[1], v[2], v[3]) || 1;
+    out.push([v[0] / len, v[1] / len, v[2] / len, v[3] / len]);
+  }
+  return out;
+}
+
+/**
+ * 按平方距离生成棱表。
+ *
+ * 三种正多胞体的棱长都等于「归一化后相邻顶点的距离」：
+ *   超立方体  顶点 ±1/2 四维全填，差一位 → d2 = 1
+ *   16-cell   单位基向量，任意两点   → d2 = 2（对面那个 d2 = 4，被阈值挡掉）
+ *   24-cell   (±1,±1,0,0)/√2，最近邻 → d2 = 1（8 个邻居，共 96 条棱）
+ * 阈值多给 0.01 是浮点余量：顶点经过一次除法，比较不能用 ==。
+ */
+function edges4dByDistance(verts, maxDistSq) {
+  const edges = [];
+  for (let a = 0; a < verts.length; a++) {
+    for (let b = a + 1; b < verts.length; b++) {
+      const dx = verts[a][0] - verts[b][0];
+      const dy = verts[a][1] - verts[b][1];
+      const dz = verts[a][2] - verts[b][2];
+      const dw = verts[a][3] - verts[b][3];
+      if (dx * dx + dy * dy + dz * dz + dw * dw <= maxDistSq) edges.push([a, b]);
+    }
+  }
+  return edges;
+}
+
+// 超立方体：16 个顶点，第 k 个的四位坐标就是 k 的四个 bit 的正负。
+// 归一化后每个顶点是 (±1,±1,±1,±1)/2，模长 1。
+const TESSERACT_VERTS = normalize4d(
+  Array.from({ length: 16 }, (_, k) => [
+    (k & 1 ? 1 : -1), (k & 2 ? 1 : -1), (k & 4 ? 1 : -1), (k & 8 ? 1 : -1),
+  ]),
+);
+const TESSERACT_EDGES = edges4dByDistance(TESSERACT_VERTS, 1.01);
+
+// 16-cell：八个坐标轴顶点。
+const CELL16_VERTS = normalize4d([
+  [1, 0, 0, 0], [-1, 0, 0, 0], [0, 1, 0, 0], [0, -1, 0, 0],
+  [0, 0, 1, 0], [0, 0, -1, 0], [0, 0, 0, 1], [0, 0, 0, -1],
+]);
+const CELL16_EDGES = edges4dByDistance(CELL16_VERTS, 2.01);
+
+// 24-cell：全部 (±1,±1,0,0) 的排列 —— 六个坐标平面对，每对四个符号组合。
+// 用循环生成而不是手写 24 行，符号写错一个就会缺一个顶点、棱表跟着少一片。
+const CELL24_VERTS = normalize4d((() => {
+  const out = [];
+  const planes = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  for (const [a, b] of planes) {
+    for (const sa of [1, -1]) {
+      for (const sb of [1, -1]) {
+        const v = [0, 0, 0, 0];
+        v[a] = sa;
+        v[b] = sb;
+        out.push(v);
+      }
+    }
+  }
+  return out;
+})());
+const CELL24_EDGES = edges4dByDistance(CELL24_VERTS, 1.01);
+
+// 默认投影距离（单位：4D 半径）。3 时 k 落在 0.75..1.5，透视够强又不至于把
+// 内层立方体缩成一个点。`persp4d` 滑杆就是这个值，改它整团投影跟着变。
+export const DEFAULT_PERSP4D = 3.0;
+
+const POLY4D = {
+  tesseract: { verts: TESSERACT_VERTS, edges: TESSERACT_EDGES },
+  cell16: { verts: CELL16_VERTS, edges: CELL16_EDGES },
+  cell24: { verts: CELL24_VERTS, edges: CELL24_EDGES },
+};
+
+/** 这个形状是不是四维形体（sim.js 与 preset_io.js 都靠它判断，别各自抄一份清单）。 */
+export function isShape4d(kind) {
+  return POLY4D[kind] !== undefined;
+}
+
+/**
+ * 判据用：4D 形体的顶点数、棱数与每个顶点的度数。
+ *
+ * 度数是从棱表推算的，而棱表由「平方距离阈值」生成 —— 所以
+ * 「超立方体每个顶点度数为 4、24-cell 为 8」是对**生成逻辑**的检查，
+ * 不是把表里的数字再念一遍。阈值写错时度数一定不对。
+ */
+export function poly4dInfo(kind) {
+  const d = POLY4D[kind];
+  if (d === undefined) return null;
+  const deg = new Array(d.verts.length).fill(0);
+  /* 顶点坐标也一并给出：判据要验「顶点落在单位球上」，而外部的采样点
+     是沿棱取的、落在球内的弦上，看不见顶点本身。 */
+  for (const [a, b] of d.edges) {
+    deg[a]++;
+    deg[b]++;
+  }
+  return { verts: d.verts.length, edges: d.edges.length, degrees: deg, at: d.verts };
+}
+
+/**
+ * 4D 旋转的三角缓存：每 tick 只算一次，循环里只做乘法。
+ *
+ * 三个平面各一个角，顺序固定 XW → YW → ZW。4D 旋转不可交换，换顺序就是另一条
+ * 轨迹 —— sim.js 累积角度时必须按同一个顺序套。
+ */
+export function rot4dCache(xw, yw, zw) {
+  return {
+    cxw: Math.cos(xw), sxw: Math.sin(xw),
+    cyw: Math.cos(yw), syw: Math.sin(yw),
+    czw: Math.cos(zw), szw: Math.sin(zw),
+  };
+}
+
+/**
+ * 把 4D 点转一次再透视投到 3D。out 写 [x, y, z, w] ——
+ * w 是**旋转后**的第四维坐标，保留给「w 编码进大小/颜色」用。
+ *
+ * persp 是投影距离（单位：4D 半径）。w ∈ [-1,1]，所以 k 落在
+ * persp/(persp+1) 与 persp/(persp-1) 之间；persp 越小透视越强。
+ * 夹一个下限是因为 persp 贴近 w 时除到 0 附近，一颗粒子会瞬间飞到几万格外。
+ */
+export function project4d(x, y, z, w, c, persp, radius, out) {
+  let px = x;
+  let py = y;
+  let pz = z;
+  let pw = w;
+  if (c !== null) {
+    const x1 = px * c.cxw - pw * c.sxw;
+    pw = px * c.sxw + pw * c.cxw;
+    px = x1;
+    const y1 = py * c.cyw - pw * c.syw;
+    pw = py * c.syw + pw * c.cyw;
+    py = y1;
+    const z1 = pz * c.czw - pw * c.szw;
+    pw = pz * c.szw + pw * c.czw;
+    pz = z1;
+  }
+  const den = persp - pw;
+  const k = (den > 0.05 ? persp / den : persp / 0.05) * radius;
+  out[0] = px * k;
+  out[1] = py * k;
+  out[2] = pz * k;
+  out[3] = pw;
+  return out;
+}
+
+/** 4D 线框上取点：沿 edges[e] 走 t，再叠一点 4D 抖动（否则一条棱会看出串珠）。 */
+function wire4dAt(verts, edges, i, n, rnd, out) {
+  const m = edges.length;
+  const p = (i / n) * m;
+  const e = Math.floor(p) % m;
+  const t = p - Math.floor(p);
+  const a = verts[edges[e][0]];
+  const b = verts[edges[e][1]];
+  const j = 0.008 * (rnd() - 0.5);
+  out[0] = a[0] + (b[0] - a[0]) * t + j;
+  out[1] = a[1] + (b[1] - a[1]) * t + j;
+  out[2] = a[2] + (b[2] - a[2]) * t + j;
+  out[3] = a[3] + (b[3] - a[3]) * t + j;
+  return out;
+}
 
 /** 平面图形：x-y 平面上，z 只有一点点厚。七成五压轮廓、两成五铺面内。 */
 function flatPolygon(sides, i, n, radius, rnd, out) {
@@ -694,6 +881,7 @@ const PRIM_SALTS = {
   circle: 300, triangle: 310, pentagon: 320, sine: 330,
   cube: 340, tetra: 350, torus: 360, ball: 370,
   wave: 380, crystal: 390, heart3d: 400, star3d: 410,
+  tesseract: 420, cell16: 430, cell24: 440,
 };
 
 // 每个新形状一个独立种子，否则十种形状共用同一条随机序列，
@@ -702,6 +890,7 @@ const KIND_SEED = {
   circle: 0, triangle: 1, pentagon: 2, sine: 3, cube: 4,
   tetra: 5, torus: 6, ball: 7, wave: 8, crystal: 9,
   heart3d: 10, star3d: 11,
+  tesseract: 12, cell16: 13, cell24: 14,
 };
 
 // 单颗世界半径。线状形状点要更小，否则轮廓被点本身糊成粗带。
@@ -710,6 +899,8 @@ const SIZE_BY_KIND = {
   circle: 0.055, triangle: 0.055, pentagon: 0.055, sine: 0.050,
   cube: 0.050, tetra: 0.050, torus: 0.045, ball: 0.060, wave: 0.055, crystal: 0.050,
   heart3d: 0.050, star3d: 0.050,
+  // 四维线框密度更高（24-cell 96 条棱），点再小一点才不糊成实心。
+  tesseract: 0.048, cell16: 0.048, cell24: 0.042,
 };
 
 /**
@@ -790,8 +981,12 @@ export function buildShape(kind, count, radius) {
   const spinRadius = new Float32Array(n);
   const spinAngle = new Float32Array(n);
   const spinSpeed = new Float32Array(n);
+  // 四维形状的原始 4D 坐标（单位球）。只有 4D 形状分配，其余形状保持 null，
+  // sim.step() 靠它是否为 null 决定走不走每 tick 投影那条路。
+  const base4 = POLY4D[kind] !== undefined ? new Float32Array(n * 4) : null;
 
   const pt = new Float64Array(3);
+  const pt4 = new Float64Array(4);
   for (let i = 0; i < n; i++) {
     let x = 0, y = 0, z = 0;
     let polar = 0.5;
@@ -882,6 +1077,32 @@ export function buildShape(kind, count, radius) {
       sr = Math.hypot(lx, ly);
       sa = Math.atan2(ly, lx);
       ss = 0.006;
+    } else if (POLY4D[kind] !== undefined) {
+      // 四维：顶点在 4D 单位球里，投影由 sim.step() 每 tick 重算。
+      // 这里只把 4D 坐标存进 base4，base 存一份「角度全 0」的投影当占位 ——
+      // sim.load() 会用当前 persp4d 把它重算一遍，所以这一份只在极端情况下可见。
+      const def4 = POLY4D[kind];
+      wire4dAt(def4.verts, def4.edges, i, n, rnd, pt4);
+      base4[i * 4] = pt4[0];
+      base4[i * 4 + 1] = pt4[1];
+      base4[i * 4 + 2] = pt4[2];
+      base4[i * 4 + 3] = pt4[3];
+      project4d(pt4[0], pt4[1], pt4[2], pt4[3], null, DEFAULT_PERSP4D, radius, pt);
+      x = pt[0];
+      y = pt[1];
+      z = pt[2];
+      // 色相按**静态** w 分（不是旋转后的）：超立方体的两个立方体因此一眼能分开，
+      // 内外同色时整个线框读不出结构，只剩一团方的乱线。
+      polar = 0.5 + 0.5 * pt4[3];
+      // 给一个真实的 spinRadius，让 sim.step() 把它归到「自转」分支而不是「呼吸」。
+      //
+      // 填 0 的后果实测过：hasOrbitThis 会为真，于是这个形状吃到球壳专属的呼吸
+      // （默认 12%），表现为「什么都没开，形状自己在一胀一缩」；而且面板上的
+      // 「形状自转」对它整个是禁用的 —— 判形状能不能转用的就是 spinRadius。
+      // 四维顶点投影后到 Y 轴确实有距离，与 cube 这类线框图元同构，转速也一样。
+      sr = Math.hypot(x, z);
+      sa = Math.atan2(z, x);
+      ss = 0.012;
     } else if (SHAPE_DEFS[kind] !== undefined) {
       // 图元分支：几何由 PRIMS 给，份额与自转由 SHAPE_DEFS 给。
       const def = SHAPE_DEFS[kind];
@@ -951,5 +1172,5 @@ export function buildShape(kind, count, radius) {
     spinSpeed[i] = ss;
   }
 
-  return { base, size, color, alpha, spinRadius, spinAngle, spinSpeed };
+  return { base, base4, size, color, alpha, spinRadius, spinAngle, spinSpeed };
 }

@@ -6,7 +6,7 @@
 import { PointRenderer, GizmoRenderer } from './renderer.js';
 import { Sim } from './sim.js';
 import { OrbitCamera } from './camera.js';
-import { SHAPES, buildShape, TICK_RATE, defaultField } from './forces.js';
+import { SHAPES, buildShape, TICK_RATE, defaultField, isShape4d } from './forces.js';
 import {
   captureState, applyState, normalize, toEngineCommands, toMcfunctions, parseEngineCommands,
   save, load, clear, STORAGE_KEY,
@@ -315,6 +315,10 @@ bindCheck('attractorOn', (v) => { f.attractorOn = v; });
 bindCheck('vortexOn', (v) => { f.vortexOn = v; });
 bindCheck('zoneOn', (v) => { f.zoneOn = v; });
 bindCheck('spinEnabled', (v) => { sim.spinEnabled = v; });
+// 4D 转动：只控制转角推进，不碰三维自转（两者可以同时开，一个在 4D 里转、一个在 3D 里转）
+$('rot4dOn').addEventListener('change', (e) => {
+  sim.rot4dOn = e.target.checked;
+});
 // 度/秒 → 弧度/tick（20 tick = 1 秒），与 Java 的 engine spin 单位一致。
 // bindRange 只做「滑块 → target[key]」，所以 target 给 sim、key 先指向一个临时字段，
 // 再由监听器换算 —— 直接用 key: 'spinSpeed' 会把度当成弧度写进去。
@@ -473,6 +477,9 @@ function refreshSpinAvailability() {
       : '这个形状走呼吸分支，这两个值才是它真正在用的';
     breatheRow.style.opacity = canSpin ? '0.5' : '';
   }
+  // 四维转动只对 4D 形体有意义：三维形状没有第四维，给它看这个开关只会让人试出来"没反应"
+  const rot4dBlock = $('rot4d-block');
+  if (rot4dBlock) rot4dBlock.hidden = !isShape4d(shapeKind);
 }
 
 

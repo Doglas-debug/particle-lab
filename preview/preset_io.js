@@ -26,7 +26,7 @@ import { buildShape } from './forces.js';
 //   · 呼吸速度：游戏端写死 0.05，命令改不了。
 //   · 生命 startScale：游戏端恒 1.0，命令改不了（这边也没有这个参数，一致）。
 
-import { defaultField } from './forces.js';
+import { defaultField, isShape4d } from './forces.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -396,7 +396,16 @@ export function toEngineCommands(raw) {
     if (Math.abs(sizeClamped - size) > 1e-6) {
       warnings.push(`半径 ${fmt(st.radius)} 在游戏端表达不出来，size 夹到 ${fmt(sizeClamped)}`);
     }
-    cmd(`prim ${st.shape} ${st.count} ${fmt(sizeClamped)}`);
+    if (isShape4d(st.shape)) {
+      // 游戏端没有四维顶点表，`prim tesseract` 会直接被拒（"未知的图元形状"），
+      // 后面所有命令照跑但场上什么都没有 —— 那种沉默比报错更糟。
+      // 用 cube 近似：4D 线框投影下来本来就是一个立方体轮廓，至少形状对得上。
+      warnings.push(`${st.shape} 是四维形体，游戏端没有它 —— 这里用 cube 近似导出。`
+        + '想看真正的四维转动只能在预览器里（它每 tick 在 4D 里转完再投影）');
+      cmd(`prim cube ${st.count} ${fmt(clamp(size * 1.6, 0.05, 64))}`);
+    } else {
+      cmd(`prim ${st.shape} ${st.count} ${fmt(sizeClamped)}`);
+    }
   }
 
   // ---- 逐颗重设的力场
