@@ -11,6 +11,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -32,13 +34,32 @@ public final class ParticleLabClient implements ClientModInitializer {
     public static final String MOD_ID = "particle-lab";
 
     /**
-     * 打开粒子面板的键。默认 K —— 原版在 K 上什么都没绑，且它离手近。
+     * 打开粒子面板的键。默认 M。
+     *
+     * <p>为什么不是更顺手的 K：K 被 Iris 占着切光影包（{@code options.txt} 里
+     * {@code key_iris.keybind.toggleShaders:key.keyboard.k}），实测按下毫无反应 ——
+     * 而两个模组撞键时原版不报错，现场就是「按了没反应」。M 在原版 + Iris + Sodium +
+     * IMBlocker 这套组合下是空的。
      *
      * <p>用 {@code KeyMapping} 而不是自己读键码：走原版的按键系统才能被玩家在「选项 → 控制」
      * 里改键，也才会自动避开输入框获得焦点时的误触。分类用自定义的那一个，这样它不会混进
      * 「移动」「游戏」那些老分类里满世界找。
      */
     private static KeyMapping openPanelKey;
+
+    /**
+     * 面板键的候选表，按顺序试。这五颗是实测在原版 + Iris + Sodium + IMBlocker 下空着的字母。
+     *
+     * <p>「现在空着」不等于「以后也空着」：多装一个模组就可能撞上，而撞键没有任何提示。
+     * 所以 {@link #avoidKeyConflict} 会在进世界后查一次，被占就顺着这张表换一个。
+     */
+    private static final int[] PANEL_KEY_CANDIDATES = {
+            InputConstants.KEY_M, InputConstants.KEY_J, InputConstants.KEY_U,
+            InputConstants.KEY_Y, InputConstants.KEY_Z,
+    };
+
+    /** 键位自检只做一次。options 要等玩家选完资源包才建好，所以不能放在 init 里。 */
+    private static boolean keyConflictChecked;
 
     @Override
     public void onInitializeClient() {
@@ -63,9 +84,10 @@ public final class ParticleLabClient implements ClientModInitializer {
         openPanelKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key." + MOD_ID + ".open_panel",
                 InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_K,
+                InputConstants.KEY_M,
                 KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "panel"))));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            avoidKeyConflict(client);
             // 界面上开着别的 Screen 时不要再叠一个：原版的选择界面、聊天栏都可能在前台。
             while (openPanelKey.consumeClick()) {
                 if (client.gui.screen() == null) {
@@ -73,5 +95,65 @@ public final class ParticleLabClient implements ClientModInitializer {
                 }
             }
         });
+    }
+
+    /**
+     * 进世界后查一次键位冲突，撞了就顺延到下一个空键。
+     *
+     * <p>为什么必须自己查：{@code KeyMapping} 之间不会互相察觉 —— 两个模组都用同一颗键时，
+     * 要么两个界面同时被顶开，要么其中一个永远轮不到。原版「选项 → 控制」里会把冲突的键标红，
+     * 但没人会没事去翻那一页；而现场表现是「按了没反应」，最容易被当成模组坏了。
+     *
+     * <p>只改仍是默认值的键（{@code isDefault()}）。玩家在选项里亲手绑过的不动 ——
+     * 他可能是故意的。
+     *
+     * <p>改完必须 {@code KeyMapping.resetMapping()}：{@code setKey} 只写 {@code this.key}，
+     * 不动内部分发用的那张 MAP，不重建的话按新键照样没反应 —— 这正是「改了键还是打不开」。
+     */
+    private static void avoidKeyConflict(Minecraft client) {
+        if (keyConflictChecked || client.options == null || openPanelKey == null) { return; }
+        keyConflictChecked = true;
+        if (openPanelKey.isUnbound()) { return; }
+        String taken = occupying(client, KeyMappingHelper.getBoundKeyOf(openPanelKey));
+        if (taken == null) { return; }
+        if (!openPanelKey.isDefault()) {
+            ClientMessages.warn("粒子面板的键和「" + taken + "」撞了，请到 选项 → 控制 → 粒子面板 里换一个。");
+            return;
+        }
+        for (int code : PANEL_KEY_CANDIDATES) {
+            InputConstants.Key candidate = InputConstants.Type.KEYBOARD.getOrCreate(code);
+            if (candidate.getName().equals(getBoundKeyName())) { continue; }
+            if (occupying(client, candidate) == null) {
+                openPanelKey.setKey(candidate);
+                KeyMapping.resetMapping();
+                ClientMessages.warn("粒子面板的默认键被「" + taken + "」占了，已改用 "
+                        + candidate.getDisplayName().getString()
+                        + "。想固定下来就到 选项 → 控制 → 粒子面板 重新点一次。");
+                return;
+            }
+        }
+        ClientMessages.warn("粒子面板的键和「" + taken + "」撞了，候选键也被占完了，"
+                + "请到 选项 → 控制 → 粒子面板 手动指定一个。");
+    }
+
+    /** 当前绑定的键名，形如 {@code key.keyboard.m}。 */
+    private static String getBoundKeyName() {
+        return KeyMappingHelper.getBoundKeyOf(openPanelKey).getName();
+    }
+
+    /**
+     * 这颗键现在被谁占着，{@code null} = 空着。
+     *
+     * <p>遍历 {@code mc.options.keyMappings} 而不是 {@code KeyMapping} 内部的 MAP：那张 MAP 是
+     * private，而且 Fabric 的模组键要等 Options 构造完才并进这个数组，正好和本方法的调用时机对上。
+     */
+    private static String occupying(Minecraft client, InputConstants.Key key) {
+        for (KeyMapping other : client.options.keyMappings) {
+            if (other == openPanelKey || other.isUnbound()) { continue; }
+            if (other.matches(key)) {
+                return Component.translatable(other.getName()).getString();
+            }
+        }
+        return null;
     }
 }

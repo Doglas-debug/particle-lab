@@ -3,6 +3,7 @@ package com.isgk.pc.client.ui;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticles;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -28,6 +29,13 @@ import java.util.function.DoubleConsumer;
  *       {@code extractBlurredBackground} + {@code extractMenuBackground}。不重写这个的话，
  *       面板一开整个世界被高斯模糊，看不到后面的粒子。</li>
  * </ul>
+ *
+ * <p><b>2026-11-25 实测</b>：{@code extractTransparentBackground} 叠的是
+ * {@code fillGradient(0, 0, width, height, -1072689136, -804253680)} —— 约 75%~82% 黑，
+ * 世界被压得只剩轮廓，粒子看不见。所以这里直接重写 {@link #extractBackground} 什么都不画：
+ * 面板自己那块底色就够了，世界保持原亮度，「面板后面的粒子还在不在画」才验得出来。
+ *
+ * <p>面板靠右放。居中会正好挡住视线正前方的形状，探针要看的是面板后面的画面。
  *
  * <p>滑杆的「即时生效」分两种，界面上必须区分，否则会被当成坏了：
  * <ul>
@@ -68,29 +76,32 @@ public final class EditorScreen extends Screen {
 
     @Override
     protected void init() {
-        int left = (this.width - PANEL_W) / 2;
-        int top = (this.height - PANEL_H) / 2;
+        int left = panelLeft();
+        int top = panelTop();
         int x = left + 28;
         int w = PANEL_W - 56;
         int y = top + 26;
 
         // 呼吸：0..0.5，与 EngineParticles.setBreatheAmplitude 的夹取范围一致
-        this.addRenderableWidget(new ParamSlider(x, y, w, 20, "呼吸", 0.0, 0.5,
+        this.breathe = new ParamSlider(x, y, w, 20, "呼吸", 0.0, 0.5,
                 EngineParticles.breatheAmplitude(),
-                v -> EngineParticles.setBreatheAmplitude((float) v)));
+                v -> EngineParticles.setBreatheAmplitude((float) v));
+        this.addRenderableWidget(this.breathe);
         y += 24;
 
         // 脉动：0..0.60。速度原样带回去 —— setPulse 的两个参数是绑在一起的，
         // 只改幅度却写一个固定速度，会顺手把别处设的速度洗掉。
-        this.addRenderableWidget(new ParamSlider(x, y, w, 20, "脉动", 0.0, 0.60,
+        this.pulse = new ParamSlider(x, y, w, 20, "脉动", 0.0, 0.60,
                 EngineParticles.pulseAmplitude(),
-                v -> EngineParticles.setPulse((float) v, EngineParticles.pulseSpeed())));
+                v -> EngineParticles.setPulse((float) v, EngineParticles.pulseSpeed()));
+        this.addRenderableWidget(this.pulse);
         y += 24;
 
         // 亮度：0.05..4.0，这一条是真正即时生效的
-        this.addRenderableWidget(new ParamSlider(x, y, w, 20, "亮度", 0.05, 4.0,
+        this.bright = new ParamSlider(x, y, w, 20, "亮度", 0.05, 4.0,
                 EngineParticles.targetLuminance(),
-                v -> EngineParticles.setTargetLuminance((float) v)));
+                v -> EngineParticles.setTargetLuminance((float) v));
+        this.addRenderableWidget(this.bright);
         y += 28;
 
         int bw = (w - 4) / 2;
@@ -98,6 +109,35 @@ public final class EditorScreen extends Screen {
                 .bounds(x, y, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("清空"), b -> EngineParticles.clearGroup(null))
                 .bounds(x + w - bw, y, bw, 20).build());
+    }
+
+    private ParamSlider breathe;
+    private ParamSlider pulse;
+    private ParamSlider bright;
+
+    /**
+     * 从指令改一个滑杆，{@code /particlex panel <name> <value>}。
+     *
+     * <p>为什么要这条：滑杆是给鼠标拖的，而无头验收（{@code DebugServer} 发指令 + 截图）
+     * 送不进鼠标事件。这里走的是 {@code AbstractSliderButton.setValue} —— 与真拖一次
+     * 滑杆完全同一条路径（clamp → applyValue → updateMessage），不是绕过控件直接调引擎。
+     */
+    public static String setParam(String name, double value) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        ParamSlider slider = switch (name) {
+            case "breathe", "呼吸" -> screen.breathe;
+            case "pulse", "脉动" -> screen.pulse;
+            case "bright", "lum", "luminance", "亮度" -> screen.bright;
+            default -> null;
+        };
+        if (slider == null) {
+            return "没有这个参数：" + name + "（可选 breathe / pulse / bright）";
+        }
+        slider.setActual(value);
+        return slider.describe();
     }
 
     /** 按当前参数重新铺一批环带。位置走 {@code engine origin} 那套，与指令打出来的完全一致。 */
@@ -115,16 +155,33 @@ public final class EditorScreen extends Screen {
                 EngineParticles.MODE_BILLBOARD, PROBE_SIZE, EngineParticle.LIGHT_FULL, 0.06);
     }
 
+    /** 靠右 16 像素。放中间会挡住视线正前方的形状。 */
+    private int panelLeft() {
+        return Math.max(8, this.width - PANEL_W - 16);
+    }
+
+    private int panelTop() {
+        return Math.max(8, (this.height - PANEL_H) / 2);
+    }
+
+    /**
+     * 什么都不画。基类在这里铺一层 75%~82% 黑的渐变，世界会被压到只剩轮廓 ——
+     * 探针要验的正是「面板后面那团粒子还看不看得见」。
+     */
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        int left = (this.width - PANEL_W) / 2;
-        int top = (this.height - PANEL_H) / 2;
+        int left = panelLeft();
+        int top = panelTop();
 
         // 底色要自己画：isInGameUi() 走的是「半透明渐变」那一支，不画底的话滑杆上的浅色
         // 文字直接压在亮天空上会看不清。
         g.fill(left, top, left + PANEL_W, top + PANEL_H, 0xC8101418);
         g.outline(left, top, left + PANEL_W, top + PANEL_H, 0x60FFCC66);
-        g.centeredText(this.font, "粒子面板 · 探针", this.width / 2, top + 8, 0xFFCC66);
+        g.centeredText(this.font, "粒子面板 · 探针", left + PANEL_W / 2, top + 8, 0xFFCC66);
 
         // 必须调 super：基类的实现是遍历 renderables 逐个画，滑杆和按钮都在里面。
         super.extractRenderState(g, mouseX, mouseY, partialTick);
@@ -172,6 +229,15 @@ public final class EditorScreen extends Screen {
 
         private double actual() {
             return this.min + this.value * (this.max - this.min);
+        }
+
+        /** 外部设值：走 setValue，与鼠标拖动同一条路径（会 clamp、会 applyValue、会 updateMessage）。 */
+        void setActual(double v) {
+            this.setValue(normalize(v, this.min, this.max));
+        }
+
+        String describe() {
+            return this.label + " = " + String.format("%.3f", actual());
         }
 
         @Override

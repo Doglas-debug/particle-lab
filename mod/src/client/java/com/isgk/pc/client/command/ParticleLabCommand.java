@@ -1,6 +1,7 @@
 package com.isgk.pc.client.command;
 
 import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.ui.EditorScreen;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.bench.BenchRunner;
@@ -19,6 +20,7 @@ import com.isgk.pc.particle.ParticleSpec;
 import com.isgk.pc.expr.GlobalVariableUtil;
 import com.isgk.pc.expr.UserFunction;
 import com.isgk.pc.expr.UserFunctionUtil;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -98,7 +100,7 @@ public final class ParticleLabCommand {
                 .then(new VideoCommands(buildContext).videoMatrix())
                 .then(new VideoCommands(buildContext).customVideo())
                 .then(new VideoCommands(buildContext).customVideoMatrix())
-                .then(stats()).then(cap()).then(bench()).then(engine());
+                .then(stats()).then(cap()).then(bench()).then(panel()).then(engine());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -359,6 +361,62 @@ public final class ParticleLabCommand {
      * 当前活着的粒子数、指定组的大小、几个代表粒子的位置与速度。
      * 有了它，实机验证从"看图"变成"比数字"。
      */
+    /**
+     * {@code /particlex panel} —— 打开粒子面板。
+     *
+     * <p>按键之外留一条指令入口：宏键、命令方块、以及本地 HTTP 调试通道都只能发指令，
+     * 按不到键。没有它，「面板能不能打开」这件事在不碰键盘的情况下就无从验证。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> panel() {
+        return ClientCommands.literal("panel")
+                .executes(ctx -> openPanel())
+                .then(ClientCommands.literal("close").executes(ctx -> closePanel()))
+                .then(ClientCommands.argument("name", StringArgumentType.word())
+                        .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg())
+                                .executes(ctx -> setPanelParam(
+                                        StringArgumentType.getString(ctx, "name"),
+                                        DoubleArgumentType.getDouble(ctx, "value")))));
+    }
+
+    /** 打开面板。除了按键，还要有一条指令入口：无头验收送不进键盘事件。 */
+    private static int openPanel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，面板没有可编辑的对象。");
+            return 0;
+        }
+        mc.setScreenAndShow(new EditorScreen());
+        ClientMessages.info("粒子面板已打开（Esc 关闭）。");
+        return 1;
+    }
+
+    private static int closePanel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen)) {
+            ClientMessages.warn("面板没开。");
+            return 0;
+        }
+        mc.setScreenAndShow(null);
+        ClientMessages.info("粒子面板已关闭。");
+        return 1;
+    }
+
+    /**
+     * 改一个滑杆，走 {@code AbstractSliderButton.setValue} —— 与真的拖一次滑杆同一条路径。
+     *
+     * <p>这不是「给自动化开的后门」：面板做好了以后，命令方块里也需要能预设某个滑杆的初值，
+     * 而玩家拖出来的值本来就是这条路径写下去的。
+     */
+    private static int setPanelParam(String name, double value) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        ClientMessages.info("滑杆：" + EditorScreen.setParam(name, value));
+        return 1;
+    }
+
     private static LiteralArgumentBuilder<FabricClientCommandSource> stats() {
         LiteralArgumentBuilder<FabricClientCommandSource> count =
                 ClientCommands.literal("count").executes(ctx -> {
