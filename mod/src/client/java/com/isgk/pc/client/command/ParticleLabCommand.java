@@ -380,6 +380,10 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
+                .then(ClientCommands.literal("scroll")
+                        .then(ClientCommands.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
+                                .executes(ctx -> scrollPanel(
+                                        DefaultedArgumentType.IntArg.get(ctx, "pixels", 0)))))
                 .then(ClientCommands.argument("name", StringArgumentType.word())
                         .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg())
                                 .executes(ctx -> setPanelParam(
@@ -463,6 +467,12 @@ public final class ParticleLabCommand {
         String cmd = EditorScreen.batchCommandNow();
         mc.keyboardHandler.setClipboard(cmd);
         ClientMessages.info("命令方块指令（已复制）：" + cmd);
+        return 1;
+    }
+
+    private static int scrollPanel(int pixels) {
+        String msg = EditorScreen.scrollBy(pixels);
+        ClientMessages.info(msg);
         return 1;
     }
 

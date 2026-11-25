@@ -61,10 +61,10 @@ public final class EditorScreen extends Screen {
      * 「自转」和底部按钮全在可视区外）。所以高度取 {@code min(306, height - 16)}，
      * 内容区按剩余高度排，放不下的页签改用两列。
      */
-    private static final int PANEL_W = 348;
+    private static final int PANEL_W = 268;
     private static final int PANEL_H_MAX = 306;
-    private static final int ROW_H = 20;
-    private static final int PAD = 10;
+    private static final int ROW_H = 18;
+    private static final int PAD = 8;
 
     private static final int TAB_SHAPE = 0;
     private static final int TAB_FORCE = 1;
@@ -89,6 +89,21 @@ public final class EditorScreen extends Screen {
             "wave", "crystal", "heart3d", "star3d", "tesseract", "cell16", "cell24",
     };
 
+    /**
+     * 图元中文名，与 {@link #PRIMS} 一一对应。
+     *
+     * <p>为什么既有英文 id 又有中文名：id 是发给引擎的（{@code spawnPrim} 只认它），
+     * 中文名只给按钮上用 —— 让人在十五个按钮里认得出「立方」和「环面」的区别，
+     * 而不是在一串 {@code cube/tetra/torus} 里点十几次找一个。
+     */
+    private static final String[] PRIM_LABELS = {
+            "圆环", "三角", "五边", "正弦", "立方", "四面", "环面", "球体",
+            "波面", "晶体", "心形", "星形", "超立方", "十六胞", "廿四胞",
+    };
+
+    /** 形状半径（格）。与「粒子大小」分开：改半径不该顺带把每颗也放大。 */
+    private double radius = 12.0;
+
     private int shapeIndex = 1;      // 默认环带：正对镜头、看得出在转
     private int primIndex = 0;
     private int count = 400;
@@ -108,6 +123,19 @@ public final class EditorScreen extends Screen {
      * 这种检查就做不了。
      */
     private final java.util.Map<String, CycleButton<Integer>> cycles = new java.util.HashMap<>();
+
+    /**
+     * 内容区滚动量（像素）。
+     *
+     * <p>为什么要滚动而不是把面板做高：逻辑画面在 {@code guiScale} 自动档下只有 426×253，
+     * 面板一旦高过它，底部那一行就会落到屏幕外 —— 更糟的是它和底部按钮**在同一个位置**，
+     * 于是点「铺」会顺带点到藏在下面的滑杆。现在的做法是内容区固定高度、超出的行
+     * 干脆不创建（不是隐藏：不可见的控件仍会吃点击事件，这就是穿透的来源）。
+     */
+    private double scroll;
+
+    /** 本轮布局实际用到的最底部，用来夹滚动范围。 */
+    private int contentMaxY;
     private CycleButton<Integer> shapeButton;
     private CycleButton<Integer> primButton;
     private CycleButton<Integer> modeButton;
@@ -157,9 +185,10 @@ public final class EditorScreen extends Screen {
 
         buildTabs(left, top);
 
-        int x = left + PAD + 46;
-        int w = PANEL_W - PAD * 2 - 52;
-        int y = top + 44;
+        int x = left + PAD + 4;
+        int w = PANEL_W - PAD * 2 - 8;
+        this.contentMaxY = contentTop();
+        int y = contentTop() - (int) this.scroll;
 
         switch (this.tab) {
             case TAB_SHAPE -> buildShapeTab(left, top, x, y, w);
@@ -172,6 +201,10 @@ public final class EditorScreen extends Screen {
         }
 
         buildFooter(left, top);
+
+        // 夹住滚动：内容比可视区短时不允许留白，长了不许滚过底
+        int overflow = this.contentMaxY - contentBottom();
+        this.scroll = Math.max(0, Math.min(this.scroll, Math.max(0, overflow)));
     }
 
     private void buildTabs(int left, int top) {
@@ -200,66 +233,61 @@ public final class EditorScreen extends Screen {
             return;
         }
         this.tab = index;
+        this.scroll = 0;
         this.rebuildWidgets();
+    }
+
+    /** 滚轮在面板里滚内容。面板外不拦，留给世界（换手之类的原版行为）。 */
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int left = panelLeft();
+        int top = panelTop();
+        if (mouseX >= left && mouseX < left + PANEL_W && mouseY >= top && mouseY < top + panelH()) {
+            int overflow = this.contentMaxY - contentBottom();
+            if (overflow > 0) {
+                double next = Math.max(0, Math.min(this.scroll - scrollY * 12.0, overflow));
+                if (next != this.scroll) {
+                    this.scroll = next;
+                    this.rebuildWidgets();
+                }
+                return true;
+            }
+            return false;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     // ---------------------------------------------------------------- 造型页
 
     private void buildShapeTab(int left, int top, int x, int y, int w) {
-        this.shapeButton = CycleButton.<Integer>builder(
-                        v -> Component.literal(SHAPE_LABELS[v]), this.shapeIndex)
-                .withValues(indexes(SHAPES.length))
-                .create(left + PAD, y, PANEL_W - PAD * 2, 18, Component.literal("形状"),
-                        (btn, v) -> {
-                            this.shapeIndex = v;
-                            if ("prim".equals(SHAPES[v])) {
-                                this.rebuildWidgets();
-                            }
-                        });
-        this.cycles.put("shape", this.shapeButton);
-        this.addRenderableWidget(this.shapeButton);
-        y += ROW_H;
+        // 七种形状用一排芯片，不再用逐个点过去的 CycleButton —— 后者选形状要在同一格上
+        // 点七次，而这里一眼就能看到全部并直接跳过去。
+        int chipX = left + PAD;
+        int chipW = PANEL_W - PAD * 2;
+        y = chips(chipX, y, chipW, SHAPE_LABELS, this.shapeIndex, v -> {
+            this.shapeIndex = v;
+            this.rebuildWidgets();
+        });
 
+        // 图元是「抽屉」：只有选中「图元」这一族时才展开，摊成两行芯片。
         if ("prim".equals(SHAPES[this.shapeIndex])) {
-            this.primButton = CycleButton.<Integer>builder(
-                            v -> Component.literal(PRIMS[v]), this.primIndex)
-                    .withValues(indexes(PRIMS.length))
-                    .create(x, y, w, 18, Component.literal("图元"),
-                            (btn, v) -> this.primIndex = v);
-            this.cycles.put("prim", this.primButton);
-            this.addRenderableWidget(this.primButton);
-            y += ROW_H;
+            y = chips(chipX, y, chipW, PRIM_LABELS, this.primIndex, v -> {
+                this.primIndex = v;
+                this.rebuildWidgets();
+            });
         }
 
+        y = slider(x, y, w, "radius", "半径", 2.0, 60.0, this.radius,
+                v -> String.format("%.1f 格", v), v -> this.radius = v);
+        y = slider(x, y, w, "psize", "粒子大小", 0.05, 12.0, this.sizeScale,
+                v -> String.format("%.2f", v), v -> this.sizeScale = v);
         y = slider(x, y, w, "count", "颗数", 20, 20000, this.count,
                 v -> String.valueOf((int) Math.round(v)),
                 v -> this.count = (int) Math.round(v));
-        y = slider(x, y, w, "size", "大小", 0.05, 40.0, this.sizeScale,
-                v -> String.format("%.2f", v),
-                v -> this.sizeScale = v);
 
-        this.modeButton = CycleButton.<Integer>builder(
-                        v -> Component.literal(switch (v) {
-                            case EngineParticles.MODE_UPRIGHT -> "直立";
-                            case EngineParticles.MODE_FLAT -> "平躺";
-                            default -> "面向镜头";
-                        }), this.modeIndex)
-                .withValues(indexes(3))
-                .create(x, y, w, 18, Component.literal("模式"), (btn, v) -> this.modeIndex = v);
-        this.cycles.put("mode", this.modeButton);
-        this.addRenderableWidget(this.modeButton);
-        y += ROW_H;
+        y = this.modeRow(x, y, w);
+        y = this.lightRow(x, y, w);
 
-        this.lightButton = CycleButton.<Integer>builder(
-                        v -> Component.literal(v == EngineParticle.LIGHT_FULL ? "全亮" : "跟随世界"),
-                        this.lightIndex)
-                .withValues(List.of(EngineParticle.LIGHT_FULL, EngineParticle.LIGHT_WORLD))
-                .create(x, y, w, 18, Component.literal("光照"), (btn, v) -> this.lightIndex = v);
-        this.cycles.put("light", this.lightButton);
-        this.addRenderableWidget(this.lightButton);
-        y += ROW_H + 2;
-
-        // 呼吸 / 脉动：两者都是即时生效（2026-11-25 起呼吸也接了所有形状）
         y = slider(x, y, w, "breathe", "呼吸", 0.0, 0.5, EngineParticles.breatheAmplitude(),
                 v -> String.format("%.3f", v),
                 v -> EngineParticles.applyBreatheAmplitude((float) v));
@@ -269,6 +297,76 @@ public final class EditorScreen extends Screen {
         slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
                 v -> String.format("%.0f°/s", v),
                 v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
+    }
+
+    /**
+     * 一排「芯片」按钮：每个选项一个按钮，选中的前面带 {@code ▶}。
+     *
+     * <p>为什么不继续用 {@code CycleButton}：七种形状要在同一格上点七次才能到最后一个，
+     * 而点过头就得再绕一圈。芯片一次显示全部，点哪儿去哪儿。
+     *
+     * <p>宽度按文字量出来（{@code font.width}），不够就换行 —— 中文标签是双字节宽的，
+     * 写死格子宽会让「超立方」压到隔壁。
+     */
+    private int chips(int x, int y, int width, String[] labels, int selected,
+                      java.util.function.IntConsumer pick) {
+        int cx = x;
+        int rowH = 15;
+        for (int i = 0; i < labels.length; i++) {
+            // 每个都按「带箭头的宽度」算，否则选中时整排会跳一下
+            int bw = this.font.width("▶" + labels[i]) + 6;
+            if (cx > x && cx + bw > x + width) {
+                cx = x;
+                y += rowH + 2;
+            }
+            final int index = i;
+            String label = (i == selected ? "▶" : " ") + labels[i];
+            if (y >= contentTop() && y + rowH <= contentBottom()) {
+                this.addRenderableWidget(Button.builder(Component.literal(label), b -> pick.accept(index))
+                        .bounds(cx, y, bw, rowH).build());
+            }
+            cx += bw + 2;
+        }
+        this.contentMaxY = Math.max(this.contentMaxY, y + rowH + 3);
+        return y + rowH + 3;
+    }
+
+    /** 摆放模式（面向镜头 / 直立 / 平躺），也是芯片。 */
+    private int modeRow(int x, int y, int w) {
+        String[] labels = {"面向镜头", "直立", "平躺"};
+        int[] values = {EngineParticles.MODE_BILLBOARD, EngineParticles.MODE_UPRIGHT,
+                EngineParticles.MODE_FLAT};
+        int sel = this.modeIndex;
+        int cx = x;
+        for (int i = 0; i < labels.length; i++) {
+            int bw = this.font.width("▶" + labels[i]) + 6;
+            final int value = values[i];
+            this.addRenderableWidget(Button.builder(
+                    Component.literal((sel == value ? "▶" : " ") + labels[i]), b -> {
+                        this.modeIndex = value;
+                        this.rebuildWidgets();
+                    }).bounds(cx, y, bw, 15).build());
+            cx += bw + 2;
+        }
+        return y + 18;
+    }
+
+    /** 光照（全亮 / 跟随世界）。 */
+    private int lightRow(int x, int y, int w) {
+        String[] labels = {"全亮", "跟随世界"};
+        int[] values = {EngineParticle.LIGHT_FULL, EngineParticle.LIGHT_WORLD};
+        int cx = x;
+        for (int i = 0; i < labels.length; i++) {
+            int bw = this.font.width("▶" + labels[i]) + 6;
+            final int value = values[i];
+            this.addRenderableWidget(Button.builder(
+                    Component.literal((this.lightIndex == value ? "▶" : " ") + labels[i]), b -> {
+                        this.lightIndex = value;
+                        this.rebuildWidgets();
+                    }).bounds(cx, y, bw, 15).build());
+            cx += bw + 2;
+        }
+        return y + 18;
     }
 
     // ---------------------------------------------------------------- 力场页
@@ -515,7 +613,11 @@ public final class EditorScreen extends Screen {
 
         String shape = SHAPES[this.shapeIndex];
         String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
-        parts.add(head + " " + this.count + " " + trim(this.sizeScale));
+        // 指令形式只有一个 size，它同时决定半径（shellRadius·√size·1.6）和每颗粒子大小。
+        // 这里按「半径优先」反解出等价的 size —— 面板里那两个滑杆是分开的，指令里分不开。
+        double base = EngineParticles.shellRadius(this.count) * 1.6;
+        double equivalent = (this.radius / base) * (this.radius / base);
+        parts.add(head + " " + this.count + " " + trim(equivalent));
 
         StringBuilder sb = new StringBuilder("particlexs run @p particlex engine batch");
         for (String part : parts) {
@@ -532,7 +634,8 @@ public final class EditorScreen extends Screen {
                 "shape=" + SHAPES[this.shapeIndex],
                 "prim=" + PRIMS[this.primIndex],
                 "count=" + this.count,
-                "size=" + trim(this.sizeScale),
+                "radius=" + trim(this.radius),
+                "psize=" + trim(this.sizeScale),
                 "mode=" + this.modeIndex,
                 "light=" + this.lightIndex,
                 "breathe=" + trim(EngineParticles.breatheAmplitude()),
@@ -584,7 +687,8 @@ public final class EditorScreen extends Screen {
                         }
                     }
                     case "count" -> this.count = (int) Math.round(Double.parseDouble(value));
-                    case "size" -> this.sizeScale = Double.parseDouble(value);
+                    case "size", "psize" -> this.sizeScale = Double.parseDouble(value);
+                    case "radius" -> this.radius = Double.parseDouble(value);
                     case "mode" -> this.modeIndex = (int) Math.round(Double.parseDouble(value));
                     case "light" -> this.lightIndex = (int) Math.round(Double.parseDouble(value));
                     case "breathe" -> EngineParticles.applyBreatheAmplitude((float) Double.parseDouble(value));
@@ -640,7 +744,8 @@ public final class EditorScreen extends Screen {
         if (mc == null || mc.level == null) {
             return;
         }
-        double radius = EngineParticles.shellRadius(this.count) * Math.sqrt(this.sizeScale) * 1.6;
+        // 面板的半径是显式给的，不再从 sizeScale 反推 —— 那边一改，形状和每颗大小会一起变。
+        double radius = this.radius;
         Vec3 center = ParticleLabCommand.panelCenter(radius);
         if (center == null) {
             return;
@@ -696,7 +801,8 @@ public final class EditorScreen extends Screen {
         int top = panelTop();
         g.fill(left, top, left + PANEL_W, top + panelH(), 0xE0101418);
         g.outline(left, top, left + PANEL_W, top + panelH(), 0x60FFCC66);
-        g.text(this.font, "粒子面板", left + PAD, top + 6, 0xFFCC66);
+        // 颜色必须写满 8 位：0xFFCC66 是 0x00FFCC66，alpha=0 等于什么都不画
+        g.text(this.font, "粒子面板", left + PAD, top + 6, 0xFFFFCC66);
         g.text(this.font, "在场 " + EngineParticles.countManaged() + " 颗  /  组 "
                         + EngineParticles.currentGroup(),
                 left + PAD + 62, top + 6, 0xFFA0A6B0);
@@ -707,9 +813,11 @@ public final class EditorScreen extends Screen {
         for (Note note : this.notes) {
             g.text(this.font, note.text(), note.x(), note.y(), 0xFF8A929E);
         }
-        if (this.tab == TAB_SHAPE && contentH() > 180) {
-            g.text(this.font, "呼吸/脉动/自转即时生效；颗数与大小要按「铺」",
-                    left + PAD, top + panelH() - 40, 0xFF6E7682);
+        // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了
+        if (this.contentMaxY > contentBottom()) {
+            String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
+            g.text(this.font, hint, left + PANEL_W - PAD - this.font.width(hint),
+                    contentBottom() + 6, 0xFF8A929E);
         }
     }
 
@@ -741,12 +849,16 @@ public final class EditorScreen extends Screen {
 
     /** 内容区顶部（页签下面）。 */
     private int contentTop() {
-        return panelTop() + 44;
+        return panelTop() + 40;
     }
 
-    /** 内容区可用高度：扣掉底部按钮那一行。 */
+    /** 内容区可用高度：扣掉页签行与底部按钮那一行。 */
     private int contentH() {
-        return panelH() - 44 - 30;
+        return panelH() - 40 - 28;
+    }
+
+    private int contentBottom() {
+        return panelTop() + panelH() - 42;
     }
 
     // ================================================================ 控件
@@ -754,7 +866,13 @@ public final class EditorScreen extends Screen {
     private int slider(int x, int y, int w, String id, String label, double min, double max,
                        double current, java.util.function.DoubleFunction<String> fmt,
                        DoubleConsumer onChange) {
-        ParamSlider s = new ParamSlider(x, y, w, 18, id, label,
+        this.contentMaxY = Math.max(this.contentMaxY, y + ROW_H);
+        // 完全在可视区外的行直接不建：Minecraft 的控件即使看不见也照样吃点击事件，
+        // 「隐藏但仍在」正是「点铺会顺带点到自转」的成因。
+        if (y + 15 < contentTop() || y + 15 > contentBottom()) {
+            return y + ROW_H;
+        }
+        ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
                 min, max, clamp(current, min, max), fmt, onChange);
         this.sliders.add(s);
         this.addRenderableWidget(s);
@@ -851,6 +969,10 @@ public final class EditorScreen extends Screen {
      * <p>{@code CycleButton.setValue} 只写控件、不调 {@code OnValueChange} —— 所以真的点一下
      * 和用指令设一次，走的不是同一条路。这里补上那一半，否则滑杆显示的形状和实际铺出来的不一致。
      */
+    /** 用芯片按钮选的那几项（不是 CycleButton，改值要重建控件）。 */
+    private static final java.util.Set<String> CHIP_KEYS =
+            java.util.Set.of("shape", "prim", "mode", "light", "sprite");
+
     private void applyCycle(String key, int index) {
         switch (key) {
             case "shape" -> {
@@ -871,6 +993,20 @@ public final class EditorScreen extends Screen {
         return Math.max(0, Math.min(n - 1, v));
     }
 
+    /** 把内容往上滚 {@code pixels} 像素（负数往下）。超出范围会被 {@code init()} 夹住。 */
+    public static String scrollBy(int pixels) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        // 先按上一轮的 contentMaxY 夹住再重建：滚过头的话重建出来的第一行会落在可视区外，
+        // 而夹取发生在重建之后，那一行就再也回不来了（控件是 init() 里一次性建好的）。
+        int max = Math.max(0, screen.contentMaxY - screen.contentBottom());
+        screen.scroll = Math.max(0, Math.min(screen.scroll + pixels, max));
+        screen.rebuildWidgets();
+        return "滚动 " + (int) screen.scroll + "px";
+    }
+
     public static String setParam(String name, double value) {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
@@ -882,12 +1018,21 @@ public final class EditorScreen extends Screen {
                 return slider.describe();
             }
         }
-        CycleButton<Integer> cycle = screen.cycles.get(name.toLowerCase(java.util.Locale.ROOT));
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        // 造型/图元/朝向/光照/精灵都换成了芯片按钮，不再是 CycleButton，统一走 applyCycle
+        if (CHIP_KEYS.contains(key)) {
+            int index = (int) Math.round(value);
+            screen.applyCycle(key, index);
+            screen.scroll = 0;
+            screen.rebuildWidgets();
+            return key + " = " + index;
+        }
+        CycleButton<Integer> cycle = screen.cycles.get(key);
         if (cycle != null) {
             int index = (int) Math.round(value);
             cycle.setValue(index);
             // setValue 只写控件、不触发回调，所以这里要自己把状态同步过来
-            screen.applyCycle(name.toLowerCase(java.util.Locale.ROOT), index);
+            screen.applyCycle(key, index);
             return name + " = " + index;
         }
         return "没有这个参数：" + name;
