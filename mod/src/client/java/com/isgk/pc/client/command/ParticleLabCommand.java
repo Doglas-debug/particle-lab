@@ -1574,11 +1574,20 @@ public final class ParticleLabCommand {
     }
 
     /**
-     * 算这一组的球心。
+     * 面板要用的球心：与指令打出来的取景完全一致。
      *
-     * <p>没有原点时是原来那套取景（几何约束见 {@link #spawnShape} 的注释）；设了就原样用，
-     * 既不动视角也不抬高 —— 位置是人指定的，再动就成了「放在别处」。
+     * <p>存在的理由是「面板不该自己再算一遍」—— 一旦面板和 {@code engine ring} 各自推导
+     * 一次球心，同一个半径在两边就会落在不同地方，而这种偏差只有在两个都画出来时才发现。
+     * 返回 {@code null} 表示当前没有玩家/世界（面板在标题界面打开时），调用方直接跳过。
      */
+    public static Vec3 panelCenter(double radius) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) {
+            return null;
+        }
+        return spawnCenter(mc, radius);
+    }
+
     private static String centerNote(Minecraft mc, Vec3 center) {
         if (spawnOrigin != null) {
             return String.format("中心 %.1f,%.1f,%.1f", center.x, center.y, center.z);
@@ -1586,6 +1595,12 @@ public final class ParticleLabCommand {
         return "前方 " + String.format("%.1f", center.distanceTo(mc.player.getEyePosition())) + " 格";
     }
 
+    /**
+     * 算这一组的球心。
+     *
+     * <p>没有原点时是原来那套取景（几何约束见 {@link #spawnShape} 的注释）；设了就原样用，
+     * 既不动视角也不抬高 —— 位置是人指定的，再动就成了「放在别处」。
+     */
     private static Vec3 spawnCenter(Minecraft mc, double radius) {
         if (spawnOrigin != null) {
             return spawnOrigin;

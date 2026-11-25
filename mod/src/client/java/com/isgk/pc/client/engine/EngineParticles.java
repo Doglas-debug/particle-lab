@@ -105,6 +105,15 @@ public final class EngineParticles {
     }
 
     /**
+     * 脉动速度。补这个读口是为了让面板能「只改幅度、不动速度」——
+     * 没有它的话，界面上拖一次幅度滑杆就得把一个自己读不到的值写回去，
+     * 等于顺手把用户先前用 {@code engine pulse 0.3 0.2} 设的速度洗成默认值。
+     */
+    public static float pulseSpeed() {
+        return pulseSpeed;
+    }
+
+    /**
      * 脉动是「整体一起胀缩」还是「波纹沿形状跑」。
      *
      * <p>实测：波纹模式（相位 = 角度）在幅度 12% 时就把环带拉成一段段波浪，看着是坏了，
