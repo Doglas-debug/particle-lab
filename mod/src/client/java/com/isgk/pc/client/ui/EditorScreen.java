@@ -8,6 +8,7 @@ import com.isgk.pc.client.engine.EngineSprite;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -456,10 +457,71 @@ public final class EditorScreen extends Screen {
                 this.storeBox.setValue(Minecraft.getInstance().keyboardHandler.getClipboard());
             }
         }).bounds(left + PAD + bw + 6, y, bw, 20).build());
+        y += 26;
+
+        // 这一条是「面板 → 命令方块」的出口：不用新方块，原版命令方块就够。
+        this.addRenderableWidget(Button.builder(Component.literal("复制成命令方块指令"), b -> {
+            String cmd = batchCommand();
+            Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
+            if (this.storeBox != null) {
+                this.storeBox.setValue(cmd);
+            }
+        }).bounds(left + PAD, y, PANEL_W - PAD * 2, 20).build());
         y += 30;
 
-        line(left + PAD, y, "导出的十个键就能完整复现这一团：");
-        line(left + PAD, y + 11, "shape/prim/count/size/mode/light 与六个观感量");
+        line(left + PAD, y, "上一行粘进命令方块即可；原点写成方块处绝对坐标，");
+        line(left + PAD, y + 11, "所以每个客户端看到的位置一致（默认取景是每人一个）。");
+    }
+
+    /**
+     * 把当前面板参数编成一条能粘进命令方块的指令。
+     *
+     * <p>为什么走 {@code engine batch} 而不是逐条：{@code /particlex} 是纯客户端指令，
+     * 命令方块的指令表里根本没有它，必须经 {@code particlexs} 桥转发；而桥一次只转一条，
+     * 一整套参数放不下。{@code batch} 就是为这件事加的（19 §3.3）。
+     *
+     * <p>为什么原点写死成当前坐标：不写的话每个客户端按自己的「眼睛 + 视线」算球心，
+     * 同一串指令两个人执行得到两个地方 —— 命令方块要的是「就在这」。
+     *
+     * <p>最多 8 条（{@code BATCH_MAX}），所以挑最能决定观感的几条：原点、呼吸、脉动、
+     * 自转、亮度、色调、形状。贴图/拖影/像素上限这些进了游戏还能用指令补。
+     */
+    private String batchCommand() {
+        List<String> parts = new ArrayList<>();
+        Minecraft mc = this.minecraft;
+        if (mc != null && mc.player != null) {
+            BlockPos p = mc.player.blockPosition();
+            parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
+        }
+        float breathe = EngineParticles.breatheAmplitude();
+        if (breathe > 0.0f) {
+            parts.add("breathe " + Math.round(breathe * 100.0f));
+        }
+        float pulse = EngineParticles.pulseAmplitude();
+        if (pulse > 0.0f) {
+            parts.add("pulse " + Math.round(pulse * 100.0f) + " "
+                    + Math.round(EngineParticles.pulseSpeed() * 100.0f));
+        }
+        double spin = Math.toDegrees(EngineParticles.spinSpeed()) * 20.0;
+        if (Math.abs(spin) > 1e-6) {
+            parts.add("spin " + Math.round(spin));
+        }
+        parts.add("lum " + Math.round(EngineParticles.targetLuminance() * 100.0f));
+        if (Math.abs(EngineParticles.tintHue()) > 1e-6
+                || Math.abs(EngineParticles.tintSaturation() - 1.0f) > 1e-6) {
+            parts.add("color " + trim(EngineParticles.tintHue()) + " "
+                    + trim(EngineParticles.tintSaturation() * 100.0));
+        }
+
+        String shape = SHAPES[this.shapeIndex];
+        String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
+        parts.add(head + " " + this.count + " " + trim(this.sizeScale));
+
+        StringBuilder sb = new StringBuilder("particlexs run @p particlex engine batch");
+        for (String part : parts) {
+            sb.append(" \"").append(part).append('\"');
+        }
+        return sb.toString();
     }
 
     // ================================================================ 参数序列化（紧凑 键=值）
@@ -894,6 +956,15 @@ public final class EditorScreen extends Screen {
             return "?";
         }
         return SHAPES[screen.shapeIndex];
+    }
+
+    /** 当前参数编成的命令方块指令，供 {@code /particlex panel batch} 取用。 */
+    public static String batchCommandNow() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        return screen.batchCommand();
     }
 
     /** 导出当前参数的一整行 {@code 键=值}，供 {@code /particlex panel export} 回显。 */

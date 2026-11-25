@@ -375,6 +375,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("list").executes(ctx -> listPanelParams()))
                 .then(ClientCommands.literal("spawn").executes(ctx -> spawnFromPanel()))
                 .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
+                .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
                 .then(ClientCommands.literal("tab")
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                 .executes(ctx -> switchPanelTab(
@@ -449,6 +450,19 @@ public final class ParticleLabCommand {
             return 0;
         }
         ClientMessages.info("参数：" + screen.exportParamsNow());
+        return 1;
+    }
+
+    /** 把面板参数编成一条能粘进命令方块的指令并回显（同时放进剪贴板）。 */
+    private static int batchFromPanel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        String cmd = EditorScreen.batchCommandNow();
+        mc.keyboardHandler.setClipboard(cmd);
+        ClientMessages.info("命令方块指令（已复制）：" + cmd);
         return 1;
     }
 
