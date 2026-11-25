@@ -372,6 +372,13 @@ public final class ParticleLabCommand {
         return ClientCommands.literal("panel")
                 .executes(ctx -> openPanel())
                 .then(ClientCommands.literal("close").executes(ctx -> closePanel()))
+                .then(ClientCommands.literal("list").executes(ctx -> listPanelParams()))
+                .then(ClientCommands.literal("spawn").executes(ctx -> spawnFromPanel()))
+                .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
+                .then(ClientCommands.literal("tab")
+                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
+                                .executes(ctx -> switchPanelTab(
+                                        DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
                 .then(ClientCommands.argument("name", StringArgumentType.word())
                         .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg())
                                 .executes(ctx -> setPanelParam(
@@ -415,6 +422,44 @@ public final class ParticleLabCommand {
             return 0;
         }
         ClientMessages.info("滑杆：" + EditorScreen.setParam(name, value));
+        return 1;
+    }
+
+    private static int listPanelParams() {
+        ClientMessages.info("本轮参数：" + EditorScreen.listParams());
+        return 1;
+    }
+
+    /** 按面板当前参数铺一批 —— 等价于点面板上的「铺 / 重铺」。 */
+    private static int spawnFromPanel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        int n = screen.spawnNow();
+        ClientMessages.info("面板：铺了 " + n + " 颗（形状 " + screen.shapeLabel() + "）");
+        return n;
+    }
+
+    private static int exportPanelParams() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        ClientMessages.info("参数：" + screen.exportParamsNow());
+        return 1;
+    }
+
+    private static int switchPanelTab(int index) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        EditorScreen.switchTabFromCommand(index);
+        ClientMessages.info("面板页：" + screen.tabName());
         return 1;
     }
 
