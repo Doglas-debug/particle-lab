@@ -270,6 +270,48 @@ public final class EngineParticles {
 
     private static double spinSpeed = 0.0;
 
+    /**
+     * 四维形体的全局转角（弧度）。三轴各转一个「不可公度」的速度，所以整团不会周期性
+     * 回到同一姿势 —— 如果三轴速度相等，你会看到它转一会儿「弹回去」，很怪。
+     *
+     * <p>为什么是全局：一颗一累加的话转速会乘上粒子数（一万颗时一秒几十圈）。
+     * 转角在这里每 tick 推进一次，所有 4D 粒子共用。
+     */
+    private static double rot4dXw = 0.0;
+    private static double rot4dYw = 0.0;
+    private static double rot4dZw = 0.0;
+    /** 三个转角速度（弧度/tick）。与预览器 preview/sim.js 同值。 */
+    private static final double ROT4D_XW_SPEED = 0.0130;
+    private static final double ROT4D_YW_SPEED = 0.0091;
+    private static final double ROT4D_ZW_SPEED = 0.0053;
+    private static EnginePrims.Rot4d rot4dCache = EnginePrims.rot4d(0.0, 0.0, 0.0);
+
+    /** 由 ParticleRunner 每 tick 调一次：推进一步并刷新三角缓存。 */
+    public static void advance4d() {
+        rot4dXw += ROT4D_XW_SPEED;
+        rot4dYw += ROT4D_YW_SPEED;
+        rot4dZw += ROT4D_ZW_SPEED;
+        // 三个角都归到 [0, 2π)：不归的话跑几小时后 double 精度会掉，
+        // 而 cos/sin 本身是周期函数，归约不改变结果。
+        rot4dXw %= Math.PI * 2.0;
+        rot4dYw %= Math.PI * 2.0;
+        rot4dZw %= Math.PI * 2.0;
+        rot4dCache = EnginePrims.rot4d(rot4dXw, rot4dYw, rot4dZw);
+    }
+
+    /** 当前转角缓存。整团共用一份，逐颗 tick 只读不写。 */
+    public static EnginePrims.Rot4d rot4d() {
+        return rot4dCache;
+    }
+
+    /** 转角归零。预览器里「回 0」的语义，游戏端给测试用。 */
+    public static void reset4d() {
+        rot4dXw = 0.0;
+        rot4dYw = 0.0;
+        rot4dZw = 0.0;
+        rot4dCache = EnginePrims.rot4d(0.0, 0.0, 0.0);
+    }
+
     public static void setSpinSpeed(double value) {
         spinSpeed = Math.max(-0.5, Math.min(0.5, value));
     }
@@ -1078,12 +1120,20 @@ public final class EngineParticles {
                 if (basis != null) {
                     p.setSpinBasis(basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
                 }
-                // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
-                p.setSpin(center.x, center.y, center.z, rr,
-                        angle, spinSpeed * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
-                if (basis == null) {
-                    // 平面图元（basis != null）自带朝向基，不参与世界轴
-                    applySpinAxis(p);
+                EnginePrims.Poly4d poly = EnginePrims.poly4d(id);
+                if (poly != null) {
+                    // 四维形状：位置由每 tick 的投影决定，**不能**再走 setSpin ——
+                    // applySpin() 会每 tick 覆写 base，把 apply4d() 的结果冲掉，
+                    // 表现是「形状一动不动」。
+                    p.set4d(poly, (double) j / m, EnginePrims.jitter4d(j, baseSalt + s * 7),
+                            center.x, center.y, center.z, radius);
+                } else {
+                    // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
+                    p.setSpin(center.x, center.y, center.z, rr,
+                            angle, spinSpeed * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
+                    if (basis == null) {
+                        applySpinAxis(p);   // 平面图元（basis != null）自带朝向基，不参与世界轴
+                    }
                 }
                 p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
                 Minecraft.getInstance().particleEngine.add(p);
@@ -1126,7 +1176,12 @@ public final class EngineParticles {
             Map.entry("crystal", new PrimDef(new String[]{"cube", "tetra"},
                     new double[]{0.6, 0.4}, 0.012, AXIS_WORLD)),
             Map.entry("heart3d", new PrimDef(new String[]{"heart3d"}, new double[]{1.0}, 0.006, AXIS_WORLD)),
-            Map.entry("star3d", new PrimDef(new String[]{"star3d"}, new double[]{1.0}, 0.008, AXIS_WORLD)));
+            Map.entry("star3d", new PrimDef(new String[]{"star3d"}, new double[]{1.0}, 0.008, AXIS_WORLD)),
+            // 四维形状：自转由 EngineParticles.advance4d() 的全局转角负责，
+            // 所以 spin 字段填 0（虽然它本来也没人读，见 PrimDef 的注释）。
+            Map.entry("tesseract", new PrimDef(new String[]{"tesseract"}, new double[]{1.0}, 0.0, AXIS_WORLD)),
+            Map.entry("cell16", new PrimDef(new String[]{"cell16"}, new double[]{1.0}, 0.0, AXIS_WORLD)),
+            Map.entry("cell24", new PrimDef(new String[]{"cell24"}, new double[]{1.0}, 0.0, AXIS_WORLD)));
 
     /**
      * 每种形状一个基准 salt：共用一条哈希序列的话，十种形状的抖动与厚度会一模一样
@@ -1136,7 +1191,8 @@ public final class EngineParticles {
             Map.entry("circle", 300), Map.entry("triangle", 310), Map.entry("pentagon", 320),
             Map.entry("sine", 330), Map.entry("cube", 340), Map.entry("tetra", 350),
             Map.entry("torus", 360), Map.entry("ball", 370), Map.entry("wave", 380),
-            Map.entry("crystal", 390), Map.entry("heart3d", 400), Map.entry("star3d", 410));
+            Map.entry("crystal", 390), Map.entry("heart3d", 400), Map.entry("star3d", 410),
+            Map.entry("tesseract", 420), Map.entry("cell16", 430), Map.entry("cell24", 440));
 
     /**
      * 尺寸相对 0.062 的倍率，与 {@code preview/forces.js} 的 {@code SIZE_BY_KIND}
@@ -1147,7 +1203,9 @@ public final class EngineParticles {
             Map.entry("sine", 0.714f), Map.entry("cube", 0.714f), Map.entry("tetra", 0.714f),
             Map.entry("torus", 0.643f), Map.entry("ball", 0.857f), Map.entry("wave", 0.786f),
             Map.entry("crystal", 0.714f),
-            Map.entry("heart3d", 0.714f), Map.entry("star3d", 0.714f));
+            Map.entry("heart3d", 0.714f), Map.entry("star3d", 0.714f),
+            // 四维线框密度更高（24-cell 96 条棱），点再小一点才不糊成实心。
+            Map.entry("tesseract", 0.686f), Map.entry("cell16", 0.686f), Map.entry("cell24", 0.600f));
 
     // ------------------------------------------------------------------ 命名分组
 

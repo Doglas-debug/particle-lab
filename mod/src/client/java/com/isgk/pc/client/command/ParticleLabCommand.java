@@ -1530,6 +1530,9 @@ public final class ParticleLabCommand {
             case "crystal" -> "水晶（立方体 60% + 三棱锥 40%，自转）";
             case "heart3d" -> "立体心形（心形垫，沿 z 鼓起，自转）";
             case "star3d" -> "立体星形（五角星挤出成宝石，自转）";
+            case "tesseract" -> "超立方体（16 顶点 / 32 棱，四维旋转投影）";
+            case "cell16" -> "十六胞体（8 顶点 / 24 棱，四维旋转投影）";
+            case "cell24" -> "二十四胞体（24 顶点 / 96 棱，四维旋转投影）";
             default -> kind;
         };
     }

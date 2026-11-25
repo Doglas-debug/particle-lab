@@ -4,6 +4,7 @@ import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleLabClientNet;
 import com.isgk.pc.client.IColorAccess;
 import com.isgk.pc.client.IParticle;
+import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.particle.ParticleSpec;
 import com.isgk.pc.expr.ClassExpression;
 import com.isgk.pc.expr.ExpressionUtil;
@@ -48,6 +49,8 @@ public final class ParticleRunner {
 
     /** 由 ClientTickEvents 调用：跑掉上一刻排进来的任务。 */
     public static void onStartTick() {
+        // 四维形体的转角是全局的，必须在这里推进一步：放进逐颗 tick 会乘上粒子数。
+        EngineParticles.advance4d();
         runQueue(TICK_START);
     }
 

@@ -193,6 +193,25 @@ public class EngineParticle extends Particle {
     private boolean hasOrbit;
     private float pulsePhase;
 
+    /**
+     * 四维形体的顶点/棱表。非 null 时每 tick 自己算投影位置，与 {@link #spinning}、
+     * {@link #hasOrbit} 互斥（见 {@link #tick()}）。
+     *
+     * <p>存的是「取点参数」而不是四维坐标：一颗多 4 个 double，十万颗就是 3.2 MB，
+     * 而形状是静态的，每 tick 现算比存着更省。
+     */
+    private EnginePrims.Poly4d shape4d;
+    /** 在整条棱上的归一化位置 [0,1)，{@code wire4d} 用它取点。 */
+    private double shape4dPick;
+    /** 生成时算好的抖动偏移，必须原样保留 —— 每 tick 重投影时已经没有索引可以重算了。 */
+    private double shape4dJitter;
+    /** 环心。投影结果是相对中心的偏移，加上它才是世界坐标。 */
+    private double center4dX;
+    private double center4dY;
+    private double center4dZ;
+    /** 四维半径（与生成时的 radius 一致）。 */
+    private double radius4d;
+
     // ------------------------------------------------------------------ P5 力场
 
     /**
@@ -1208,6 +1227,59 @@ public class EngineParticle extends Particle {
         this.baseZ = this.spinCenterZ + this.spinAZ * this.spinHeight + this.spinUZ * c + this.spinVZ * s;
     }
 
+    /**
+     * 设成四维形体。**不要**再调 {@link #setSpin} —— {@code applySpin()} 会每 tick
+     * 覆写 base，把 {@link #apply4d()} 写下的投影结果冲掉，表现为「形状根本不转」。
+     *
+     * @param pick   在整条棱上的归一化位置 [0,1)，由调用方按 i/n 算好
+     * @param jitter 生成时算好的抖动，见 {@link EnginePrims#jitter4d(int, int)}
+     */
+    public void set4d(EnginePrims.Poly4d shape, double pick, double jitter,
+                      double centerX, double centerY, double centerZ, double radius) {
+        this.shape4d = shape;
+        this.shape4dPick = pick;
+        this.shape4dJitter = jitter;
+        this.center4dX = centerX;
+        this.center4dY = centerY;
+        this.center4dZ = centerZ;
+        this.radius4d = radius;
+        this.spinning = false;
+        this.hasOrbit = false;
+        this.apply4d();
+    }
+
+    /** 是否四维形体。 */
+    public boolean is4d() {
+        return this.shape4d != null;
+    }
+
+    private static final double[] SHAPE4D_TMP = new double[4];
+    private static final double[] SHAPE4D_OUT = new double[3];
+
+    /**
+     * 按当前全局转角把四维点投到三维，写 base。
+     *
+     * <p>转角来自 {@link EngineParticles#rot4d()} 的全局缓存 —— 绝不能在这里自己累加，
+     * 那样转速会乘上粒子数（一万颗时一秒钟转几十圈）。
+     */
+    private void apply4d() {
+        if (this.shape4d == null) {
+            return;
+        }
+        double radius = this.radius4d;
+        if (this.pulseAmp > 0.0f) {
+            // 与 applySpin 同一套脉动语义：相位沿角度错开 = 一圈波纹在形状上跑
+            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
+            radius *= 1.0 + (double) this.pulseAmp * wave;
+        }
+        EnginePrims.wire4d(this.shape4d, this.shape4dPick, this.shape4dJitter, SHAPE4D_TMP);
+        EnginePrims.project4d(SHAPE4D_TMP[0], SHAPE4D_TMP[1], SHAPE4D_TMP[2], SHAPE4D_TMP[3],
+                EngineParticles.rot4d(), EnginePrims.PERSP4D, radius, SHAPE4D_OUT);
+        this.baseX = this.center4dX + SHAPE4D_OUT[0];
+        this.baseY = this.center4dY + SHAPE4D_OUT[1];
+        this.baseZ = this.center4dZ + SHAPE4D_OUT[2];
+    }
+
     /** 给公转加脉动：半径按正弦起伏，相位由形状自己给，做出「波纹一圈圈跑」的感觉。 */
     public void setPulse(float amplitude, float speed, float phase) {
         this.pulseAmp = amplitude;
@@ -1279,7 +1351,12 @@ public class EngineParticle extends Particle {
         // 但我们把速度全置 0 且 lifetime 顶到 MAX_VALUE，所以它实际上什么都不做。
         super.tick();
         this.roll += this.rollSpeed;
-        if (this.spinning) {
+        if (this.shape4d != null) {
+            // 四维形体走自己的分支：位置完全由投影决定。
+            // set4d 已经把 spinning/hasOrbit 置 false，这里显式写出来是为了让
+            // 「四维」在代码里看得见，而不是靠两个 false 隐式表达。
+            this.apply4d();
+        } else if (this.spinning) {
             this.spinAngle += this.spinSpeed;
             this.applySpin();
         } else if (this.hasOrbit) {
@@ -1311,7 +1388,7 @@ public class EngineParticle extends Particle {
             this.stepForces();
         }
         if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit
-                || this.waveAccel != 0.0 || this.collideOn) {
+                || this.shape4d != null || this.waveAccel != 0.0 || this.collideOn) {
             // 有涡流时用旋转后的基准（涡流转的是基准，不是偏移，理由见 updateVortex）。
             // 没有涡流时必须读 base：自转/轨道每 tick 重写 base，而 rotBase 只在
             // stepForces 里同步 —— 只开自转、不开涡流时 stepForces 根本不跑，
