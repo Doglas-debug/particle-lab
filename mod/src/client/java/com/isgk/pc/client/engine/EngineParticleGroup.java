@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.ParticleGroup;
@@ -29,11 +31,24 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     /** 当前实例。原版一个 render type 对应一个组，所以单例足够；只用于查询计数与清空。 */
     private static EngineParticleGroup current;
 
+    /**
+     * 建这个组时所在的存档实例。
+     *
+     * <p>为什么要记：切存档 / 跨维度时 {@code ParticleEngine.setLevel()} 会调
+     * {@code clearParticles()}，而那是把 {@code particles} 这张 <b>Map</b> 整个 clear 掉 ——
+     * 组对象被丢弃，可它自己的 {@code particles} 队列、以及我们这里的静态 {@code current}
+     * 都还活着。于是切完维度后 {@code countManaged()} 一直返回上一个世界那批的颗数，
+     * 而 {@code /stats} 里原版的 {@code EG} 已经是 0。实测：主世界铺 100 颗 → 切下界 →
+     * 切回主世界，三次读到的都是 100；随手再铺 5 颗（新建了组实例）才变成 5。
+     */
+    private static ClientLevel boundLevel;
+
     private final EngineParticleRenderState renderState = new EngineParticleRenderState();
 
     public EngineParticleGroup(ParticleEngine engine) {
         super(engine);
         current = this;
+        boundLevel = Minecraft.getInstance().level;
     }
 
     /** 调试用：本组粒子的世界坐标包围盒（排版问题只能靠实测坐标定位，别靠截图猜）。 */
@@ -48,6 +63,9 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
         double mnY = Double.MAX_VALUE, mxY = -Double.MAX_VALUE;
         double mnZ = Double.MAX_VALUE, mxZ = -Double.MAX_VALUE;
         for (EngineParticle p : this.particles) {
+            if (!p.isAlive()) {
+                continue;
+            }
             if (group != null && !p.groupName().equals(group)) {
                 continue;
             }
@@ -91,6 +109,18 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     }
 
     public static EngineParticleGroup current() {
+        if (current == null) {
+            return null;
+        }
+        if (Minecraft.getInstance().level != boundLevel) {
+            // 组已经被原版丢掉了（切存档 / 跨维度）。把残留队列放掉再返回 null ——
+            // 这批粒子既不会被 tick 也不会被渲染，却一直算进 countManaged()，
+            // 而且会一直占着内存。不清掉的话「清空全部」也会报一个假的颗数。
+            current.particles.clear();
+            current = null;
+            boundLevel = null;
+            return null;
+        }
         return current;
     }
 
@@ -113,7 +143,7 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     public int forEachIn(String group, java.util.function.Consumer<EngineParticle> action) {
         int n = 0;
         for (EngineParticle particle : this.particles) {
-            if (!particle.groupName().equals(group)) {
+            if (!particle.isAlive() || !particle.groupName().equals(group)) {
                 continue;
             }
             action.accept(particle);
@@ -126,7 +156,7 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     public int sizeIn(String group) {
         int n = 0;
         for (EngineParticle particle : this.particles) {
-            if (particle.groupName().equals(group)) {
+            if (particle.isAlive() && particle.groupName().equals(group)) {
                 n++;
             }
         }
@@ -137,6 +167,9 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     public int clearGroup(String group) {
         int n = 0;
         for (EngineParticle particle : this.particles) {
+            if (!particle.isAlive()) {
+                continue;
+            }
             if (group != null && !particle.groupName().equals(group)) {
                 continue;
             }
@@ -150,6 +183,9 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     public java.util.Map<String, Integer> groupCounts() {
         java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
         for (EngineParticle particle : this.particles) {
+            if (!particle.isAlive()) {
+                continue;
+            }
             out.merge(particle.groupName(), 1, Integer::sum);
         }
         return out;
@@ -169,9 +205,13 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
      * 而在这里直接 clear 队列，等于在别人迭代到一半时抽走元素。
      */
     public int clearAll() {
-        int n = this.particles.size();
+        int n = 0;
         for (EngineParticle particle : this.particles) {
+            if (!particle.isAlive()) {
+                continue;
+            }
             particle.remove();
+            n++;
         }
         return n;
     }
