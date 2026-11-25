@@ -31,6 +31,7 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.commands.CommandBuildContext;
@@ -769,7 +770,11 @@ public final class ParticleLabCommand {
                                     }
                                     // 吸引点放在视线前方 6 格：放在玩家脚下的话，
                                     // 所有粒子都往脚下掉，看起来只是"重力大了一点"，看不出是中心。
-                                    Vec3 center = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+                                    // 设了生成原点就用它：命令方块 / 桥的场景里「引力点」要固定在方块那，
+                                    // 而不是每个客户端按自己的视线各算一个。
+                                    Vec3 center = spawnOrigin != null
+                                            ? spawnOrigin
+                                            : mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
                                     EngineParticles.setAttractorCapture(
                                             DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0));
                                     int n = EngineParticles.applyAttractor(center, strength);
@@ -1185,6 +1190,36 @@ public final class ParticleLabCommand {
                             return 1;
                         }));
 
+        LiteralArgumentBuilder<FabricClientCommandSource> origin =
+                ClientCommands.literal("origin")
+                        .executes(ctx -> showOrigin())
+                        .then(ClientCommands.literal("off").executes(ctx -> setOrigin(null)))
+                        .then(ClientCommands.argument("pos", ClientVec3Argument.vec3())
+                                .executes(ctx -> setOrigin(ClientVec3Argument.resolve(ctx, "pos"))));
+
+        // 一条指令跑一串子命令，给命令方块与桥用：
+        //   /particlex engine batch "origin 100 64 200" "breathe 0.12 0.3" "ring 400 3"
+        // 用带引号的字符串而不是「分号分隔」：分号在表达式里是合法的语句分隔符
+        // （`vx=0.1;vy=0.2`），拿它当分隔符迟早会切开一条合法表达式，而且切开之后
+        // 不报错、只是少跑半句，属于最难查的一类错。引号里空格、分号、竖线都不用转义。
+        LiteralArgumentBuilder<FabricClientCommandSource> batch = ClientCommands.literal("batch")
+                .executes(ctx -> {
+                    ClientMessages.warn("用法：engine batch \"子命令1\" [\"子命令2\" ...]，最多 " + BATCH_MAX + " 条。");
+                    return 0;
+                });
+        RequiredArgumentBuilder<FabricClientCommandSource, String> batchArg = null;
+        for (int k = BATCH_MAX; k >= 1; k--) {
+            final int depth = k;
+            RequiredArgumentBuilder<FabricClientCommandSource, String> arg =
+                    ClientCommands.argument("cmd" + k, StringArgumentType.string());
+            arg.executes(ctx -> runBatch(ctx, depth));
+            if (batchArg != null) {
+                arg.then(batchArg);
+            }
+            batchArg = arg;
+        }
+        batch.then(batchArg);
+
         LiteralArgumentBuilder<FabricClientCommandSource> nodepth =
                 ClientCommands.literal("nodepth")
                         .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
@@ -1197,7 +1232,8 @@ public final class ParticleLabCommand {
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                 .then(axis).then(orient).then(spin).then(color).then(forces)
-                .then(life).then(expr).then(nodepth).then(collide).then(prim).then(probe);
+                .then(life).then(expr).then(nodepth).then(collide).then(prim)
+                .then(origin).then(batch).then(probe);
     }
 
     /**
@@ -1491,6 +1527,132 @@ public final class ParticleLabCommand {
      * <p>摆位与 {@code spawnShape} 一致：先拉平俯仰、取前方 3.2R、抬高 0.90R，
      * 但自转速度由形状自己定（立体转、平面不转），所以不在这里传 speed。
      */
+    // ------------------------------------------------------------------ 生成原点与批量执行
+
+    /** {@code batch} 一条指令最多带几条子命令。8 条够覆盖「原点 + 呼吸 + 脉动 + 造型 + 外观 + 表达式」。 */
+    private static final int BATCH_MAX = 8;
+
+    /** batch 正在执行：不允许嵌套，否则「哪一条失败」会指到内层去。 */
+    private static boolean batchRunning;
+
+    /**
+     * 生成原点。{@code null} = 沿用「眼睛 + 视线」的默认取景。
+     *
+     * <p>为什么需要它：默认那套取景是相对玩家眼睛算的 —— 距离 3.2R、抬高 0.9R、还要先把
+     * 俯仰拉平。结果就是「同一串指令，两个人执行得到两个地方」。命令方块、{@code particlexs}
+     * 桥、以后的编辑面板都需要一个写死在空间里的位置，否则没法描述「把环带放在这个角落」。
+     *
+     * <p>设了原点之后 {@code ring / spiral / nebula / heart / star / prim / spawn} 的球心
+     * 直接就是它，{@code attract} 的引力点也改用它。<b>并且不再抬高 0.9R</b> ——
+     * 那个抬高是为了让默认取景的形状不入地；位置由人写死之后再抬，就是「我放在这」变成
+     * 「我放在这偏上两格」。
+     */
+    private static Vec3 spawnOrigin;
+
+    private static int setOrigin(Vec3 pos) {
+        spawnOrigin = pos;
+        if (pos == null) {
+            ClientMessages.info("自研引擎：生成原点已关闭，回到「眼睛 + 视线 × 3.2R，抬高 0.9R」取景。");
+        } else {
+            ClientMessages.info("自研引擎：生成原点 "
+                    + String.format("%.2f,%.2f,%.2f", pos.x, pos.y, pos.z)
+                    + "（ring / spiral / nebula / heart / star / prim / spawn 的球心，也是 attract 的引力点；"
+                    + "不再自动抬高，`engine origin off` 关掉）");
+        }
+        return 1;
+    }
+
+    private static int showOrigin() {
+        if (spawnOrigin == null) {
+            ClientMessages.info("自研引擎：没设生成原点，生成按「眼睛 + 视线 × 3.2R，抬高 0.9R」。");
+        } else {
+            ClientMessages.info("自研引擎：生成原点 "
+                    + String.format("%.2f,%.2f,%.2f", spawnOrigin.x, spawnOrigin.y, spawnOrigin.z)
+                    + "，`engine origin off` 关掉。");
+        }
+        return 1;
+    }
+
+    /**
+     * 算这一组的球心。
+     *
+     * <p>没有原点时是原来那套取景（几何约束见 {@link #spawnShape} 的注释）；设了就原样用，
+     * 既不动视角也不抬高 —— 位置是人指定的，再动就成了「放在别处」。
+     */
+    private static String centerNote(Minecraft mc, Vec3 center) {
+        if (spawnOrigin != null) {
+            return String.format("中心 %.1f,%.1f,%.1f", center.x, center.y, center.z);
+        }
+        return "前方 " + String.format("%.1f", center.distanceTo(mc.player.getEyePosition())) + " 格";
+    }
+
+    private static Vec3 spawnCenter(Minecraft mc, double radius) {
+        if (spawnOrigin != null) {
+            return spawnOrigin;
+        }
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
+        double distance = radius * 3.2;
+        return mc.player.getEyePosition()
+                .add(mc.player.getLookAngle().scale(distance))
+                .add(0.0, radius * 0.90, 0.0);
+    }
+
+    /**
+     * 跑 {@code batch "..." "..."} 里的一串子命令。
+     *
+     * <p>每个片段交给 {@link ClientCommandInternals#executeCommand} 解析，走的是与玩家逐条敲
+     * 完全相同的那张命令表 —— 语法错误会按原样进聊天栏（带 {@code <--[HERE]} 的位置提示），
+     * 不需要在这里再写一套错误文案。
+     *
+     * <p>前缀可以省：{@code "ring 400 3"} 会自动补成 {@code particlex engine ring 400 3}；
+     * 想跑引擎之外的指令就写全（{@code "particlex clear-particle"}）。
+     */
+    private static int runBatch(CommandContext<FabricClientCommandSource> ctx, int count) {
+        if (batchRunning) {
+            ClientMessages.warn("batch 里不能再套 batch。");
+            return 0;
+        }
+        List<String> parts = new ArrayList<>();
+        for (int k = 1; k <= count; k++) {
+            String piece = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "cmd" + k);
+            if (piece != null && !piece.trim().isEmpty()) {
+                parts.add(piece);
+            }
+        }
+        if (parts.isEmpty()) {
+            ClientMessages.warn("batch 需要至少一条子命令。");
+            return 0;
+        }
+        FabricClientCommandSource source = ctx.getSource();
+        batchRunning = true;
+        int ran = 0;
+        try {
+            for (int k = 0; k < parts.size(); k++) {
+                String fragment = parts.get(k).trim();
+                while (fragment.startsWith("/")) {
+                    fragment = fragment.substring(1).trim();
+                }
+                if (fragment.isEmpty()) {
+                    continue;
+                }
+                String full = fragment.startsWith("particlex ")
+                        ? fragment
+                        : "particlex engine " + fragment;
+                if (ClientCommandInternals.executeCommand(full, source, null)) {
+                    ran++;
+                } else {
+                    ClientMessages.warn("batch 第 " + (k + 1) + " 条没跑成（后面的不再执行）：" + fragment);
+                    break;
+                }
+            }
+        } finally {
+            batchRunning = false;
+        }
+        ClientMessages.info("自研引擎：batch 执行了 " + ran + "/" + parts.size() + " 条。");
+        return ran;
+    }
+
     private static int spawnPrim(String kind, int count, double sizeScale) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
@@ -1498,20 +1660,15 @@ public final class ParticleLabCommand {
             return 0;
         }
         double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
-        mc.player.setXRot(0.0f);
-        mc.player.setOldPosAndRot();
-        double distance = radius * 3.2;
-        Vec3 center = mc.player.getEyePosition()
-                .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 0.90, 0.0);
+        Vec3 center = spawnCenter(mc, radius);
         int spawned = EngineParticles.spawnPrim(mc.level, center, radius, count, kind,
                 EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL);
         if (spawned == 0) {
             ClientMessages.warn("未知的图元形状：" + kind);
             return 0;
         }
-        ClientMessages.info("自研引擎：" + primName(kind) + " 前方 " + String.format("%.1f", distance)
-                + " 格 " + spawned + " 颗，半径 " + String.format("%.1f", radius)
+        ClientMessages.info("自研引擎：" + primName(kind) + " " + centerNote(mc, center)
+                + " " + spawned + " 颗，半径 " + String.format("%.1f", radius)
                 + "，大小 x" + sizeScale + "，图集 " + EngineParticles.spriteKey());
         return spawned;
     }
@@ -1554,12 +1711,7 @@ public final class ParticleLabCommand {
         // 先把俯仰拉平：上一组形状留在地上的视角经常是俯视 20°~30°，
         // 此时"前方"直接钻到地下，抬高 0.9R 也补不回来（实测中心落在地面以下 5.6 格）。
         // 只改 pitch 不改 yaw —— 朝哪个方向放是随玩家意的，但必须水平看过去。
-        mc.player.setXRot(0.0f);
-        mc.player.setOldPosAndRot();
-        double distance = radius * 3.2;
-        Vec3 center = mc.player.getEyePosition()
-                .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 0.90, 0.0);
+        Vec3 center = spawnCenter(mc, radius);
         int spawned = switch (kind) {
             // 转速统一走全局设置：以前每种造型写死各自的数，换形状就变转速、而且改不了。
             case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, count,
@@ -1585,7 +1737,7 @@ public final class ParticleLabCommand {
                     case "heart" -> "心形";
                     case "star" -> "星形（" + Math.max(3, turns) + " 角）";
                     default -> "星云";
-                } + " 前方 " + String.format("%.1f", distance) + " 格 " + spawned
+                } + " " + centerNote(mc, center) + " " + spawned
                 + " 颗，半径 " + String.format("%.1f", radius)
                 + "，大小 x" + sizeScale + "，图集 " + EngineParticles.spriteKey());
         return spawned;
@@ -1606,14 +1758,9 @@ public final class ParticleLabCommand {
         // 和形状同一套取景规则（见 spawnShape）：拉平俯仰、3.2R 距离、抬高 0.9R。
         // 之前只有"前方 3.2R"没有抬高，俯视 20° 时球心直接落到地面以下，
         // 屏幕上只剩顶上薄薄一层壳 —— 看起来像"球消失了"，其实是埋在地里。
-        mc.player.setXRot(0.0f);
-        mc.player.setOldPosAndRot();
-        double distance = radius * 3.2;
-        Vec3 center = mc.player.getEyePosition()
-                .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 0.90, 0.0);
+        Vec3 center = spawnCenter(mc, radius);
         int spawned = EngineParticles.spawnShell(mc.level, center, radius, count, mode, sizeScale, lightMode);
-        ClientMessages.info("自研引擎：前方 " + String.format("%.1f", distance) + " 格铺了 " + spawned
+        ClientMessages.info("自研引擎：" + centerNote(mc, center) + " 铺了 " + spawned
                 + " 颗，半径 " + String.format("%.1f", radius) + "（mode="
                 + switch (mode) {
                     case EngineParticles.MODE_UPRIGHT -> "竖立";
