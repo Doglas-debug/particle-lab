@@ -218,11 +218,13 @@ function quiet(sim) {
     const sim = quiet(makeSim(kind, 900));
     const out = toEngineCommands(captureState({ sim, shapeKind: kind, count: 900, radius: 9, view }));
     const prims = out.lines.filter((l) => /engine prim /.test(l));
-    row(`${kind} 不导出游戏端不认识的形状名`,
-      prims.length === 1 && !prims[0].includes(kind), prims.join(' | '));
-    row(`${kind} 用 cube 近似导出`, prims.length === 1 && /engine prim cube /.test(prims[0]), prims[0]);
-    row(`${kind} 给出「四维形体游戏端没有」的说明`,
-      out.warnings.some((w) => w.includes('四维') && w.includes('cube')));
+    // 2026-11-25 起游戏端有这三种（EnginePrims.buildTesseract / buildCell16 / buildCell24），
+    // 所以契约反过来了：必须原样导出，绝不能退回 cube 近似。
+    row(`${kind} 原样导出成 prim ${kind}`,
+      prims.length === 1 && prims[0].includes(`engine prim ${kind} `), prims.join(' | '));
+    row(`${kind} 不退回 cube 近似`, !out.lines.some((l) => /engine prim cube /.test(l)));
+    row(`${kind} 说明转角速度与投影距离在游戏端不可调`,
+      out.warnings.some((w) => w.includes('四维转角速度')));
   }
   const cube = quiet(makeSim('cube', 900));
   const cubeOut = toEngineCommands(captureState({ sim: cube, shapeKind: 'cube', count: 900, radius: 9, view }));

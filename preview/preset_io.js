@@ -396,15 +396,14 @@ export function toEngineCommands(raw) {
     if (Math.abs(sizeClamped - size) > 1e-6) {
       warnings.push(`半径 ${fmt(st.radius)} 在游戏端表达不出来，size 夹到 ${fmt(sizeClamped)}`);
     }
+    cmd(`prim ${st.shape} ${st.count} ${fmt(sizeClamped)}`);
     if (isShape4d(st.shape)) {
-      // 游戏端没有四维顶点表，`prim tesseract` 会直接被拒（"未知的图元形状"），
-      // 后面所有命令照跑但场上什么都没有 —— 那种沉默比报错更糟。
-      // 用 cube 近似：4D 线框投影下来本来就是一个立方体轮廓，至少形状对得上。
-      warnings.push(`${st.shape} 是四维形体，游戏端没有它 —— 这里用 cube 近似导出。`
-        + '想看真正的四维转动只能在预览器里（它每 tick 在 4D 里转完再投影）');
-      cmd(`prim cube ${st.count} ${fmt(clamp(size * 1.6, 0.05, 64))}`);
-    } else {
-      cmd(`prim ${st.shape} ${st.count} ${fmt(sizeClamped)}`);
+      // 形状本身能带过去（2026-11-25 起游戏端有 tesseract / cell16 / cell24），
+      // 但「转多快、转不转、投影多远」这三样在游戏端是全局写死的，
+      // 预览器里能调、命令里写不了 —— 不说清楚的话，导入后会觉得「设置丢了」。
+      warnings.push(`${st.shape} 的四维转角速度、转动开关、投影距离在游戏端是全局固定的`
+        + '（0.0130/0.0091/0.0053 rad/tick，persp 3.0），这里只导出形状与大小。'
+        + '想换转速或投影距离只能在预览器里看');
     }
   }
 

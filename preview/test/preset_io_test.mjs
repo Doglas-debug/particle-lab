@@ -344,6 +344,28 @@ const makeView = () => ({ pixelRatio: 1, maxPixel: 24, atten: 40, sizeMul: 1.8, 
   row('代表形状各自映射到正确的命令', bad.length === 0, bad.join(' | ') || '全部对上');
 }
 
+// ---------------------------------------------------------------- 四维形状能带进游戏
+{
+  // 2026-11-25 起游戏端有 tesseract / cell16 / cell24（EnginePrims.buildTesseract 等）。
+  // 这条判据盯的是「导出时别再退回 cube 近似」—— 那会让形状在游戏里变成另一个东西。
+  const bad = [];
+  for (const shape of ['tesseract', 'cell16', 'cell24']) {
+    const st = normalize({ shape, count: 500, radius: 9 });
+    const { lines, warnings } = toEngineCommands(st);
+    const shapeLine = lines.find((l) => /engine (spawn|ring|spiral|nebula|heart|star|prim) /.test(l));
+    if (!shapeLine || !shapeLine.startsWith(`particlex engine prim ${shape} `)) {
+      bad.push(`${shape} → ${shapeLine || '(无)'}`);
+    }
+    if (lines.some((l) => l.includes('prim cube'))) {
+      bad.push(`${shape} 退回了 cube 近似`);
+    }
+    if (!warnings.some((w) => w.includes('四维转角速度'))) {
+      bad.push(`${shape} 没有说明转角不可调`);
+    }
+  }
+  row('四维形状原样导出成 prim <shape>，不退化成 cube', bad.length === 0, bad.join(' | ') || '三种都对');
+}
+
 // ---------------------------------------------------------------- 解析的容错
 {
   const a = parseEngineCommands('/particlex engine gravity 0.1\nparticlex engine drag 0.9\nengine wind 0.01 0 0');
