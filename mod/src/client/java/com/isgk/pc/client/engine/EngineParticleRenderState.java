@@ -435,6 +435,10 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
                 : p.alphaValue();
         // 生命周期曲线的 alpha 乘子：与上面的来源相乘，不替换任何一方。
         a *= p.lifeAlpha();
+        // 显示距离的淡出：engine range 的 near..far 之间线性降到 0。
+        // 乘子而不是替换，与上面几条同一个理由 —— 想让远处"先变淡再消失"，
+        // 不然 64 格那条线上会看到整片粒子一起啪地没有。
+        a *= clamp01(p.rangeFade());
         // 距离衰减：远处的光点不该和眼前的一样亮，否则加法混合下前后关系就没了。
         a *= depthAtten((float) depth);
         // 按屏幕覆盖率淡出（取代原来的按距离淡出）。

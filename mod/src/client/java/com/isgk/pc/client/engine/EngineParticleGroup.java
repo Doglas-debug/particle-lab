@@ -284,6 +284,11 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
             if (!frustum.pointInFrustum(particle.xPos(), particle.yPos(), particle.zPos())) {
                 continue;
             }
+            // 显示距离挂起的不进列表：它们这一 tick 没有推进，位置停在原地，
+            // 照常提交只会白白展开顶点、再被深度测试揉成一团看不出来的东西。
+            if (particle.isSuspended()) {
+                continue;
+            }
             visible.add(particle);
         }
         this.renderState.capture(visible, camera, partialTickTime);

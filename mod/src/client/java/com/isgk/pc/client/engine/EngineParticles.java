@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -432,6 +433,106 @@ public final class EngineParticles {
     // 吸引点是唯一的例外：世界坐标里的一个点当默认值会立刻过期（人一走开就吸到别处）。
     // 默认吸引点的中心取**这一批粒子的生成中心**，也就是「吸向形状中心」——
     // 环带会一边转一边往里塌，这才是引力在预览里该有的样子。
+    /**
+     * 相机位置，每 tick 由 {@code ParticleRunner.onStartTick()} 更新一次。
+     *
+     * <p>不在逐颗 tick 里去读 {@code Minecraft.getInstance()}：一万颗粒子一 tick 就是一万次
+     * 静态调用加一次 {@code getEyePosition()} 的分量计算，而这个值一 tick 只变一次。
+     */
+    private static double viewX;
+    private static double viewY;
+    private static double viewZ;
+    private static boolean viewValid;
+
+    /** 分组名 → {near, far}。没记过的分组等于没设显示距离。 */
+    private static final Map<String, double[]> RANGE_BY_GROUP = new HashMap<>();
+
+    /** 由 {@code ParticleRunner.onStartTick()} 每 tick 调一次。 */
+    public static void updateViewPoint() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            viewValid = false;
+            return;
+        }
+        Vec3 eye = mc.player.getEyePosition();
+        viewX = eye.x;
+        viewY = eye.y;
+        viewZ = eye.z;
+        viewValid = true;
+    }
+
+    /** 到相机位置的平方距离。没有相机（单人读档的那一瞬）时返回 0，等于不挂起。 */
+    public static double viewDistanceSq(double x, double y, double z) {
+        if (!viewValid) {
+            return 0.0;
+        }
+        double dx = x - viewX;
+        double dy = y - viewY;
+        double dz = z - viewZ;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    /**
+     * 给当前分组设显示距离，并立刻作用到它已有的粒子。
+     *
+     * <p>{@code near <= 0 && far <= 0} 等于关闭。{@code far <= near} 时按 {@code near * 1.25}
+     * 补一个淡出带 —— 没有带子就是硬切，玩家走两步整团会闪一下。
+     *
+     * @return 作用到的颗数
+     */
+    public static int applyRange(double near, double far) {
+        return applyRangeFor(currentGroup == null ? "default" : currentGroup, near, far);
+    }
+
+    /**
+     * 给<b>指定分组</b>设显示距离。
+     *
+     * <p>为什么要有这个重载：面板有自己的组名（{@code panel}），而「当前组」是客户端的一个
+     * 全局状态 —— 面板开着的时候它可能还停在别处。只给 applyRange 的话，面板写进 A 组、
+     * 自己再从 B 组读回来永远是 0（实测就是这样，滑杆显示 24 格，导出的却是 0）。
+     */
+    public static int applyRangeFor(String group, double near, double far) {
+        if (near <= 0.0 && far <= 0.0) {
+            RANGE_BY_GROUP.remove(group);
+        } else {
+            double hi = far > near ? far : near * 1.25;
+            RANGE_BY_GROUP.put(group, new double[]{near, hi});
+        }
+        EngineParticleGroup current = EngineParticleGroup.current();
+        if (current == null) {
+            return 0;
+        }
+        double[] value = RANGE_BY_GROUP.getOrDefault(group, new double[]{0.0, 0.0});
+        return current.forEachIn(group, p -> p.setRange(value[0], value[1]));
+    }
+
+    /** 这个分组的近端距离，0 = 没设。 */
+    public static double rangeNearOf(String group) {
+        double[] value = RANGE_BY_GROUP.get(group);
+        return value == null ? 0.0 : value[0];
+    }
+
+    /** 这个分组的远端距离，0 = 没设。 */
+    public static double rangeFarOf(String group) {
+        double[] value = RANGE_BY_GROUP.get(group);
+        return value == null ? 0.0 : value[1];
+    }
+
+    /** 当前分组里被显示距离挂起了几颗。 */
+    public static int countSuspended() {
+        EngineParticleGroup current = EngineParticleGroup.current();
+        if (current == null) {
+            return 0;
+        }
+        int[] counter = {0};
+        current.forEachIn(currentGroup, p -> {
+            if (p.isSuspended()) {
+                counter[0]++;
+            }
+        });
+        return counter[0];
+    }
+
     private static double defGravity = 0.0;
     private static double defDrag = 1.0;
     private static double defWaveAccel = 0.0;
@@ -833,6 +934,8 @@ public final class EngineParticles {
         // 生成时就带上当前亮度增益，这样「先调 lum 再 spawn」与
         // 「先 spawn 再调 lum」看到的是同一个颜色（否则后者要靠 applyLuminance 补救）。
         p.setColorGain(gain());
+        // 显示距离是分组级的设置，新粒子要继承，否则「先设好距离再铺」不生效。
+        p.setRange(rangeNearOf(currentGroup), rangeFarOf(currentGroup));
         // 力场默认值：没有这一段，「先调力场再铺」就只是调了个寂寞（apply 只打场上粒子）。
         p.setGravityAccel(defGravity);
         p.setDrag(defDrag);

@@ -503,6 +503,28 @@ public final class EditorScreen extends Screen {
                         (btn, v) -> EngineSprite.setProfile(v));
         this.cycles.put("sprite", this.spriteButton);
         this.addRenderableWidget(this.spriteButton);
+        cy += 22;
+
+        // 显示距离（engine range）：远于「远端」的粒子挂起 —— 不推进、不画，靠近就接着跑。
+        // 放在外观页而不是造型页，是因为它不改形状，只改「看不见的地方要不要继续算」。
+        // 标签统一四个字：两列时列宽只有约 110 像素，「全强度距离 24 格」会顶到数值上
+        String lRange = "显示距离";
+        String lFar = "挂起距离";
+        cy = slider(cx, cy, colW, "range", lRange, 0.0, 512.0,
+                EngineParticles.rangeNearOf(this.group),
+                v -> v <= 0 ? "不限" : String.format("%.0f 格", v),
+                v -> EngineParticles.applyRangeFor(this.group, v,
+                        EngineParticles.rangeFarOf(this.group)));
+        // 远端专门调 0 才关掉：只把近端拖到 0 会被 applyRange 当成"没设"，
+        // 但那时远端还是旧值，会退化成硬切 —— 两个都归零才算真的关闭。
+        slider(cx, cy, colW, "rangefar", lFar, 0.0, 512.0,
+                EngineParticles.rangeFarOf(this.group),
+                v -> v <= 0 ? "不限" : String.format("%.0f 格", v),
+                v -> {
+                    double near = EngineParticles.rangeNearOf(this.group);
+                    // 近端为 0 而远端给了值：当成"从多远开始淡出"，近端补 0（近处全强度）
+                    EngineParticles.applyRangeFor(this.group, v > 0.0 ? near : 0.0, v);
+                });
     }
 
     // ---------------------------------------------------------------- 表达式页
@@ -730,6 +752,14 @@ public final class EditorScreen extends Screen {
                     + trim(EngineParticles.tintSaturation() * 100.0));
         }
 
+        // 显示距离也是"只对之后生成的生效"的一条，必须排在铺点之前：
+        // 排后面的话，batch 里刚铺的那批还在待加队列里，一条都碰不到。
+        double rangeNear = EngineParticles.rangeNearOf(this.group);
+        double rangeFar = EngineParticles.rangeFarOf(this.group);
+        if (rangeFar > 0.0) {
+            parts.add("range " + trim(rangeNear) + " " + trim(rangeFar));
+        }
+
         String shape = SHAPES[this.shapeIndex];
         String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
         // 指令形式只有一个 size，它同时决定半径（shellRadius·√size·1.6）和每颗粒子大小。
@@ -776,7 +806,9 @@ public final class EditorScreen extends Screen {
                 "drag=" + trim(EngineParticles.defaultDrag()),
                 "wave=" + trim(EngineParticles.defaultWaveAccel()),
                 "vortex=" + trim(EngineParticles.defaultVortexStrength()),
-                "attract=" + trim(EngineParticles.defaultAttractStrength()));
+                "attract=" + trim(EngineParticles.defaultAttractStrength()),
+                "range=" + trim(EngineParticles.rangeNearOf(this.group)),
+                "rangefar=" + trim(EngineParticles.rangeFarOf(this.group)));
     }
 
     /**
@@ -857,6 +889,12 @@ public final class EditorScreen extends Screen {
                             Double.parseDouble(value), 0.6);
                     case "attract" -> EngineParticles.applyAttractToCenter(
                             ParticleLabCommand.panelCenter(this.radius), Double.parseDouble(value));
+                    // 显示距离要先近后远：applyRange 会按"远端不大于近端"补一条淡出带，
+                    // 先设远端再设近端的话，那条带是按还没恢复的旧近端算的。
+                    case "range" -> EngineParticles.applyRangeFor(this.group,
+                            Double.parseDouble(value), EngineParticles.rangeFarOf(this.group));
+                    case "rangefar" -> EngineParticles.applyRangeFor(this.group,
+                            EngineParticles.rangeNearOf(this.group), Double.parseDouble(value));
                     default -> { }
                 }
             } catch (NumberFormatException ignored) {

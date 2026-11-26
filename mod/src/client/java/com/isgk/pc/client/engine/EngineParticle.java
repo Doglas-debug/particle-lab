@@ -27,6 +27,30 @@ public class EngineParticle extends Particle {
     private final double[] trailZ = new double[TRAIL_MAX];
     private int trailCount = 0;
 
+    /**
+     * 显示距离（{@code engine range}）：远于 {@link #rangeFar} 的粒子挂起 —— 不推进、不画，
+     * 对象留在组里，靠近就接着跑。
+     *
+     * <p>判定用相机位置到粒子这条直线距离，不套组的包围球：一条 200 格长的粒子带，
+     * 用包围球会把整条一起唤醒，而真正该省的是那条带的远端。代价是逐颗一次开方，
+     * 与它每 tick 已经在做的运动计算同量级。
+     *
+     * <p>{@code rangeFar <= 0} 表示不设限 —— 默认值，也就是这个功能不打开时零影响。
+     */
+    private double rangeNear = 0.0;
+    private double rangeFar = 0.0;
+    private boolean suspended;
+    private float rangeFade = 1.0f;
+
+    /**
+     * 是否已经完整走过一 tick。
+     *
+     * <p>新粒子的位置不是生成时写好的：环带、螺旋、星云这些形状在 {@code applySpin()} 里按
+     * 转角和半径现算。出生就被显示距离挂起的话，那一 tick 永远轮不到，整批粒子会叠在生成中心
+     * 那一点上（实测 {@code engine bbox} 报 w=h=d=0.00）。所以第一 tick 一律放行。
+     */
+    private boolean everTicked;
+
     private final int mode;
     private float roll;
     private float rollSpeed;
@@ -1323,8 +1347,70 @@ public class EngineParticle extends Particle {
      * 这里转一手，保证每 tick 走的还是本类的那套位置更新。
      */
     public void customTick() {
+        if (!this.updateRange()) {
+            return;
+        }
         this.pushTrail();
         this.tick();
+    }
+
+    /**
+     * 按 {@code engine range} 决定这一 tick 是不是挂起，并算出淡出系数。
+     *
+     * <p>必须每 tick 重算而不是"挂起后就不再管"：挂起的粒子照样会被组 tick 到，
+     * 只是在这里提前返回，玩家走近的那一刻它自己就醒了，不需要谁去遍历唤醒。
+     *
+     * @return 是否继续推进（false = 挂起）
+     */
+    private boolean updateRange() {
+        if (!this.everTicked) {
+            // 见 everTicked 的注释：第一 tick 必须完整走完，形状才有位置。
+            this.everTicked = true;
+            return true;
+        }
+        if (this.rangeFar <= 0.0) {
+            this.suspended = false;
+            this.rangeFade = 1.0f;
+            return true;
+        }
+        double d2 = EngineParticles.viewDistanceSq(this.xPos(), this.yPos(), this.zPos());
+        if (d2 > this.rangeFar * this.rangeFar) {
+            this.suspended = true;
+            return false;
+        }
+        this.suspended = false;
+        double d = Math.sqrt(d2);
+        if (d <= this.rangeNear || this.rangeFar <= this.rangeNear) {
+            this.rangeFade = 1.0f;
+        } else {
+            this.rangeFade = (float) ((this.rangeFar - d) / (this.rangeFar - this.rangeNear));
+        }
+        return true;
+    }
+
+    /** 这一 tick 是否被显示距离挂起（挂起的粒子不推进、不进渲染列表）。 */
+    public boolean isSuspended() {
+        return this.suspended;
+    }
+
+    /** 显示距离的淡出系数：{@code rangeNear} 内是 1，到 {@code rangeFar} 线性降到 0。 */
+    public float rangeFade() {
+        return this.rangeFade;
+    }
+
+    /**
+     * 设定显示距离。{@code near <= 0 && far <= 0} 等于关闭。
+     *
+     * <p>顺手把挂起标记清掉：关掉这个功能时，之前挂起的粒子必须当场恢复，
+     * 否则它们要等下一次 {@link #customTick()} 才醒 —— 而那正是它们不参与的东西。
+     */
+    public void setRange(double near, double far) {
+        this.rangeNear = Math.max(0.0, near);
+        this.rangeFar = Math.max(0.0, far);
+        if (this.rangeFar <= 0.0) {
+            this.suspended = false;
+            this.rangeFade = 1.0f;
+        }
     }
 
     /**

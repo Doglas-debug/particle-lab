@@ -231,6 +231,7 @@ public final class DebugServer {
         int engineParticles = com.isgk.pc.client.engine.EngineParticles.countManaged();
         return "{\"engine\":" + quote(engine)
                 + ",\"engineParticles\":" + engineParticles
+                + ",\"suspended\":" + com.isgk.pc.client.engine.EngineParticles.countSuspended()
                 + ",\"managed\":" + managed
                 + ",\"groups\":" + groups
                 + ",\"chat\":" + ChatLog.cursor()

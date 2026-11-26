@@ -726,8 +726,12 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> info =
                 ClientCommands.literal("info").executes(ctx -> {
                     int managed = EngineParticles.countManaged();
+                    // 挂起的不算「不在场」：它们还在组里、还占内存，只是不推进不画。
+                    // 回显里单独列出来，否则开了 range 之后这颗数看着像掉粒子。
+                    int suspended = EngineParticles.countSuspended();
                     ClientMessages.info("自研引擎：在场 " + managed
-                            + " 颗 | 图集 " + EngineParticles.spriteKey()
+                            + (suspended > 0 ? " 颗（其中挂起 " + suspended + " 颗）" : " 颗")
+                            + " | 图集 " + EngineParticles.spriteKey()
                             + " | 引擎统计 " + Minecraft.getInstance().particleEngine.countParticles()
                             + " | cap " + ParticleCap.get());
                     return managed;
@@ -877,6 +881,20 @@ public final class ParticleLabCommand {
                                             : "脉动模式：整体呼吸（相位一致）");
                                     return on;
                                 }));
+
+        LiteralArgumentBuilder<FabricClientCommandSource> range =
+                ClientCommands.literal("range")
+                        .executes(ctx -> showRange())
+                        .then(ClientCommands.literal("off").executes(ctx -> applyRange(0.0, 0.0)))
+                        .then(ClientCommands.argument("near",
+                                        DefaultedArgumentType.DoubleArg.of(0.0, 4096.0, 64.0))
+                                .executes(ctx -> applyRange(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "near", 64.0), 0.0))
+                                .then(ClientCommands.argument("far",
+                                                DefaultedArgumentType.DoubleArg.of(0.0, 4096.0, 80.0))
+                                        .executes(ctx -> applyRange(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "near", 64.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "far", 80.0)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> gravity =
                 ClientCommands.literal("gravity")
@@ -1386,7 +1404,7 @@ public final class ParticleLabCommand {
                 .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
                 .then(trail).then(bbox)
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
-                .then(gravity).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
+                .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                 .then(axis).then(orient).then(spin).then(color).then(forces)
                 .then(life).then(expr).then(nodepth).then(collide).then(prim)
                 .then(origin).then(batch).then(probe);
@@ -1521,6 +1539,40 @@ public final class ParticleLabCommand {
         int n = EngineParticles.clearZone();
         ClientMessages.info("力场作用域已关闭（恢复全场），处理 " + n + " 颗");
         return n;
+    }
+
+    /**
+     * {@code engine range <near> [far]}：给当前分组设显示距离。
+     *
+     * <p>远于 far 的粒子<b>挂起</b>：不推进、不画，对象留在组里，走近就醒。
+     * 这与 {@code engine clear} 不是一回事 —— 挂起的不丢状态（动画相位、表达式的 t 都冻在原地）。
+     */
+    private static int applyRange(double near, double far) {
+        if (near <= 0.0 && far <= 0.0) {
+            int n = EngineParticles.applyRange(0.0, 0.0);
+            ClientMessages.info("显示距离已关闭，远近的粒子都照常推进" + (n > 0 ? "（" + n + " 颗恢复）" : ""));
+            return n;
+        }
+        int n = EngineParticles.applyRange(near, far);
+        double hi = EngineParticles.rangeFarOf(EngineParticles.currentGroup());
+        double lo = EngineParticles.rangeNearOf(EngineParticles.currentGroup());
+        // 不在这里报「现在挂起几颗」：挂起是下一 tick 在 customTick 里算出来的，
+        // 设完当刻读必然是旧值（实测回显 0 颗、一 tick 后 info 报 800 颗）。要看当前值用
+        // `engine range` 不带参数，那条晚一拍没有这个问题。
+        ClientMessages.info("显示距离：" + lo + " 格内全强度，" + hi + " 格外挂起（作用到 " + n + " 颗）");
+        return n;
+    }
+
+    private static int showRange() {
+        double near = EngineParticles.rangeNearOf(EngineParticles.currentGroup());
+        double far = EngineParticles.rangeFarOf(EngineParticles.currentGroup());
+        if (far <= 0.0) {
+            ClientMessages.info("显示距离：没设（当前分组所有粒子都照常推进）");
+        } else {
+            ClientMessages.info("显示距离：" + near + " 格内全强度，" + far + " 格外挂起，现在挂起 "
+                    + EngineParticles.countSuspended() + " 颗");
+        }
+        return 0;
     }
 
     /**
