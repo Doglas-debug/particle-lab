@@ -10,11 +10,22 @@ echo    Particle Lab 粒子特效模组 - 安装
 echo   ==========================================
 echo.
 
+rem 版本号写在文件名里，升级时不用改这个脚本：认 particle-lab-*.jar 里最大的那个
 set "JARDIR=%~dp0mods"
-set "JAR=%JARDIR%\particle-lab-0.1.0.jar"
-if not exist "!JAR!" set "JAR=%~dp0particle-lab-0.1.0.jar"
-if not exist "!JAR!" (
-  echo   [x] 找不到 particle-lab-0.1.0.jar
+set "JAR="
+set "JARNAME="
+for %%F in ("!JARDIR!\particle-lab-*.jar") do (
+  set "JAR=%%~fF"
+  set "JARNAME=%%~nxF"
+)
+if not defined JAR (
+  for %%F in ("%~dp0particle-lab-*.jar") do (
+    set "JAR=%%~fF"
+    set "JARNAME=%%~nxF"
+  )
+)
+if not defined JAR (
+  echo   [x] 找不到 particle-lab-*.jar
   echo       它应该在 mods 子文件夹里。请不要单独把这个 bat 拿出来。
   echo.
   pause
@@ -101,7 +112,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo   [ok] particle-lab-0.1.0.jar
+echo   [ok] !JARNAME!
 
 set "HASAPI="
 for %%F in ("!MODS!\fabric-api-*.jar") do set "HASAPI=%%~nxF"
