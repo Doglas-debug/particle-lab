@@ -176,6 +176,7 @@ public final class EngineParticles {
 
     /** 力场对「已铺好的粒子」生效：返回实际改到的颗数，0 表示场上没粒子。 */
     public static int applyGravity(double accel) {
+        defGravity = accel;
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
@@ -184,6 +185,7 @@ public final class EngineParticles {
     }
 
     public static int applyDrag(double keep) {
+        defDrag = Math.max(0.0, Math.min(1.0, keep));
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
@@ -200,6 +202,8 @@ public final class EngineParticles {
     }
 
     public static int applyWave(double accel, double speed) {
+        defWaveAccel = accel;
+        defWaveSpeed = speed;
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
@@ -418,10 +422,79 @@ public final class EngineParticles {
         p.setSpinAxis(spinAxisX, spinAxisY, spinAxisZ);
     }
 
-    /** 吸引/排斥点：{@code strength} 正为吸引、负为排斥。0 关闭。 */
-    public static int applyAttractor(Vec3 center, double strength) {
-        EngineParticleGroup group = EngineParticleGroup.current();
-        if (group == null) {
+
+    // ---------------------------------------------------------------- 力场默认值
+    //
+    // 力场原本只有一种用法：对「已经在场」的粒子施加（apply 全是 forEachCurrent）。
+    // 面板要的是「先调好力场再铺」，所以这里多存一份默认值 —— apply 顺手记下来，
+    // create() 让新粒子继承，「先设再铺」和「先铺再设」于是得到同一个结果。
+    //
+    // 吸引点是唯一的例外：世界坐标里的一个点当默认值会立刻过期（人一走开就吸到别处）。
+    // 默认吸引点的中心取**这一批粒子的生成中心**，也就是「吸向形状中心」——
+    // 环带会一边转一边往里塌，这才是引力在预览里该有的样子。
+    private static double defGravity = 0.0;
+    private static double defDrag = 1.0;
+    private static double defWaveAccel = 0.0;
+    private static double defWaveSpeed = 0.15;
+    private static double defVortexStrength = 0.0;
+    private static double defVortexRadius = 0.6;
+    // 涡流轴：面板固定世界 Y，但指令给的可能是任意轴，存下来新粒子才跟得上。
+    private static double defVortexAxisX = 0.0;
+    private static double defVortexAxisY = 1.0;
+    private static double defVortexAxisZ = 0.0;
+    private static double defAttractStrength = 0.0;
+    // 当前这批粒子的生成中心：create() 拿它当默认吸引点。
+    private static double spawnCenterX;
+    private static double spawnCenterY;
+    private static double spawnCenterZ;
+
+    public static double defaultGravity() {
+        return defGravity;
+    }
+
+    public static double defaultDrag() {
+        return defDrag;
+    }
+
+    public static double defaultWaveAccel() {
+        return defWaveAccel;
+    }
+
+    public static double defaultVortexStrength() {
+        return defVortexStrength;
+    }
+
+    public static Vec3 defaultVortexAxis() {
+        return new Vec3(defVortexAxisX, defVortexAxisY, defVortexAxisZ);
+    }
+
+    public static double defaultAttractStrength() {
+        return defAttractStrength;
+    }
+
+    /** 把力场默认值退回「没有力场」。已经在场的粒子不受影响。 */
+    public static void clearFieldDefaults() {
+        defGravity = 0.0;
+        defDrag = 1.0;
+        defWaveAccel = 0.0;
+        defWaveSpeed = 0.15;
+        defVortexStrength = 0.0;
+        defVortexRadius = 0.6;
+        defVortexAxisX = 0.0;
+        defVortexAxisY = 1.0;
+        defVortexAxisZ = 0.0;
+        defAttractStrength = 0.0;
+    }
+
+    /**
+     * 让场上粒子和之后新铺的粒子都吸向 center。
+     *
+     * <p>这个名字里的「中心」是形状中心，不是世界原点：给它的是这一批粒子的生成中心，
+     * 所以环带会一边转一边往自己中间塌。引力点会被记成默认值，之后每一次铺都自带这份引力。
+     */
+    public static int applyAttractToCenter(Vec3 center, double strength) {
+        defAttractStrength = strength;
+        if (center == null) {
             return 0;
         }
         double capture = attractorCapture;
@@ -429,6 +502,11 @@ public final class EngineParticles {
     }
 
     public static int applyVortex(Vec3 axis, double strength, double radius) {
+        defVortexStrength = strength;
+        defVortexRadius = radius;
+        defVortexAxisX = axis.x;
+        defVortexAxisY = axis.y;
+        defVortexAxisZ = axis.z;
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
@@ -685,6 +763,10 @@ public final class EngineParticles {
 
     public static int spawnShell(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                  double sizeScale, int lightMode) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         if (count <= 0) {
             return 0;
         }
@@ -751,6 +833,22 @@ public final class EngineParticles {
         // 生成时就带上当前亮度增益，这样「先调 lum 再 spawn」与
         // 「先 spawn 再调 lum」看到的是同一个颜色（否则后者要靠 applyLuminance 补救）。
         p.setColorGain(gain());
+        // 力场默认值：没有这一段，「先调力场再铺」就只是调了个寂寞（apply 只打场上粒子）。
+        p.setGravityAccel(defGravity);
+        p.setDrag(defDrag);
+        if (defWaveAccel != 0.0) {
+            // 相位按 index 散开，否则整团一起上下抖，看起来像整体平移而不是波。
+            p.setWave(defWaveAccel, defWaveSpeed, (float) (noise(index, 91) * Math.PI * 2.0));
+        }
+        if (defVortexStrength != 0.0) {
+            // 轴固定世界 Y：setVortex 五参版的枢轴取粒子自己的位置，
+            // 所以每条粒子绕自己脚下转，整团看起来是一起卷。
+            p.setVortex(defVortexAxisX, defVortexAxisY, defVortexAxisZ,
+                    defVortexStrength, defVortexRadius);
+        }
+        if (defAttractStrength != 0.0) {
+            p.setAttractor(spawnCenterX, spawnCenterY, spawnCenterZ, defAttractStrength, attractorCapture);
+        }
         TextureAtlasSprite tex = sprite();
         if (tex != null) {
             p.setUv(tex.getU0(), tex.getU1(), tex.getV0(), tex.getV1());
@@ -846,6 +944,10 @@ public final class EngineParticles {
      */
     public static int spawnRing(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                 double sizeScale, int lightMode, double speed) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         int n = Math.max(1, count);
         // 环带做成「正对镜头」的竖直圆环：水平环从地面平视过去是侧着的一条线，什么都看不出。
         // u = 视线×世界上方（屏幕右），v = u×视线（屏幕上），两者张开的就是屏幕平面。
@@ -874,6 +976,10 @@ public final class EngineParticles {
      */
     public static int spawnSpiral(ClientLevel level, Vec3 center, double radius, int count, int arms,
                                   int turns, int mode, double sizeScale, int lightMode, double speed) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         int n = Math.max(1, count);
         int armCount = Math.max(1, arms);
         for (int i = 0; i < n; i++) {
@@ -907,6 +1013,10 @@ public final class EngineParticles {
      */
     public static int spawnNebula(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                   double sizeScale, int lightMode, double speed) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         int n = Math.max(1, count);
         for (int i = 0; i < n; i++) {
             double rr = Math.abs(gauss(i, 31)) * radius * 0.66;
@@ -937,6 +1047,10 @@ public final class EngineParticles {
      */
     public static int spawnHeart(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                  double sizeScale, int lightMode, double speed) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         int n = Math.max(1, count);
         double[] b = facingBasis();
         // 第一遍：点集的局部重心。心形的原点在顶部凹口，绕原点转时整颗会被"甩着走"
@@ -1032,6 +1146,10 @@ public final class EngineParticles {
 
     public static int spawnStar(ClientLevel level, Vec3 center, double radius, int count, int points, int mode,
                                 double sizeScale, int lightMode, double speed) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         int n = Math.max(1, count);
         int k = Math.max(3, points);
         double[] b = facingBasis();
@@ -1118,6 +1236,10 @@ public final class EngineParticles {
      */
     public static int spawnPrim(ClientLevel level, Vec3 center, double radius, int count, String kind,
                                 int mode, double sizeScale, int lightMode) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向形状中心，不是世界原点）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
         PrimDef def = PRIM_SHAPES.get(kind);
         if (def == null) {
             return 0;

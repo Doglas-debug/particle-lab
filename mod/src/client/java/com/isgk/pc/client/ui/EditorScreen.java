@@ -400,22 +400,46 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 力场页
 
     private void buildForceTab(int x, int y, int w) {
-        y = slider(x, y, w, "gravity", "重力", -2.0, 2.0, 0.0,
+        // 这一页调的是「默认力场」：立刻打到场上粒子，之后每一次铺也带着它。
+        // 滑杆初值取实际默认值，否则重开面板会显示 0 而场上的粒子还在被拉。
+        line(x, y, "对之后铺的也生效；点「清力场」退回无力场");
+        y += 12;
+        y = slider(x, y, w, "gravity", "重力", -2.0, 2.0, EngineParticles.defaultGravity(),
                 v -> String.format("%.3f", v), EngineParticles::applyGravity);
-        y = slider(x, y, w, "drag", "阻力", 0.0, 1.0, 1.0,
+        y = slider(x, y, w, "drag", "阻力", 0.0, 1.0, EngineParticles.defaultDrag(),
                 v -> String.format("%.3f", v), EngineParticles::applyDrag);
-        y = slider(x, y, w, "wave", "波动", -2.0, 2.0, 0.0,
+        y = slider(x, y, w, "wave", "波动", -2.0, 2.0, EngineParticles.defaultWaveAccel(),
                 v -> String.format("%.3f", v), v -> EngineParticles.applyWave(v, 0.15));
-        y = slider(x, y, w, "vortex", "涡流", -3.0, 3.0, 0.0,
+        y = slider(x, y, w, "vortex", "涡流", -3.0, 3.0, EngineParticles.defaultVortexStrength(),
                 v -> String.format("%.3f", v),
                 v -> EngineParticles.applyVortex(new Vec3(0, 1, 0), v, 0.6));
-        y = slider(x, y, w, "attract", "引力", -3.0, 3.0, 0.0,
+        // 引力吸向「形状中心」而不是玩家脚下：玩家一走开，吸向脚下就变成"重力大了一点"，
+        // 看不出是个中心。指令层的 attract 在有 origin 时也是吸向那个点，两边语义一致。
+        y = slider(x, y, w, "attract", "引力(吸向中心)", -3.0, 3.0,
+                EngineParticles.defaultAttractStrength(),
                 v -> String.format("%.3f", v),
-                v -> EngineParticles.applyAttractor(
-                        Minecraft.getInstance().player == null ? Vec3.ZERO
-                                : Minecraft.getInstance().player.position().add(0, 1.5, 0), v));
-        slider(x, y, w, "capture", "捕获半径", 0.0, 32.0, EngineParticles.attractorCapture(),
+                v -> EngineParticles.applyAttractToCenter(
+                        ParticleLabCommand.panelCenter(this.radius), v));
+        y = slider(x, y, w, "capture", "捕获半径", 0.0, 32.0, EngineParticles.attractorCapture(),
                 v -> String.format("%.1f", v), EngineParticles::setAttractorCapture);
+        this.addRenderableWidget(Button.builder(Component.literal("清力场"), b -> clearForces())
+                .bounds(x, y, w, 15).build());
+    }
+
+    /**
+     * 把力场清回零。
+     *
+     * <p>先打场上粒子、再清默认值：apply 会顺手把默认值记成刚给的值，所以顺序反了会留下旧值。
+     */
+    private void clearForces() {
+        EngineParticles.applyGravity(0.0);
+        EngineParticles.applyDrag(1.0);
+        EngineParticles.applyWave(0.0, 0.15);
+        EngineParticles.applyVortex(new Vec3(0, 1, 0), 0.0, 0.6);
+        EngineParticles.applyAttractToCenter(ParticleLabCommand.panelCenter(this.radius), 0.0);
+        EngineParticles.clearFieldDefaults();
+        this.scroll = 0.0;
+        this.rebuildWidgets();
     }
 
     // ---------------------------------------------------------------- 外观页
@@ -662,6 +686,30 @@ public final class EditorScreen extends Screen {
         // 组名放在 batch 最前面：命令方块那边的「当前组」是玩家自己上一次设的，
         // 不写死的话这套参数会落进别人的组，也会被别人的 clear 冲掉。
         parts.add("group " + this.group);
+        // 力场必须排在铺点之前。create() 让新粒子继承默认值，排在后面就只能打到「已经在场」的粒子；
+        // 而 batch 里刚铺的那批还躺在待加队列里（粒子组是惰性构造的），apply 一颗都碰不到 ——
+        // 表现就是「导出的力场看起来完全没生效」。
+        double forceGravity = EngineParticles.defaultGravity();
+        if (Math.abs(forceGravity) > 1e-6) {
+            parts.add("gravity " + trim(forceGravity));
+        }
+        double forceDrag = EngineParticles.defaultDrag();
+        if (Math.abs(forceDrag - 1.0) > 1e-6) {
+            parts.add("drag " + trim(forceDrag));
+        }
+        double forceWave = EngineParticles.defaultWaveAccel();
+        if (Math.abs(forceWave) > 1e-6) {
+            parts.add("wave " + trim(forceWave) + " 0.15");
+        }
+        double forceVortex = EngineParticles.defaultVortexStrength();
+        if (Math.abs(forceVortex) > 1e-6) {
+            parts.add("vortex " + trim(forceVortex) + " 0.6");
+        }
+        double forceAttract = EngineParticles.defaultAttractStrength();
+        if (Math.abs(forceAttract) > 1e-6) {
+            // 指令层的 attract 在有 origin 时吸向那个固定点，也就等于形状中心
+            parts.add("attract " + trim(forceAttract));
+        }
         float breathe = EngineParticles.breatheAmplitude();
         if (breathe > 0.0f) {
             parts.add("breathe " + Math.round(breathe * 100.0f));
@@ -722,7 +770,13 @@ public final class EditorScreen extends Screen {
                 "atten=" + trim(EngineParticleRenderState.depthAttenRef()),
                 "trail=" + EngineParticleRenderState.trailCount(),
                 "sprite=" + EngineSprite.profile(),
-                "group=" + this.group);
+                "group=" + this.group,
+                // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
+                "gravity=" + trim(EngineParticles.defaultGravity()),
+                "drag=" + trim(EngineParticles.defaultDrag()),
+                "wave=" + trim(EngineParticles.defaultWaveAccel()),
+                "vortex=" + trim(EngineParticles.defaultVortexStrength()),
+                "attract=" + trim(EngineParticles.defaultAttractStrength()));
     }
 
     /**
@@ -795,6 +849,14 @@ public final class EditorScreen extends Screen {
                     case "trail" -> EngineParticleRenderState.setTrailCount(
                             (int) Math.round(Double.parseDouble(value)));
                     case "sprite" -> EngineSprite.setProfile((int) Math.round(Double.parseDouble(value)));
+                    // 力场：apply 会立刻打到场上粒子，同时记成默认值供下次铺用
+                    case "gravity" -> EngineParticles.applyGravity(Double.parseDouble(value));
+                    case "drag" -> EngineParticles.applyDrag(Double.parseDouble(value));
+                    case "wave" -> EngineParticles.applyWave(Double.parseDouble(value), 0.15);
+                    case "vortex" -> EngineParticles.applyVortex(new Vec3(0, 1, 0),
+                            Double.parseDouble(value), 0.6);
+                    case "attract" -> EngineParticles.applyAttractToCenter(
+                            ParticleLabCommand.panelCenter(this.radius), Double.parseDouble(value));
                     default -> { }
                 }
             } catch (NumberFormatException ignored) {

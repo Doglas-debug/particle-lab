@@ -934,35 +934,15 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("attract")
                         .then(ClientCommands.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.30))
+                                // 单参数也要能跑：面板导出的 batch 里就是 "attract 0.4" 一条，
+                                // 之前只把 executes 挂在 capture 上，这条会被判成「不完整的命令」。
+                                .executes(ctx -> attractTo(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30), 0.0))
                                 .then(ClientCommands.argument("capture",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 64.0, 0.0))
-                                .executes(ctx -> {
-                                    double strength = DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30);
-                                    Minecraft mc = Minecraft.getInstance();
-                                    if (mc.player == null) {
-                                        ClientMessages.warn("不在世界里。");
-                                        return 0;
-                                    }
-                                    // 吸引点放在视线前方 6 格：放在玩家脚下的话，
-                                    // 所有粒子都往脚下掉，看起来只是"重力大了一点"，看不出是中心。
-                                    // 设了生成原点就用它：命令方块 / 桥的场景里「引力点」要固定在方块那，
-                                    // 而不是每个客户端按自己的视线各算一个。
-                                    Vec3 fixed = originNow();
-                                    Vec3 center = fixed != null
-                                            ? fixed
-                                            : mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
-                                    EngineParticles.setAttractorCapture(
-                                            DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0));
-                                    int n = EngineParticles.applyAttractor(center, strength);
-                                    ClientMessages.info((strength >= 0 ? "吸引" : "排斥") + "点 "
-                                            + String.format("%.1f,%.1f,%.1f", center.x, center.y, center.z)
-                                            + " 强度 " + strength
-                                            + (EngineParticles.attractorCapture() > 0.0
-                                                    ? " 捕获半径 " + EngineParticles.attractorCapture()
-                                                    : "（捕获关，会弹弓飞出）")
-                                            + "，作用到 " + n + " 颗");
-                                    return n;
-                                })));
+                                        .executes(ctx -> attractTo(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> vortex =
                 ClientCommands.literal("vortex")
@@ -1540,6 +1520,40 @@ public final class ParticleLabCommand {
     private static int applyZoneOff() {
         int n = EngineParticles.clearZone();
         ClientMessages.info("力场作用域已关闭（恢复全场），处理 " + n + " 颗");
+        return n;
+    }
+
+    /**
+     * 引力/排斥：吸向生成原点（设了的话）或者视线前方 6 格。
+     *
+     * <p>两个参数绑在一起写成方法，是因为要把同一段逻辑挂在命令树的两个节点上：
+     * 只给强度（面板导出的形式）和强度 + 捕获半径。
+     */
+    private static int attractTo(double strength, double capture) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            ClientMessages.warn("不在世界里。");
+            return 0;
+        }
+        // 吸引点放在视线前方 6 格：放在玩家脚下的话，所有粒子都往脚下掉，
+        // 看起来只是"重力大了一点"，看不出是中心。
+        // 设了生成原点就用它：命令方块 / 桥的场景里「引力点」要固定在方块那，
+        // 而不是每个客户端按自己的视线各算一个。
+        Vec3 fixed = originNow();
+        Vec3 center = fixed != null
+                ? fixed
+                : mc.player.getEyePosition().add(mc.player.getLookAngle().scale(6.0));
+        EngineParticles.setAttractorCapture(capture);
+        // 走 applyAttractToCenter 而不是 applyAttractor：
+        // 顺手把「吸向这个点」记成力场默认值，之后铺的粒子才自带引力。
+        int n = EngineParticles.applyAttractToCenter(center, strength);
+        ClientMessages.info((strength >= 0 ? "吸引" : "排斥") + "点 "
+                + String.format("%.1f,%.1f,%.1f", center.x, center.y, center.z)
+                + " 强度 " + strength
+                + (EngineParticles.attractorCapture() > 0.0
+                        ? " 捕获半径 " + EngineParticles.attractorCapture()
+                        : "（捕获关，会弹弓飞出）")
+                + "，作用到 " + n + " 颗");
         return n;
     }
 
