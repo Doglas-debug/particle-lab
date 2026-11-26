@@ -404,6 +404,8 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
                 .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
                 .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
+                .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
+                .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                 .executes(ctx -> switchPanelTab(
@@ -430,6 +432,18 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> setPanelParam(
                                         StringArgumentType.getString(ctx, "name"),
                                         DoubleArgumentType.getDouble(ctx, "value")))));
+    }
+
+    /** 大窗/小窗切换（无头验收用；界面上是底部那颗「大窗」）。 */
+    private static int widePanel() {
+        ClientMessages.info(EditorScreen.toggleLarge());
+        return 1;
+    }
+
+    /** 面板底色透明度循环（无头验收用；界面上是底部那颗「淡化」）。 */
+    private static int fadePanel() {
+        ClientMessages.info(EditorScreen.cycleAlpha());
+        return 1;
     }
 
     /** 打开面板。除了按键，还要有一条指令入口：无头验收送不进键盘事件。 */
