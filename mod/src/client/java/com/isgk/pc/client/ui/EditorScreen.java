@@ -80,6 +80,19 @@ public final class EditorScreen extends Screen {
     private boolean large = false;
 
     /**
+     * 网格排布开关：打开后 {@link #slider} 自己往两列里塞，调用方只管一条条往下写。
+     *
+     * <p>为什么不让调用方算坐标：造型页有 6 条滑杆，力场页也有 6 条，一列排下来在
+     * 253 逻辑像素高的窗口里必然溢出；而手写两列（像外观页早先那样）要把 {@code y}
+     * 拆成 {@code y} 和 {@code y2} 两套游标，加一条滑杆就得改两处。
+     */
+    private boolean gridOn = false;
+    private int gridX = 0;
+    private int gridY = 0;
+    private int gridW = 0;
+    private int gridCol = 0;
+
+    /**
      * 面板底色透明度，0xE0（不透明）→ 0xA0 → 0x60（很淡）三档循环。
      *
      * <p>挡视野的从来不是控件多，是背后那层深色底。调观感的时候按到最淡，
@@ -90,6 +103,8 @@ public final class EditorScreen extends Screen {
     private net.minecraft.core.BlockPos boundPos;
     private static final int ROW_H = 18;
     private static final int PAD = 8;
+    /** 两列网格的列间距。8 像素只够分开两条滑杆，再多就是从左边一列看到右边一列要横跳。 */
+    private static final int GRID_GAP = 8;
 
     private static final int TAB_SHAPE = 0;
     private static final int TAB_FORCE = 1;
@@ -381,6 +396,8 @@ public final class EditorScreen extends Screen {
             });
         }
 
+        // 滑杆走两列网格：单列时这一页在 253 逻辑像素高的窗口里必然溢出
+        y = startGrid(x, y, w);
         y = slider(x, y, w, "radius", "半径", 2.0, 60.0, this.radius,
                 v -> String.format("%.1f 格", v), v -> this.radius = v);
         y = slider(x, y, w, "psize", "粒子大小", 0.05, 12.0, this.sizeScale,
@@ -388,19 +405,22 @@ public final class EditorScreen extends Screen {
         y = slider(x, y, w, "count", "颗数", 20, 20000, this.count,
                 v -> String.valueOf((int) Math.round(v)),
                 v -> this.count = (int) Math.round(v));
+        y = endGrid();
 
         y = this.modeRow(x, y, w);
         y = this.lightRow(x, y, w);
 
+        y = startGrid(x, y, w);
         y = slider(x, y, w, "breathe", "呼吸", 0.0, 0.5, EngineParticles.breatheAmplitude(),
                 v -> String.format("%.3f", v),
                 v -> EngineParticles.applyBreatheAmplitude((float) v));
         y = slider(x, y, w, "pulse", "脉动", 0.0, 0.60, EngineParticles.pulseAmplitude(),
                 v -> String.format("%.3f", v),
                 v -> EngineParticles.setPulse((float) v, EngineParticles.pulseSpeed()));
-        slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
+        y = slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
                 v -> String.format("%.0f°/s", v),
                 v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
+        endGrid();
     }
 
     /**
@@ -490,6 +510,7 @@ public final class EditorScreen extends Screen {
         // 滑杆初值取实际默认值，否则重开面板会显示 0 而场上的粒子还在被拉。
         line(x, y, "对之后铺的也生效；点「清力场」退回无力场");
         y += 12;
+        y = startGrid(x, y, w);
         y = slider(x, y, w, "gravity", "重力", -2.0, 2.0, EngineParticles.defaultGravity(),
                 v -> String.format("%.3f", v), EngineParticles::applyGravity);
         y = slider(x, y, w, "drag", "阻力", 0.0, 1.0, EngineParticles.defaultDrag(),
@@ -508,6 +529,7 @@ public final class EditorScreen extends Screen {
                         ParticleLabCommand.panelCenter(this.radius), v));
         y = slider(x, y, w, "capture", "捕获半径", 0.0, 32.0, EngineParticles.attractorCapture(),
                 v -> String.format("%.1f", v), EngineParticles::setAttractorCapture);
+        y = endGrid();
         this.addRenderableWidget(Button.builder(Component.literal("清力场"), b -> clearForces())
                 .bounds(x, y, w, 15).build());
     }
@@ -534,8 +556,8 @@ public final class EditorScreen extends Screen {
         // 这一页有 9 个滑杆 + 1 个下拉。逻辑画面矮的时候（guiScale 自动档在 720p 上会选 3，
         // 逻辑高度只有 ~253）单列放不下，改两列。
         boolean twoCol = contentH() < 210;
-        int colW = twoCol ? (w - 66) / 2 : w;
-        int x2 = x + colW + 66;
+        int colW = twoCol ? (w - GRID_GAP) / 2 : w;
+        int x2 = x + colW + GRID_GAP;
         int y2 = y;
 
         y = slider(x, y, colW, "lum", "亮度", 0.05, 4.0, EngineParticles.targetLuminance(),
@@ -1296,17 +1318,53 @@ public final class EditorScreen extends Screen {
     private int slider(int x, int y, int w, String id, String label, double min, double max,
                        double current, java.util.function.DoubleFunction<String> fmt,
                        DoubleConsumer onChange) {
+        if (this.gridOn) {
+            // 网格模式忽略调用方给的 x/y/w：它一路 `y = slider(...)` 链下去，位置由这里算
+            int cw = (this.gridW - GRID_GAP) / 2;
+            x = this.gridX + this.gridCol * (cw + GRID_GAP);
+            y = this.gridY;
+            w = cw;
+        }
         this.contentMaxY = Math.max(this.contentMaxY, y + ROW_H);
         // 完全在可视区外的行直接不建：Minecraft 的控件即使看不见也照样吃点击事件，
         // 「隐藏但仍在」正是「点铺会顺带点到自转」的成因。
-        if (y + 15 < contentTop() || y + 15 > contentBottom()) {
+        if (y + 15 >= contentTop() && y + 15 <= contentBottom()) {
+            ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
+                    min, max, clamp(current, min, max), fmt, onChange);
+            this.sliders.add(s);
+            this.addRenderableWidget(s);
+        }
+        if (!this.gridOn) {
             return y + ROW_H;
         }
-        ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
-                min, max, clamp(current, min, max), fmt, onChange);
-        this.sliders.add(s);
-        this.addRenderableWidget(s);
-        return y + ROW_H;
+        if (this.gridCol == 0) {
+            this.gridCol = 1;
+            return this.gridY;
+        }
+        this.gridCol = 0;
+        this.gridY += ROW_H;
+        return this.gridY;
+    }
+
+    /** 开始一段两列网格；返回值给调用方接着当 {@code y} 用。 */
+    private int startGrid(int x, int y, int w) {
+        this.gridOn = true;
+        this.gridX = x;
+        this.gridW = w;
+        this.gridY = y;
+        this.gridCol = 0;
+        return y;
+    }
+
+    /** 结束网格，返回网格用掉的高度之后的第一行 {@code y}。 */
+    private int endGrid() {
+        // 停在左列说明这一行只填了一半，也要把整行高度算进去，否则后面的控件会压到它上面
+        if (this.gridCol == 1) {
+            this.gridY += ROW_H;
+        }
+        this.gridCol = 0;
+        this.gridOn = false;
+        return this.gridY;
     }
 
     private static List<Integer> indexes(int n) {
