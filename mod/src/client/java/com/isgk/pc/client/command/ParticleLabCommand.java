@@ -380,6 +380,19 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
+                .then(ClientCommands.literal("preset")
+                        .executes(ctx -> listPanelPresets())
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> loadPanelPreset(StringArgumentType.getString(ctx, "name")))))
+                .then(ClientCommands.literal("save")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> savePanelPreset(StringArgumentType.getString(ctx, "name")))))
+                .then(ClientCommands.literal("del")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> deletePanelPreset(StringArgumentType.getString(ctx, "name")))))
+                .then(ClientCommands.literal("group")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> setPanelGroup(StringArgumentType.getString(ctx, "name")))))
                 .then(ClientCommands.literal("scroll")
                         .then(ClientCommands.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
                                 .executes(ctx -> scrollPanel(
@@ -467,6 +480,36 @@ public final class ParticleLabCommand {
         String cmd = EditorScreen.batchCommandNow();
         mc.keyboardHandler.setClipboard(cmd);
         ClientMessages.info("命令方块指令（已复制）：" + cmd);
+        return 1;
+    }
+
+    private static int listPanelPresets() {
+        java.util.List<String> names = EditorScreen.presetNames();
+        if (names.isEmpty()) {
+            ClientMessages.info("还没有预设（面板存取页里填名字点「存为预设」）。");
+            return 0;
+        }
+        ClientMessages.info("预设（" + names.size() + "）：" + String.join(" · ", names));
+        return names.size();
+    }
+
+    private static int loadPanelPreset(String name) {
+        ClientMessages.info(EditorScreen.loadPreset(name));
+        return 1;
+    }
+
+    private static int savePanelPreset(String name) {
+        ClientMessages.info(EditorScreen.savePreset(name));
+        return 1;
+    }
+
+    private static int deletePanelPreset(String name) {
+        ClientMessages.info(EditorScreen.deletePreset(name));
+        return 1;
+    }
+
+    private static int setPanelGroup(String name) {
+        ClientMessages.info(EditorScreen.setGroupName(name));
         return 1;
     }
 
@@ -730,6 +773,10 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> group =
                 ClientCommands.literal("group")
+                        .then(ClientCommands.literal("diag").executes(ctx -> {
+                            ClientMessages.info("分组自愈：" + EngineParticles.groupDiagnostics());
+                            return 1;
+                        }))
                         .then(ClientCommands.literal("list").executes(ctx -> {
                             java.util.Map<String, Integer> counts = EngineParticles.groupCounts();
                             if (counts.isEmpty()) {

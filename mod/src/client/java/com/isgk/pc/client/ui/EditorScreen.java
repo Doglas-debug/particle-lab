@@ -1,5 +1,6 @@
 package com.isgk.pc.client.ui;
 
+import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
@@ -104,6 +105,18 @@ public final class EditorScreen extends Screen {
     /** 形状半径（格）。与「粒子大小」分开：改半径不该顺带把每颗也放大。 */
     private double radius = 12.0;
 
+    /**
+     * 面板自己的分组名。
+     *
+     * <p>为什么面板必须独占一个组：{@code EngineParticles.clearGroup(null)} 的 null 语义是
+     * 「清全部组」，而原来的「铺」和「清空」都传的 null —— 于是一次重铺会把命令方块铺的
+     * 所有效果一起清掉。钉一个组名之后，面板只清自己这一组。
+     *
+     * <p>默认 {@code panel} 而不是 {@code default}：命令方块脚本几乎都落在默认组，
+     * 面板要是也用 default，两者照样互踩。
+     */
+    private String group = "panel";
+
     private int shapeIndex = 1;      // 默认环带：正对镜头、看得出在转
     private int primIndex = 0;
     private int count = 400;
@@ -144,6 +157,8 @@ public final class EditorScreen extends Screen {
     private EditBox exprBox;
     private EditBox oldBox;
     private EditBox storeBox;
+    private EditBox groupBox;
+    private EditBox presetBox;
 
     public EditorScreen() {
         super(Component.literal("粒子面板"));
@@ -222,7 +237,10 @@ public final class EditorScreen extends Screen {
         int by = top + panelH() - 24;
         this.addRenderableWidget(Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
                 .bounds(left + PAD, by, bw, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("清空"), b -> EngineParticles.clearGroup(null))
+        this.addRenderableWidget(Button.builder(Component.literal("清空本组"), b -> {
+            int n = EngineParticles.clearGroup(this.group);
+            ClientMessages.info("已清空组 " + this.group + "：" + n + " 颗（其他组不动）");
+        })
                 .bounds(left + PAD + bw + 3, by, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("关面板"), b -> onClose())
                 .bounds(left + PAD + (bw + 3) * 2, by, bw, 20).build());
@@ -329,6 +347,16 @@ public final class EditorScreen extends Screen {
         }
         this.contentMaxY = Math.max(this.contentMaxY, y + rowH + 3);
         return y + rowH + 3;
+    }
+
+    /** 现成预设的芯片，点一下就取回来。 */
+    private int presetChips(int x, int y, int width, List<String> names) {
+        String[] labels = names.toArray(new String[0]);
+        // selected 传 -1：预设不是「当前选中哪一个」，而是一排可以随时取回的快照
+        return chips(x, y, width, labels, -1, i -> {
+            ClientMessages.info(loadPreset(names.get(i)));
+            this.rebuildWidgets();
+        });
     }
 
     /** 摆放模式（面向镜头 / 直立 / 平躺），也是芯片。 */
@@ -524,6 +552,46 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 存取页
 
     private void buildStoreTab(int left, int top, int x, int y, int w) {
+        // 组名：面板铺出来的粒子落在这里，清空/重铺也只碰这一组
+        this.groupBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
+                Component.literal("组名"));
+        this.groupBox.setMaxLength(32);
+        this.groupBox.setValue(this.group);
+        this.groupBox.setHint(Component.literal("组名（默认 panel，和命令方块分开）"));
+        this.groupBox.setResponder(s -> {
+            String v = s == null ? "" : s.trim();
+            this.group = v.isEmpty() ? "panel" : v;
+        });
+        this.addRenderableWidget(this.groupBox);
+        y += ROW_H + 2;
+
+        // 预设：名字 + 存/删，下面是现成预设的芯片
+        this.presetBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
+                Component.literal("预设名"));
+        this.presetBox.setMaxLength(32);
+        this.presetBox.setHint(Component.literal("预设名，存/删都用它"));
+        this.addRenderableWidget(this.presetBox);
+        y += ROW_H + 2;
+
+        int halfW = (PANEL_W - PAD * 2 - 6) / 2;
+        this.addRenderableWidget(Button.builder(Component.literal("存为预设"), b -> {
+            String name = this.presetBox == null ? "" : this.presetBox.getValue().trim();
+            ClientMessages.info(savePreset(name));
+        }).bounds(left + PAD, y, halfW, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("删除预设"), b -> {
+            String name = this.presetBox == null ? "" : this.presetBox.getValue().trim();
+            ClientMessages.info(deletePreset(name));
+        }).bounds(left + PAD + halfW + 6, y, halfW, 20).build());
+        y += 24;
+
+        List<String> presets = PresetStore.names();
+        if (presets.isEmpty()) {
+            line(left + PAD, y + 3, "还没有预设：上面输入名字，点「存为预设」");
+            y += 14;
+        } else {
+            y = presetChips(left + PAD, y, PANEL_W - PAD * 2, presets);
+        }
+
         this.storeBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
                 Component.literal("参数"));
         this.storeBox.setMaxLength(8192);
@@ -591,6 +659,9 @@ public final class EditorScreen extends Screen {
             BlockPos p = mc.player.blockPosition();
             parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
         }
+        // 组名放在 batch 最前面：命令方块那边的「当前组」是玩家自己上一次设的，
+        // 不写死的话这套参数会落进别人的组，也会被别人的 clear 冲掉。
+        parts.add("group " + this.group);
         float breathe = EngineParticles.breatheAmplitude();
         if (breathe > 0.0f) {
             parts.add("breathe " + Math.round(breathe * 100.0f));
@@ -650,7 +721,8 @@ public final class EditorScreen extends Screen {
                 "maxpx=" + trim(EngineParticleRenderState.maxPixelSize()),
                 "atten=" + trim(EngineParticleRenderState.depthAttenRef()),
                 "trail=" + EngineParticleRenderState.trailCount(),
-                "sprite=" + EngineSprite.profile());
+                "sprite=" + EngineSprite.profile(),
+                "group=" + this.group);
     }
 
     /**
@@ -686,6 +758,9 @@ public final class EditorScreen extends Screen {
                             }
                         }
                     }
+                    // group 是字符串键，抢在所有 Double.parseDouble 之前处理，
+                    // 否则 "panel" 会走到 NumberFormatException 分支被静默丢掉
+                    case "group" -> this.group = value.isEmpty() ? "panel" : value;
                     case "count" -> this.count = (int) Math.round(Double.parseDouble(value));
                     case "size", "psize" -> this.sizeScale = Double.parseDouble(value);
                     case "radius" -> this.radius = Double.parseDouble(value);
@@ -750,7 +825,9 @@ public final class EditorScreen extends Screen {
         if (center == null) {
             return;
         }
-        EngineParticles.clearGroup(null);
+        // 只清面板这一组，并把它设为当前组 —— 之后力场/色调那些 apply* 也只作用在这组
+        EngineParticles.setCurrentGroup(this.group);
+        EngineParticles.clearGroup(this.group);
         String shape = SHAPES[this.shapeIndex];
         int n = this.count;
         switch (shape) {
@@ -1101,6 +1178,64 @@ public final class EditorScreen extends Screen {
             return "?";
         }
         return SHAPES[screen.shapeIndex];
+    }
+
+    private static EditorScreen open() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.gui.screen() instanceof EditorScreen screen ? screen : null;
+    }
+
+    /** 把当前参数存成预设。 */
+    public static String savePreset(String name) {
+        EditorScreen screen = open();
+        if (screen == null) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        if (name == null || name.isBlank()) {
+            return "先在上面填个预设名。";
+        }
+        boolean existed = PresetStore.save(name, screen.exportParams());
+        return (existed ? "已覆盖预设 " : "已存预设 ") + name + "（" + PresetStore.names().size() + " 个）";
+    }
+
+    public static String deletePreset(String name) {
+        EditorScreen screen = open();
+        if (screen == null) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        if (name == null || name.isBlank()) {
+            return "先在上面填个预设名。";
+        }
+        return PresetStore.delete(name) ? "已删除预设 " + name : "没有这个预设：" + name;
+    }
+
+    /** 取回一个预设（参数 + 组名），但**不重铺** —— 铺是另一个动作。 */
+    public static String loadPreset(String name) {
+        EditorScreen screen = open();
+        if (screen == null) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        String params = PresetStore.load().get(name);
+        if (params == null) {
+            return "没有这个预设：" + name;
+        }
+        screen.importParams(params);
+        screen.rebuildWidgets();
+        return "已取回预设 " + name + "（组 " + screen.group + "）；要看到它点「铺 / 重铺」";
+    }
+
+    public static String setGroupName(String name) {
+        EditorScreen screen = open();
+        if (screen == null) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        screen.group = name == null || name.isBlank() ? "panel" : name.trim();
+        screen.rebuildWidgets();
+        return "面板组名：" + screen.group;
+    }
+
+    public static List<String> presetNames() {
+        return PresetStore.names();
     }
 
     /** 当前参数编成的命令方块指令，供 {@code /particlex panel batch} 取用。 */

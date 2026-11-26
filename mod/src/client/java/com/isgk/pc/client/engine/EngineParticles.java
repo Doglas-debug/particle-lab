@@ -1269,6 +1269,11 @@ public final class EngineParticles {
         return group.groupCounts();
     }
 
+    /** 分组自愈的原始读数。 */
+    public static String groupDiagnostics() {
+        return EngineParticleGroup.diagnose();
+    }
+
     /** 清掉一个分组；null = 全部。 */
     public static int clearGroup(String name) {
         EngineParticleGroup group = EngineParticleGroup.current();

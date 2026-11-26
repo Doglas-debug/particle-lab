@@ -43,12 +43,16 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
      */
     private static ClientLevel boundLevel;
 
+    /** 构造过几次。用来区分「构造器根本没跑（注册没生效）」和「跑过但 current 丢了」。 */
+    private static int constructed;
+
     private final EngineParticleRenderState renderState = new EngineParticleRenderState();
 
     public EngineParticleGroup(ParticleEngine engine) {
         super(engine);
         current = this;
         boundLevel = Minecraft.getInstance().level;
+        constructed++;
     }
 
     /** 调试用：本组粒子的世界坐标包围盒（排版问题只能靠实测坐标定位，别靠截图猜）。 */
@@ -108,18 +112,40 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
                 minZ, maxZ, maxZ - minZ, (minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0);
     }
 
+    /**
+     * 自愈状态的原始读数（给 {@code /particlex engine group diag} 用）。
+     *
+     * <p>为什么要这个：{@link #current()} 里的自愈一旦判断错，症状是「粒子明明在画，
+     * 但 group list / countManaged 全报 0」，光看结果是分不出「current 被清空」和
+     * 「boundLevel 和当前世界不是同一个对象」的。这两个读数必须能分开看。
+     */
+    public static String diagnose() {
+        ClientLevel level = Minecraft.getInstance().level;
+        String bound = current == null
+                ? "null"
+                : (level == boundLevel ? "同" : "异");
+        return "constructor=" + constructed + " 次"
+                + " current=" + (current == null ? "null" : (current.size() + " 颗在场"))
+                + " bound=" + bound
+                + " level=" + (level == null ? "null" : level.dimension().identifier().toString());
+    }
+
     public static EngineParticleGroup current() {
         if (current == null) {
             return null;
         }
-        if (Minecraft.getInstance().level != boundLevel) {
-            // 组已经被原版丢掉了（切存档 / 跨维度）。把残留队列放掉再返回 null ——
-            // 这批粒子既不会被 tick 也不会被渲染，却一直算进 countManaged()，
-            // 而且会一直占着内存。不清掉的话「清空全部」也会报一个假的颗数。
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != boundLevel) {
+            // 世界换了（切存档 / 跨维度 / 组是在 level 还是 null 的时候建的）。
+            // 放掉残留队列，然后把 boundLevel **重新绑定**到当前世界。
+            //
+            // 为什么不能把 current 置成 null：这个组对象已经被
+            // ParticleEngine 的 render-type → group 映射收着了，`add()` 走的是那张映射，
+            // 只要映射里还有它，就永远不会再 new 一个组出来 —— 于是 current 一直是 null，
+            // group list / countManaged / apply* 全部静默返回 0，而画面上粒子照常在转。
+            // 实测（2026-11-26）：EG 100 颗粒子在画，group diag 报 current=null。
             current.particles.clear();
-            current = null;
-            boundLevel = null;
-            return null;
+            boundLevel = level;
         }
         return current;
     }
@@ -153,6 +179,25 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     }
 
     /** 某个分组现有多少颗。 */
+    /**
+     * 在场颗数：只数还活着的。
+     *
+     * <p>基类返回的是队列长度，而队列里的死粒子要等下一次 {@code tickParticles()}
+     * 才会被摘掉。我们有自己的一条 tick 路径（{@code ParticleRunner}），两者不同步时
+     * {@code /stats} 的 engineParticles 与 {@code group list} 会各报一个数 —— 实测
+     * 同一次请求里 size 700、按分组只数得到 100。凡是给人看的颗数都走这里。
+     */
+    @Override
+    public int size() {
+        int n = 0;
+        for (EngineParticle particle : this.particles) {
+            if (particle.isAlive()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     public int sizeIn(String group) {
         int n = 0;
         for (EngineParticle particle : this.particles) {
