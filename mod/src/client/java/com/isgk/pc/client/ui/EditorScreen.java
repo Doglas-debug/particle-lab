@@ -703,7 +703,7 @@ public final class EditorScreen extends Screen {
         // 它必须在该页最上面：底下会被底栏挤出可视区（见 pruneOutOfBand）。
         this.addRenderableWidget(Button.builder(
                 Component.literal(this.boundPos == null ? "应用到此方块（先右键生成器）" : "应用到此方块"),
-                b -> applyToBlock()).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
+                b -> ClientMessages.info(applyToBlock())).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
         y += 21;
 
         // 生成坐标：命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
@@ -867,11 +867,15 @@ public final class EditorScreen extends Screen {
         return wrapBatch("", batchParts(true));
     }
 
-    /** 把当前参数写回右键的那个方块。参数存在服务端，所以必须过一次 C2S。 */
-    private void applyToBlock() {
+    /**
+     * 把当前参数写回右键的那个方块。参数存在服务端，所以必须过一次 C2S。
+     *
+     * <p>返回回显文字而不是自己发消息：「点按钮」和「敲指令」两条路都要能用同一份逻辑，
+     * 而指令那条路要的是字符串（无头环境靠它验收）。
+     */
+    private String applyToBlock() {
         if (this.boundPos == null) {
-            ClientMessages.warn("这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。");
-            return;
+            return "这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。";
         }
         String cmd = blockCommand();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
@@ -880,8 +884,8 @@ public final class EditorScreen extends Screen {
         if (this.storeBox != null) {
             this.storeBox.setValue(cmd);
         }
-        ClientMessages.info("已写回方块 " + this.boundPos.getX() + " " + this.boundPos.getY() + " "
-                + this.boundPos.getZ() + "（" + cmd.length() + " 字符），1 秒后生效。");
+        return "已写回方块 " + this.boundPos.getX() + " " + this.boundPos.getY() + " "
+                + this.boundPos.getZ() + "（" + cmd.length() + " 字符），1 秒后生效。";
     }
 
     /**
@@ -1619,6 +1623,26 @@ public final class EditorScreen extends Screen {
 
     /** 当前参数编成的命令方块指令，供 {@code /particlex panel batch} 取用。 */
     /** 常驻版指令的无头入口：给 {@code /particlex panel leasecmd} 用，便于在没有鼠标时验收。 */
+    /**
+     * 无头入口：把面板绑到某个方块上打开。等价于空手右键那个方块。
+     *
+     * <p>存在的理由很实际 —— 自动化验收里点不了鼠标，而「右键之后面板绑定的是哪一块、
+     * 应用写回的是哪一块」正是这条链路最容易错的地方。
+     */
+    public static String openAtFromCommand(int x, int y, int z) {
+        openAt(new net.minecraft.core.BlockPos(x, y, z));
+        return "面板已绑定方块 " + x + " " + y + " " + z + "（原点就是这个方块上方 1 格）";
+    }
+
+    /** 无头入口：等价于点一次「应用到此方块」。 */
+    public static String applyBoundNow() {
+        EditorScreen screen = open();
+        if (screen == null) {
+            return "面板没开（先 /particlex panel，或右键一个粒子生成器）。";
+        }
+        return screen.applyToBlock();
+    }
+
     public static String leaseCommandNow() {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {

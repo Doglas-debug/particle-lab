@@ -404,6 +404,15 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
                 .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
                 .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
+                .then(ClientCommands.literal("at")
+                        .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
+                                .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
+                                        .then(ClientCommands.argument("z", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
+                                                .executes(ctx -> panelAt(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "x", 0),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "y", 64),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "z", 0)))))))
+                .then(ClientCommands.literal("applyblock").executes(ctx -> panelApplyBlock()))
                 .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
                 .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
@@ -435,6 +444,18 @@ public final class ParticleLabCommand {
     }
 
     /** 大窗/小窗切换（无头验收用；界面上是底部那颗「大窗」）。 */
+    /** 无头入口：把面板绑到某个方块打开（等价于右键那个方块）。 */
+    private static int panelAt(int x, int y, int z) {
+        ClientMessages.info(EditorScreen.openAtFromCommand(x, y, z));
+        return 1;
+    }
+
+    /** 无头入口：等价于点一次「应用到此方块」。 */
+    private static int panelApplyBlock() {
+        ClientMessages.info(EditorScreen.applyBoundNow());
+        return 1;
+    }
+
     private static int widePanel() {
         ClientMessages.info(EditorScreen.toggleLarge());
         return 1;
