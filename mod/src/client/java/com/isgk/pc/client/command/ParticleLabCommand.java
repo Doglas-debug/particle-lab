@@ -1851,7 +1851,8 @@ public final class ParticleLabCommand {
      * <p>失效时要给一句提示。不提示的话，换存档后粒子会静默退回默认取景，而玩家看到的是
      * 「粒子上一次还在、这次没了」—— 与「根本没铺出来」在画面上是同一件事。
      */
-    private static Vec3 originNow() {
+    /** 引擎记着的固定原点；没设时返回 null（调用方自己退回玩家位置）。 */
+    public static Vec3 originNow() {
         if (spawnOrigin == null) {
             return null;
         }

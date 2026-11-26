@@ -20,6 +20,7 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -161,6 +162,21 @@ public final class EditorScreen extends Screen {
     private EditBox storeBox;
     private EditBox groupBox;
     private EditBox presetBox;
+
+    /**
+     * 三个输入框的文本要单独存一份。
+     *
+     * <p>滚动会走 {@code rebuildWidgets()} → {@code init()}，控件全部重建；EditBox 的文本
+     * 不在任何字段里，重建之后就空了。实测症状：导出一条指令、滚一下鼠标，指令没了。
+     */
+    private String storeText = "";
+    private String presetText = "";
+    private String oldText = "";
+
+    /** 老通道页的默认示例命令。留在常量里，才知道「用户改过」与「还是默认值」的区别。 */
+    private static final String OLD_DEFAULT =
+            "/particlex parameter minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 -20 20 "
+                    + "\"a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3\" 0.1";
 
     public EditorScreen() {
         super(Component.literal("粒子面板"));
@@ -613,8 +629,8 @@ public final class EditorScreen extends Screen {
         this.oldBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
                 Component.literal("老通道命令"));
         this.oldBox.setMaxLength(2048);
-        this.oldBox.setValue("/particlex parameter minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 -20 20 "
-                + "\"a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3\" 0.1");
+        this.oldBox.setValue(this.oldText.isEmpty() ? OLD_DEFAULT : this.oldText);
+        this.oldBox.setResponder(s -> this.oldText = s == null ? "" : s);
         this.addRenderableWidget(this.oldBox);
         y += ROW_H + 4;
 
@@ -639,6 +655,8 @@ public final class EditorScreen extends Screen {
 
     private void buildStoreTab(int left, int top, int x, int y, int w) {
         // 组名：面板铺出来的粒子落在这里，清空/重铺也只碰这一组
+        line(left + PAD, y, "组名：面板铺的粒子落这组，清空只清它，不碰命令方块的。");
+        y += 11;
         this.groupBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
                 Component.literal("组名"));
         this.groupBox.setMaxLength(32);
@@ -651,11 +669,34 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(this.groupBox);
         y += ROW_H + 2;
 
+        // 生成坐标：命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
+        // 这两个按钮把原点钉死到「准星所指的方块」或退回玩家，铺和导出都按它算。
+        int obw = (w - 6) / 2;
+        this.addRenderableWidget(Button.builder(Component.literal("原点=准星方块"), b -> {
+            if (!(Minecraft.getInstance().hitResult instanceof BlockHitResult hit)) {
+                ClientMessages.warn("准星没指着方块：对着命令方块再看一眼，再点这个。");
+                return;
+            }
+            BlockPos pos = hit.getBlockPos();
+            runCommand("particlex engine origin " + pos.getX() + " " + (pos.getY() + 1) + " " + pos.getZ());
+            ClientMessages.info("原点钉在 " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+                    + "（中心取方块上方 1 格）");
+        }).bounds(left + PAD, y, obw, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("原点=玩家"), b -> {
+            runCommand("particlex engine origin off");
+            ClientMessages.info("原点已交回玩家：按站位和朝向算，站哪铺哪。");
+        }).bounds(left + PAD + obw + 6, y, obw, 18).build());
+        y += 20;
+
         // 两个出口放在最上面。这一页真正要拿走的是这两条指令，其余是调参与备份；
         // 放到底下会被底栏挤出可视区（见 pruneOutOfBand），要滚才看得见。
-        // 命令方块出口：不用新方块，原版命令方块就够。
-        this.addRenderableWidget(Button.builder(Component.literal("复制成命令方块指令"), b -> {
+        //
+        // 名字必须写清「脉冲 / 循环」：这两条不是一个能用、一个更好，而是给两种方块用的。
+        // 循环方块里放「脉冲」那条，每 tick 重跑一遍（run 不带 keep 的续期语义），
+        // 上一批还没清完又铺一批 —— 表现就是同样的形状一层层叠上去。
+        this.addRenderableWidget(Button.builder(Component.literal("复制指令 · 脉冲方块"), b -> {
             String cmd = batchCommand();
+            this.storeText = cmd;
             Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
             if (this.storeBox != null) {
                 this.storeBox.setValue(cmd);
@@ -663,10 +704,10 @@ public final class EditorScreen extends Screen {
         }).bounds(left + PAD, y, PANEL_W - PAD * 2, 18).build());
         y += 21;
 
-        // 常驻出口：不是「每 tick 重跑一遍」，而是「同一份内容只执行一次、其余时候只续期」。
-        // 循环方块里用 run 会每 tick 清空重铺，粒子永远停在出生那一帧（见 LeaseRegistry）。
-        this.addRenderableWidget(Button.builder(Component.literal("复制常驻指令（走远消失）"), b -> {
+        // 循环方块用这条：不是「每 tick 重跑一遍」，而是「同一份内容只执行一次、其余时候只续期」。
+        this.addRenderableWidget(Button.builder(Component.literal("复制指令 · 循环方块（一直动）"), b -> {
             String cmd = leaseCommand();
+            this.storeText = cmd;
             Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
             if (this.storeBox != null) {
                 this.storeBox.setValue(cmd);
@@ -679,6 +720,8 @@ public final class EditorScreen extends Screen {
                 Component.literal("预设名"));
         this.presetBox.setMaxLength(32);
         this.presetBox.setHint(Component.literal("预设名，存/删都用它"));
+        this.presetBox.setValue(this.presetText);
+        this.presetBox.setResponder(s -> this.presetText = s == null ? "" : s);
         this.addRenderableWidget(this.presetBox);
         y += ROW_H + 2;
 
@@ -705,14 +748,17 @@ public final class EditorScreen extends Screen {
                 Component.literal("参数"));
         this.storeBox.setMaxLength(8192);
         this.storeBox.setHint(Component.literal("键=值 一行，可直接粘给别人"));
+        this.storeBox.setValue(this.storeText);
+        this.storeBox.setResponder(s -> this.storeText = s == null ? "" : s);
         this.addRenderableWidget(this.storeBox);
         y += ROW_H + 4;
 
         // 四个小按钮挤一行：这一页要塞的东西太多，两行两列会把下面两个出口顶出可视区。
         int bw = (w - 9) / 4;
         this.addRenderableWidget(Button.builder(Component.literal("导出到框"), b -> {
+            this.storeText = exportParams();
             if (this.storeBox != null) {
-                this.storeBox.setValue(exportParams());
+                this.storeBox.setValue(this.storeText);
             }
         }).bounds(left + PAD, y, bw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("从框导入"), b -> {
@@ -721,19 +767,25 @@ public final class EditorScreen extends Screen {
                 this.rebuildWidgets();
             }
         }).bounds(left + PAD + bw + 3, y, bw, 18).build());
+        // 「复制」必须按当前参数现生成，不能抄框里的旧文本 —— 框里可能是上一次导出留下的，
+        // 参数早改了。实测症状：改完形状点复制，粘出来还是原来的星环。
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> {
+            this.storeText = exportParams();
             if (this.storeBox != null) {
-                Minecraft.getInstance().keyboardHandler.setClipboard(this.storeBox.getValue());
+                this.storeBox.setValue(this.storeText);
             }
+            Minecraft.getInstance().keyboardHandler.setClipboard(this.storeText);
         }).bounds(left + PAD + (bw + 3) * 2, y, bw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
+            String text = Minecraft.getInstance().keyboardHandler.getClipboard();
+            this.storeText = text;
             if (this.storeBox != null) {
-                this.storeBox.setValue(Minecraft.getInstance().keyboardHandler.getClipboard());
+                this.storeBox.setValue(text);
             }
         }).bounds(left + PAD + (bw + 3) * 3, y, bw, 18).build());
         y += 24;
 
-        line(left + PAD, y, "第一条粘「脉冲」方块，第二条粘「循环+保持开启」。");
+        line(left + PAD, y, "脉冲 = 触发一次；循环+保持开启 = 一直动。别混用。");
     }
 
     /**
@@ -779,7 +831,12 @@ public final class EditorScreen extends Screen {
     private List<String> batchParts(boolean includeGroup) {
         List<String> parts = new ArrayList<>();
         Minecraft mc = this.minecraft;
-        if (mc != null && mc.player != null) {
+        // 原点优先用引擎记着的那个（面板上「原点=准星方块」钉的），否则才退回玩家位置。
+        // 命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
+        Vec3 fixed = ParticleLabCommand.originNow();
+        if (fixed != null) {
+            parts.add("origin " + trim(fixed.x) + " " + trim(fixed.y) + " " + trim(fixed.z));
+        } else if (mc != null && mc.player != null) {
             BlockPos p = mc.player.blockPosition();
             parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
         }
@@ -788,6 +845,11 @@ public final class EditorScreen extends Screen {
         if (includeGroup) {
             parts.add("group " + this.group);
         }
+        // 铺之前先清自己的组。脉冲方块被反复触发、或循环方块里误放了「脉冲」那条时，
+        // 不清就是一批批往上叠（实测 400 颗约 40 层，直到上限 16384），
+        // 表现是「同样的形状一层层压上去」。keep 这条走 includeGroup=false，
+        // 执行前 EngineParticles 的当前组已被 lease-<id> 接管，clear 清的同样是租约组。
+        parts.add("clear");
         // 力场必须排在铺点之前。create() 让新粒子继承默认值，排在后面就只能打到「已经在场」的粒子；
         // 而 batch 里刚铺的那批还躺在待加队列里（粒子组是惰性构造的），apply 一颗都碰不到 ——
         // 表现就是「导出的力场看起来完全没生效」。
