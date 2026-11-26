@@ -218,8 +218,7 @@ public final class EditorScreen extends Screen {
         buildFooter(left, top);
 
         // 夹住滚动：内容比可视区短时不允许留白，长了不许滚过底
-        int overflow = this.contentMaxY - contentBottom();
-        this.scroll = Math.max(0, Math.min(this.scroll, Math.max(0, overflow)));
+        this.scroll = Math.max(0, Math.min(this.scroll, overflowPixels()));
     }
 
     private void buildTabs(int left, int top) {
@@ -261,7 +260,7 @@ public final class EditorScreen extends Screen {
         int left = panelLeft();
         int top = panelTop();
         if (mouseX >= left && mouseX < left + PANEL_W && mouseY >= top && mouseY < top + panelH()) {
-            int overflow = this.contentMaxY - contentBottom();
+            int overflow = overflowPixels();
             if (overflow > 0) {
                 double next = Math.max(0, Math.min(this.scroll - scrollY * 12.0, overflow));
                 if (next != this.scroll) {
@@ -991,7 +990,7 @@ public final class EditorScreen extends Screen {
             g.text(this.font, note.text(), note.x(), note.y(), 0xFF8A929E);
         }
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了
-        if (this.contentMaxY > contentBottom()) {
+        if (overflowPixels() > 0) {
             String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
             g.text(this.font, hint, left + PANEL_W - PAD - this.font.width(hint),
                     contentBottom() + 6, 0xFF8A929E);
@@ -1022,6 +1021,16 @@ public final class EditorScreen extends Screen {
 
     private int panelTop() {
         return Math.max(8, (this.height - panelH()) / 2);
+    }
+
+    /**
+     * 内容比可视区高多少像素。{@code contentMaxY} 是跟着 {@code scroll} 一起移动过的绝对坐标
+     * （内容从 {@code contentTop() - scroll} 开始排），直接拿它减 {@code contentBottom()} 会把
+     * 滚动量算两遍：往下滚多少，算出来的溢出就少多少，滚到底时恰好变成 0，滚轮就再也回不去了。
+     * 这里把滚动量加回去，得到与滚动位置无关的内容高度差。
+     */
+    private int overflowPixels() {
+        return Math.max(0, this.contentMaxY + (int) Math.round(this.scroll) - contentBottom());
     }
 
     /** 内容区顶部（页签下面）。 */
@@ -1178,7 +1187,7 @@ public final class EditorScreen extends Screen {
         }
         // 先按上一轮的 contentMaxY 夹住再重建：滚过头的话重建出来的第一行会落在可视区外，
         // 而夹取发生在重建之后，那一行就再也回不来了（控件是 init() 里一次性建好的）。
-        int max = Math.max(0, screen.contentMaxY - screen.contentBottom());
+        int max = screen.overflowPixels();
         screen.scroll = Math.max(0, Math.min(screen.scroll + pixels, max));
         screen.rebuildWidgets();
         return "滚动 " + (int) screen.scroll + "px";
