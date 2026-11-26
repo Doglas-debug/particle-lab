@@ -1,6 +1,7 @@
 package com.isgk.pc.client;
 
 import com.isgk.pc.network.CommandBridgePayload;
+import com.isgk.pc.network.LeasePayload;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
@@ -42,10 +43,19 @@ public final class CommandBridgeClient {
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(CommandBridgePayload.TYPE, (payload, context) ->
-                context.client().execute(() -> run(payload.command)));
+                context.client().execute(() -> execute(payload.command)));
+        // 常驻租约：同一个租约名只在内容变了的时候真的重铺，其余时候只续期（见 LeaseRegistry）。
+        ClientPlayNetworking.registerGlobalReceiver(LeasePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> LeaseRegistry.keep(payload.leaseId, payload.command)));
     }
 
-    private static void run(String raw) {
+    /**
+     * 用客户端指令表执行一串指令。
+     *
+     * <p>常驻租约（{@link LeaseRegistry}）也走这里：租约的内容在客户端被当成普通指令执行，
+     * 解析语义因此只有一份实现；执行期间 {@link #isExecuting()} 为真，不会再往外广播。
+     */
+    public static void execute(String raw) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() == null) {
             // 还没进世界（或已经在退出），此时客户端指令表还没建起来

@@ -232,6 +232,8 @@ public final class DebugServer {
         return "{\"engine\":" + quote(engine)
                 + ",\"engineParticles\":" + engineParticles
                 + ",\"suspended\":" + com.isgk.pc.client.engine.EngineParticles.countSuspended()
+                + ",\"leases\":" + com.isgk.pc.client.LeaseRegistry.count()
+                + ",\"leasesExpired\":" + com.isgk.pc.client.LeaseRegistry.expiredTotal()
                 + ",\"managed\":" + managed
                 + ",\"groups\":" + groups
                 + ",\"chat\":" + ChatLog.cursor()

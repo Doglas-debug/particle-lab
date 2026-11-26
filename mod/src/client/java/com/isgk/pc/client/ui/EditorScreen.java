@@ -12,9 +12,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
@@ -199,6 +201,8 @@ public final class EditorScreen extends Screen {
         int top = panelTop();
 
         buildTabs(left, top);
+        // 页签之后、底栏之前加进来的才算「内容控件」，越界清理只碰这一段
+        int contentStart = this.children().size();
 
         int x = left + PAD + 4;
         int w = PANEL_W - PAD * 2 - 8;
@@ -215,10 +219,47 @@ public final class EditorScreen extends Screen {
             default -> { }
         }
 
+        pruneOutOfBand(contentStart, this.children().size());
         buildFooter(left, top);
 
         // 夹住滚动：内容比可视区短时不允许留白，长了不许滚过底
         this.scroll = Math.max(0, Math.min(this.scroll, overflowPixels()));
+    }
+
+    /**
+     * 把完全落在可视区外的内容控件摘掉。
+     *
+     * <p>不摘的后果是两类事故，都是实测踩过的：
+     * <ul>
+     *   <li>控件看不见却仍参与命中测试 —— 点「铺」同时点到排在下面的滑杆；</li>
+     *   <li>它照样画画，于是按钮压在底栏上面，看起来像「底栏长在上面」。</li>
+     * </ul>
+     * 滑杆与芯片各自有一道同样的守卫，这里统一兜住剩下的控件（按钮、输入框），
+     * 以后往页面里加东西不用自己记得守边界。
+     *
+     * <p>判据是「完全在区间内」，与滑杆那道一致：跨在边界上的半截控件按不可见处理。
+     */
+    private void pruneOutOfBand(int from, int to) {
+        List<? extends GuiEventListener> all = this.children();
+        int top = contentTop();
+        int bottom = contentBottom();
+        List<GuiEventListener> doomed = new ArrayList<>();
+        for (int i = Math.max(0, from); i < to && i < all.size(); i++) {
+            GuiEventListener child = all.get(i);
+            if (!(child instanceof AbstractWidget widget)) {
+                continue;
+            }
+            // 直接 addRenderableWidget 加进来的按钮/输入框不走 slider()/chips() 那一套，
+            // 它们从不更新 contentMaxY。不在这里补记，溢出量就算少了：底部的行会被摘掉，
+            // 而滚动量不足以把它们滚回来，等于永久不可达。
+            this.contentMaxY = Math.max(this.contentMaxY, widget.getY() + widget.getHeight() + 3);
+            if (widget.getY() < top || widget.getY() + widget.getHeight() > bottom) {
+                doomed.add(child);
+            }
+        }
+        for (GuiEventListener child : doomed) {
+            this.removeWidget(child);
+        }
     }
 
     private void buildTabs(int left, int top) {
@@ -610,6 +651,29 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(this.groupBox);
         y += ROW_H + 2;
 
+        // 两个出口放在最上面。这一页真正要拿走的是这两条指令，其余是调参与备份；
+        // 放到底下会被底栏挤出可视区（见 pruneOutOfBand），要滚才看得见。
+        // 命令方块出口：不用新方块，原版命令方块就够。
+        this.addRenderableWidget(Button.builder(Component.literal("复制成命令方块指令"), b -> {
+            String cmd = batchCommand();
+            Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
+            if (this.storeBox != null) {
+                this.storeBox.setValue(cmd);
+            }
+        }).bounds(left + PAD, y, PANEL_W - PAD * 2, 18).build());
+        y += 21;
+
+        // 常驻出口：不是「每 tick 重跑一遍」，而是「同一份内容只执行一次、其余时候只续期」。
+        // 循环方块里用 run 会每 tick 清空重铺，粒子永远停在出生那一帧（见 LeaseRegistry）。
+        this.addRenderableWidget(Button.builder(Component.literal("复制常驻指令（走远消失）"), b -> {
+            String cmd = leaseCommand();
+            Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
+            if (this.storeBox != null) {
+                this.storeBox.setValue(cmd);
+            }
+        }).bounds(left + PAD, y, PANEL_W - PAD * 2, 18).build());
+        y += 23;
+
         // 预设：名字 + 存/删，下面是现成预设的芯片
         this.presetBox = new EditBox(this.font, left + PAD, y, PANEL_W - PAD * 2, 18,
                 Component.literal("预设名"));
@@ -644,44 +708,32 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(this.storeBox);
         y += ROW_H + 4;
 
-        int bw = (w - 6) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("导出到框里"), b -> {
+        // 四个小按钮挤一行：这一页要塞的东西太多，两行两列会把下面两个出口顶出可视区。
+        int bw = (w - 9) / 4;
+        this.addRenderableWidget(Button.builder(Component.literal("导出到框"), b -> {
             if (this.storeBox != null) {
                 this.storeBox.setValue(exportParams());
             }
-        }).bounds(left + PAD, y, bw, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("从框里导入"), b -> {
+        }).bounds(left + PAD, y, bw, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("从框导入"), b -> {
             if (this.storeBox != null) {
                 importParams(this.storeBox.getValue());
                 this.rebuildWidgets();
             }
-        }).bounds(left + PAD + bw + 6, y, bw, 20).build());
-        y += 26;
-
-        this.addRenderableWidget(Button.builder(Component.literal("复制到剪贴板"), b -> {
+        }).bounds(left + PAD + bw + 3, y, bw, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> {
             if (this.storeBox != null) {
                 Minecraft.getInstance().keyboardHandler.setClipboard(this.storeBox.getValue());
             }
-        }).bounds(left + PAD, y, bw, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("从剪贴板粘贴"), b -> {
+        }).bounds(left + PAD + (bw + 3) * 2, y, bw, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
             if (this.storeBox != null) {
                 this.storeBox.setValue(Minecraft.getInstance().keyboardHandler.getClipboard());
             }
-        }).bounds(left + PAD + bw + 6, y, bw, 20).build());
-        y += 26;
+        }).bounds(left + PAD + (bw + 3) * 3, y, bw, 18).build());
+        y += 24;
 
-        // 这一条是「面板 → 命令方块」的出口：不用新方块，原版命令方块就够。
-        this.addRenderableWidget(Button.builder(Component.literal("复制成命令方块指令"), b -> {
-            String cmd = batchCommand();
-            Minecraft.getInstance().keyboardHandler.setClipboard(cmd);
-            if (this.storeBox != null) {
-                this.storeBox.setValue(cmd);
-            }
-        }).bounds(left + PAD, y, PANEL_W - PAD * 2, 20).build());
-        y += 30;
-
-        line(left + PAD, y, "上一行粘进命令方块即可；原点写成方块处绝对坐标，");
-        line(left + PAD, y + 11, "所以每个客户端看到的位置一致（默认取景是每人一个）。");
+        line(left + PAD, y, "第一条粘「脉冲」方块，第二条粘「循环+保持开启」。");
     }
 
     /**
@@ -698,6 +750,33 @@ public final class EditorScreen extends Screen {
      * 自转、亮度、色调、形状。贴图/拖影/像素上限这些进了游戏还能用指令补。
      */
     private String batchCommand() {
+        return wrapBatch("particlexs run @p ", batchParts(true));
+    }
+
+    /**
+     * 常驻版：同一个租约名（用面板的组名）每 tick 只续期，内容没变就不重铺。
+     *
+     * <p>两点与 {@link #batchCommand()} 不同：
+     * <ul>
+     *   <li>不带 {@code group} —— 客户端会给租约单独一个 {@code lease-<名字>} 组，
+     *       里面再写 group 会把这批粒子挪到别的组，超时就清不掉了；</li>
+     *   <li>选择器是 {@code @a[distance=..64]} 而不是 {@code @p} —— 常驻效果是给「一片区域」
+     *       看的，只发给最近的人会在人多时闪；而范围一卡，走远的人自然收不到、超时消失。</li>
+     * </ul>
+     */
+    private String leaseCommand() {
+        return wrapBatch("particlexs keep @a[distance=..64] " + this.group + " ", batchParts(false));
+    }
+
+    private String wrapBatch(String head, List<String> parts) {
+        StringBuilder sb = new StringBuilder(head).append("particlex engine batch");
+        for (String part : parts) {
+            sb.append(" \"").append(part).append('\"');
+        }
+        return sb.toString();
+    }
+
+    private List<String> batchParts(boolean includeGroup) {
         List<String> parts = new ArrayList<>();
         Minecraft mc = this.minecraft;
         if (mc != null && mc.player != null) {
@@ -706,7 +785,9 @@ public final class EditorScreen extends Screen {
         }
         // 组名放在 batch 最前面：命令方块那边的「当前组」是玩家自己上一次设的，
         // 不写死的话这套参数会落进别人的组，也会被别人的 clear 冲掉。
-        parts.add("group " + this.group);
+        if (includeGroup) {
+            parts.add("group " + this.group);
+        }
         // 力场必须排在铺点之前。create() 让新粒子继承默认值，排在后面就只能打到「已经在场」的粒子；
         // 而 batch 里刚铺的那批还躺在待加队列里（粒子组是惰性构造的），apply 一颗都碰不到 ——
         // 表现就是「导出的力场看起来完全没生效」。
@@ -767,11 +848,7 @@ public final class EditorScreen extends Screen {
         double equivalent = (this.radius / base) * (this.radius / base);
         parts.add(head + " " + this.count + " " + trim(equivalent));
 
-        StringBuilder sb = new StringBuilder("particlexs run @p particlex engine batch");
-        for (String part : parts) {
-            sb.append(" \"").append(part).append('\"');
-        }
-        return sb.toString();
+        return parts;
     }
 
     // ================================================================ 参数序列化（紧凑 键=值）
@@ -985,8 +1062,13 @@ public final class EditorScreen extends Screen {
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
 
-        // 说明文字：init() 时记下坐标，等有画布了再画
+        // 说明文字：init() 时记下坐标，等有画布了再画。
+        // 越界的行必须跳过 —— 它们和控件走的是同一条规则，否则滚出可视区的说明
+        // 会画在底栏按钮上面（控件被跳过了、文字没有，看起来就像"字压住了按钮"）。
         for (Note note : this.notes) {
+            if (note.y() + 8 < contentTop() || note.y() + 8 > contentBottom()) {
+                continue;
+            }
             g.text(this.font, note.text(), note.x(), note.y(), 0xFF8A929E);
         }
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了
@@ -1348,6 +1430,15 @@ public final class EditorScreen extends Screen {
     }
 
     /** 当前参数编成的命令方块指令，供 {@code /particlex panel batch} 取用。 */
+    /** 常驻版指令的无头入口：给 {@code /particlex panel leasecmd} 用，便于在没有鼠标时验收。 */
+    public static String leaseCommandNow() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        return screen.leaseCommand();
+    }
+
     public static String batchCommandNow() {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {

@@ -3,6 +3,7 @@ package com.isgk.pc.client.command;
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.ParticleLabClientNet;
 import com.isgk.pc.client.IColorAccess;
+import com.isgk.pc.client.LeaseRegistry;
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.particle.ParticleSpec;
@@ -53,6 +54,8 @@ public final class ParticleRunner {
         EngineParticles.advance4d();
         // 显示距离（engine range）每 tick 只算一次相机位置，逐颗 tick 里只管比距离。
         EngineParticles.updateViewPoint();
+        // 常驻生成器：命令方块每 tick 喊一次 keep，这里负责把久没喊的那几组清掉。
+        LeaseRegistry.tick();
         // 生成原点记了它属于哪个世界：换存档/换维度后要当场失效，不能等下一次生成才发现。
         ParticleLabCommand.checkOriginWorld();
         runQueue(TICK_START);

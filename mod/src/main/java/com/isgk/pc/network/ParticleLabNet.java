@@ -41,6 +41,8 @@ public final class ParticleLabNet implements ModInitializer {
 
         // 桥只走服务端 → 客户端这一个方向：命令方块在服务端触发，执行在客户端。
         PayloadTypeRegistry.clientboundPlay().register(CommandBridgePayload.TYPE, CommandBridgePayload.CODEC);
+        // 常驻租约：run 是一次性执行，keep 是「同一份内容只执行一次、其余时候只续期」。
+        PayloadTypeRegistry.clientboundPlay().register(LeasePayload.TYPE, LeasePayload.CODEC);
         CommandBridge.register();
 
         ServerPlayNetworking.registerGlobalReceiver(ParticleSpecPayload.TYPE, (payload, context) -> {

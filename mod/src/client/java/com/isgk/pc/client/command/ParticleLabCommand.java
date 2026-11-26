@@ -1,6 +1,7 @@
 package com.isgk.pc.client.command;
 
 import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.LeaseRegistry;
 import com.isgk.pc.client.ui.EditorScreen;
 import com.isgk.pc.client.ParticleCap;
 import com.isgk.pc.client.IParticle;
@@ -101,7 +102,7 @@ public final class ParticleLabCommand {
                 .then(new VideoCommands(buildContext).videoMatrix())
                 .then(new VideoCommands(buildContext).customVideo())
                 .then(new VideoCommands(buildContext).customVideoMatrix())
-                .then(stats()).then(cap()).then(bench()).then(panel()).then(engine());
+                .then(stats()).then(cap()).then(bench()).then(panel()).then(lease()).then(engine());
     }
 
     // ------------------------------------------------------------------ 无参命令
@@ -368,6 +369,32 @@ public final class ParticleLabCommand {
      * <p>按键之外留一条指令入口：宏键、命令方块、以及本地 HTTP 调试通道都只能发指令，
      * 按不到键。没有它，「面板能不能打开」这件事在不碰键盘的情况下就无从验证。
      */
+    /**
+     * {@code /particlex lease}：看 / 清客户端手上那几份常驻租约。
+     *
+     * <p>租约只由命令方块通过 {@code particlexs keep} 建立，客户端这边没有「新建」入口 ——
+     * 少了这一步，也就没有「面板里建了但命令方块里没有」的分叉。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> lease() {
+        return ClientCommands.literal("lease")
+                .executes(ctx -> leaseList())
+                .then(ClientCommands.literal("list").executes(ctx -> leaseList()))
+                .then(ClientCommands.literal("clear").executes(ctx -> leaseClear()));
+    }
+
+    private static int leaseList() {
+        ClientMessages.info(LeaseRegistry.describe());
+        return LeaseRegistry.count();
+    }
+
+    private static int leaseClear() {
+        int n = LeaseRegistry.clearAll();
+        ClientMessages.info(n == 0
+                ? "没有常驻租约要清。"
+                : "已清掉 " + n + " 份常驻租约（对应的组一起清空了）。命令方块还在跑的话，下一 tick 会重新建起来。");
+        return n;
+    }
+
     private static LiteralArgumentBuilder<FabricClientCommandSource> panel() {
         return ClientCommands.literal("panel")
                 .executes(ctx -> openPanel())
@@ -376,6 +403,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("spawn").executes(ctx -> spawnFromPanel()))
                 .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
                 .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
+                .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
                 .then(ClientCommands.literal("tab")
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                 .executes(ctx -> switchPanelTab(
@@ -480,6 +508,19 @@ public final class ParticleLabCommand {
         String cmd = EditorScreen.batchCommandNow();
         mc.keyboardHandler.setClipboard(cmd);
         ClientMessages.info("命令方块指令（已复制）：" + cmd);
+        return 1;
+    }
+
+    /** 面板当前参数对应的常驻指令（复制到剪贴板并回显）。 */
+    private static int leaseCommandFromPanel() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        String cmd = EditorScreen.leaseCommandNow();
+        mc.keyboardHandler.setClipboard(cmd);
+        ClientMessages.info("常驻指令（已复制）：" + cmd);
         return 1;
     }
 
