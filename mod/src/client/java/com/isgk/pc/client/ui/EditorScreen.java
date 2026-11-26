@@ -86,6 +86,8 @@ public final class EditorScreen extends Screen {
      * 粒子透过来能看见，控件位置却不用重新找。
      */
     private int panelAlpha = 0xE0;
+    /** 从哪个粒子生成器方块打开的；{@code null} 表示从指令打开的普通面板。 */
+    private net.minecraft.core.BlockPos boundPos;
     private static final int ROW_H = 18;
     private static final int PAD = 8;
 
@@ -697,6 +699,13 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(this.groupBox);
         y += ROW_H + 2;
 
+        // 从生成器方块进来时，这一颗是「把调好的参数写回方块」的唯一出口。
+        // 它必须在该页最上面：底下会被底栏挤出可视区（见 pruneOutOfBand）。
+        this.addRenderableWidget(Button.builder(
+                Component.literal(this.boundPos == null ? "应用到此方块（先右键生成器）" : "应用到此方块"),
+                b -> applyToBlock()).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
+        y += 21;
+
         // 生成坐标：命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
         // 这两个按钮把原点钉死到「准星所指的方块」或退回玩家，铺和导出都按它算。
         int obw = (w - 6) / 2;
@@ -848,6 +857,46 @@ public final class EditorScreen extends Screen {
         return wrapBatch("particlexs keep @a[distance=..64] " + this.group + " ", batchParts(false));
     }
 
+    /**
+     * 这个方块自己要执行的那条指令：{@code particlex engine batch "..." "..."}。
+     *
+     * <p>不带 {@code particlexs run/keep} 前缀 —— 方块不是命令方块，它自己经
+     * {@code LeasePayload} 把内容发给客户端，客户端按租约执行。
+     */
+    private String blockCommand() {
+        return wrapBatch("", batchParts(true));
+    }
+
+    /** 把当前参数写回右键的那个方块。参数存在服务端，所以必须过一次 C2S。 */
+    private void applyToBlock() {
+        if (this.boundPos == null) {
+            ClientMessages.warn("这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。");
+            return;
+        }
+        String cmd = blockCommand();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, cmd));
+        this.storeText = cmd;
+        if (this.storeBox != null) {
+            this.storeBox.setValue(cmd);
+        }
+        ClientMessages.info("已写回方块 " + this.boundPos.getX() + " " + this.boundPos.getY() + " "
+                + this.boundPos.getZ() + "（" + cmd.length() + " 字符），1 秒后生效。");
+    }
+
+    /**
+     * 从粒子生成器方块打开面板。
+     *
+     * <p>与 {@code /particlex panel} 打开的是同一个界面，差别只有一处：{@link #boundPos}
+     * 有值，于是「应用」知道该写回哪一块，原点也钉在方块上。
+     */
+    public static void openAt(net.minecraft.core.BlockPos pos) {
+        Minecraft mc = Minecraft.getInstance();
+        EditorScreen screen = new EditorScreen();
+        screen.boundPos = pos;
+        mc.setScreenAndShow(screen);
+    }
+
     private String wrapBatch(String head, List<String> parts) {
         StringBuilder sb = new StringBuilder(head).append("particlex engine batch");
         for (String part : parts) {
@@ -861,13 +910,20 @@ public final class EditorScreen extends Screen {
         Minecraft mc = this.minecraft;
         // 原点优先用引擎记着的那个（面板上「原点=准星方块」钉的），否则才退回玩家位置。
         // 命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
-        Vec3 fixed = ParticleLabCommand.originNow();
-        if (fixed != null) {
-            parts.add("origin " + trim(fixed.x) + " " + trim(fixed.y) + " " + trim(fixed.z));
-        } else if (mc != null && mc.player != null) {
-            BlockPos p = mc.player.blockPosition();
-            parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
+        // 从生成器方块进来时，原点就是那个方块 —— 参数存在方块上，效果也该长在方块那儿。
+        if (this.boundPos != null) {
+            parts.add("origin " + (this.boundPos.getX() + 0.5) + " " + (this.boundPos.getY() + 1)
+                    + " " + (this.boundPos.getZ() + 0.5));
+        } else {
+            Vec3 fixed = ParticleLabCommand.originNow();
+            if (fixed != null) {
+                parts.add("origin " + trim(fixed.x) + " " + trim(fixed.y) + " " + trim(fixed.z));
+            } else if (mc != null && mc.player != null) {
+                BlockPos p = mc.player.blockPosition();
+                parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
+            }
         }
+
         // 组名放在 batch 最前面：命令方块那边的「当前组」是玩家自己上一次设的，
         // 不写死的话这套参数会落进别人的组，也会被别人的 clear 冲掉。
         if (includeGroup) {

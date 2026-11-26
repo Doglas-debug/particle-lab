@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "particle-lab:block/particle_block"
+  }
+}

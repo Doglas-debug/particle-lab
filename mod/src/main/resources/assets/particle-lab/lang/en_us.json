@@ -1,0 +1,8 @@
+{
+  "argument.shape.kind.invalid": "No such shape. Options: circle triangle pentagon sine cube tetra torus ball wave crystal heart3d star3d",
+  "argument.life.curve.invalid": "No such curve. Options: linear smooth in out",
+  "key.particle-lab.open_panel": "Open particle panel",
+  "key.category.particle-lab.panel": "Particle Panel",
+  "block.particle-lab.particle_block": "Particle Generator",
+  "item.particle-lab.particle_block": "Particle Generator"
+}

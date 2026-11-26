@@ -63,6 +63,9 @@ public final class ParticleLabClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // 方块右击 → 开面板。方块在服务端也要加载，不能直接引用客户端类，
+        // 所以这里把「开面板」这个动作装进 BlockScreens 那道门。
+        com.isgk.pc.block.BlockScreens.install(EditorScreen::openAt);
         ClientTickEvents.START_CLIENT_TICK.register(client -> ParticleRunner.onStartTick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> ParticleRunner.onEndTick());
         ClientTickEvents.END_CLIENT_TICK.register(client -> DebugPipe.onClientTick());

@@ -1,8 +1,11 @@
 package com.isgk.pc.network;
 
+import com.isgk.pc.block.ParticleBlockEntity;
+import com.isgk.pc.block.ParticleLabBlocks;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -45,6 +48,10 @@ public final class ParticleLabNet implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(LeasePayload.TYPE, LeasePayload.CODEC);
         CommandBridge.register();
 
+        // 粒子生成器方块：放下、右键开面板、面板参数写回方块，再由方块每 20 tick 经租约下发。
+        ParticleLabBlocks.register();
+        PayloadTypeRegistry.serverboundPlay().register(SetBlockParamsPayload.TYPE, SetBlockParamsPayload.CODEC);
+
         ServerPlayNetworking.registerGlobalReceiver(ParticleSpecPayload.TYPE, (payload, context) -> {
             ServerPlayer sender = context.player();
             // 转发给除发起者外的所有人：发起者本地已经跑过了，绕回来只会慢一个 RTT。
@@ -56,6 +63,17 @@ public final class ParticleLabNet implements ModInitializer {
                     ServerPlayNetworking.send(target, payload);
                 }
             }
+        });
+
+        // 面板参数写回方块：只改这一块的数据，不广播。下一 tick 方块自己就会把新租约发出去，
+        // 客户端「内容变了」于是重铺 —— 不需要另开一条「重新生成」的指令。
+        ServerPlayNetworking.registerGlobalReceiver(SetBlockParamsPayload.TYPE, (payload, context) -> {
+            ServerLevel level = context.player().level();
+            context.server().execute(() -> {
+                if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {
+                    entity.setParams(payload.command);
+                }
+            });
         });
     }
 }
