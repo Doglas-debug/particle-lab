@@ -103,4 +103,39 @@ public final class PresetStore {
             throw new IllegalStateException("预设文件写不进去：" + path, e);
         }
     }
+
+    /** 无方块面板上一次的参数行落在这里；与 presets.json 分开，因为它是「自动」的一份。 */
+    private static Path lastPanelFile() {
+        return FabricLoader.getInstance().getConfigDir()
+                .resolve("particle-lab").resolve("panel-last.txt");
+    }
+
+    /** 读回上次的面板参数行；没有文件时返回 {@code null}。 */
+    public static String lastPanel() {
+        Path path = lastPanelFile();
+        if (!Files.isRegularFile(path)) {
+            return null;
+        }
+        try {
+            return Files.readString(path, StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 存下这次的面板参数。
+     *
+     * <p>写失败只打日志不抛：这是「下次打开参数还在」的便利，磁盘出问题不该让面板崩掉，
+     * 也不该影响正在调的那些参数（它们已经在引擎里生效了）。
+     */
+    public static void saveLastPanel(String params) {
+        Path path = lastPanelFile();
+        try {
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, params == null ? "" : params, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.err.println("[particle-lab] 保存面板参数失败：" + e.getMessage());
+        }
+    }
 }

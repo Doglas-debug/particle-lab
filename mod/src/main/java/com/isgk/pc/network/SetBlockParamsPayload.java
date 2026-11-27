@@ -29,21 +29,31 @@ public final class SetBlockParamsPayload implements CustomPacketPayload {
     /** 方块坐标。 */
     public final BlockPos pos;
 
+    /** 面板参数行（{@code 键=值;...}），只给面板还原滑杆用。 */
+    public final String panel;
+
     /** 要执行的完整指令（含 {@code particlex } 前缀）。 */
     public final String command;
 
-    public SetBlockParamsPayload(BlockPos pos, String command) {
+    /**
+     * @param panel 面板参数行；重新打开面板时靠它把滑杆拨回去
+     * @param command 方块 ticker 要执行的指令
+     */
+    public SetBlockParamsPayload(BlockPos pos, String panel, String command) {
         this.pos = pos;
+        this.panel = panel == null ? "" : panel;
         this.command = command == null ? "" : command;
     }
 
     private SetBlockParamsPayload(RegistryFriendlyByteBuf buf) {
         this.pos = buf.readBlockPos();
+        this.panel = buf.readUtf(CommandBridgePayload.MAX_CHARS);
         this.command = buf.readUtf(CommandBridgePayload.MAX_CHARS);
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
         buf.writeBlockPos(this.pos);
+        buf.writeUtf(this.panel, CommandBridgePayload.MAX_CHARS);
         buf.writeUtf(this.command, CommandBridgePayload.MAX_CHARS);
     }
 

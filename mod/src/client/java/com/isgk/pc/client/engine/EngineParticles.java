@@ -1392,9 +1392,13 @@ public final class EngineParticles {
                     p.set4d(poly, (double) j / m, EnginePrims.jitter4d(j, baseSalt + s * 7),
                             center.x, center.y, center.z, radius);
                 } else {
-                    // 平面图元 spin = 0：速度乘出来仍是 0，等于静止在算好的 (r, θ) 上
-                    p.setSpin(center.x, center.y, center.z, rr,
-                            angle, spinSpeed * (1.0 + 0.10 * (noise(i, baseSalt + 91) - 0.5)), height);
+                    // 每颗粒子拿同一个 spinSpeed，**不能再加逐颗抖动**：
+                    // 立方体/多面体的棱上粒子各有各的角速度，转几十圈之后每颗都错开几十度，
+                    // 棱就被拉成一片均匀的环带 —— 实测先开自转再生成，包围盒从 13.87 卡在
+                    // 19.4 再也不回落（刚体转动时它应该在 13.87~19.6 之间来回）。这正是
+                    // 「加入了自转再生成，粒子均匀撒在自转面上」的成因；先生成再调自转
+                    // 走的是 applySpinSpeed（整组统一），所以那条路是正常的。
+                    p.setSpin(center.x, center.y, center.z, rr, angle, spinSpeed, height);
                     if (basis == null) {
                         applySpinAxis(p);   // 平面图元（basis != null）自带朝向基，不参与世界轴
                     }

@@ -24,7 +24,9 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.DoubleConsumer;
 import java.util.function.Supplier;
 
@@ -72,12 +74,14 @@ public final class EditorScreen extends Screen {
     private static final int LARGE_MARGIN = 8;
 
     /**
-     * 大窗模式：整块屏幕都用来调参。
+     * 大窗模式：整块屏幕都用来调参。<b>默认就是大窗</b>。
      *
      * <p>小窗 268×237 在逻辑分辨率 426×253 下只能塞下七八行，存取页常年要滚；
      * 大窗直接把面板铺到整个屏幕，一页放得下，边调边看粒子时再按「小窗」缩回去。
+     * 默认值换过大窗 —— 用户实测下来这套界面「原版太小、太挡视野」，
+     * 而小窗存在的意义只是「想一边转视角一边看粒子」，那就该按需要再切。
      */
-    private boolean large = false;
+    private boolean large = true;
 
     /**
      * 网格排布开关：打开后 {@link #slider} 自己往两列里塞，调用方只管一条条往下写。
@@ -93,14 +97,46 @@ public final class EditorScreen extends Screen {
     private int gridCol = 0;
 
     /**
-     * 面板底色透明度，0xE0（不透明）→ 0xA0 → 0x60（很淡）三档循环。
+     * 面板底色透明度，0x60（很淡，默认）→ 0xA0（半透明）→ 0xE0（不透明）三档循环。
      *
-     * <p>挡视野的从来不是控件多，是背后那层深色底。调观感的时候按到最淡，
-     * 粒子透过来能看见，控件位置却不用重新找。
+     * <p>挡视野的从来不是控件多，是背后那层深色底。默认给最淡那一档：粒子透过来看得见，
+     * 控件位置又不用重新找；真看不清字了再按一下加深。
      */
-    private int panelAlpha = 0xE0;
+    private int panelAlpha = 0x60;
     /** 从哪个粒子生成器方块打开的；{@code null} 表示从指令打开的普通面板。 */
     private net.minecraft.core.BlockPos boundPos;
+
+    /**
+     * 方块参数缓存：坐标 → 面板参数行。
+     *
+     * <p>为什么要有缓存：方块实体在服务端，打开面板得先发一条请求，回包到之前界面已经
+     * 在画了。同一会话里第二次打开同一个方块时直接用缓存，界面就不会先空一帧再跳回来。
+     */
+    private static final Map<Long, String> BLOCK_PANEL = new HashMap<>();
+
+    /** 没绑定方块时面板自己的参数（会话内那份；落盘在 {@link PresetStore}）。 */
+    private static String lastPanel;
+
+    /** 参数只还原一次：切页签会反复走 {@code init()}，每回都还原会把刚拖的值冲掉。 */
+    private boolean paramsRestored;
+
+    /** 上一次同步出去的参数行。和 {@link #exportParams()} 不同就说明用户改了东西。 */
+    private String syncedParams = "";
+
+    /** 参数「变了但还没同步」的起点（毫秒），0 表示干净。 */
+    private long dirtySince;
+
+    /** 方块当前那条指令，只用于回显与「这份是不是我刚写的」判断。 */
+    private String boundCommand = "";
+
+    /**
+     * 参数稳定多久才同步一次（毫秒）。
+     *
+     * <p>不能每帧都发：拖一次滑杆就是几百帧，一帧一条包会把连接打满，服务端也会每帧
+     * 重写一次方块实体。400ms 足够让「手停下来」和「还在拖」区分开，又快到用户
+     * 松手看一眼时数据已经落回去了。
+     */
+    private static final long SYNC_DELAY_MS = 400L;
     private static final int ROW_H = 18;
     private static final int PAD = 8;
     /** 两列网格的列间距。8 像素只够分开两条滑杆，再多就是从左边一列看到右边一列要横跳。 */
@@ -248,6 +284,8 @@ public final class EditorScreen extends Screen {
         this.exprBox = null;
         this.oldBox = null;
         this.storeBox = null;
+        // 还原必须排在 buildXxx 之前：滑杆的初值是建控件时从字段读的，晚了就白还原。
+        this.restoreParamsOnce();
 
         int left = panelLeft();
         int top = panelTop();
@@ -341,7 +379,7 @@ public final class EditorScreen extends Screen {
         }).bounds(left + PAD + (bw + 3) * 2, by, bw, 20).build());
         // 淡化：只改底色，不动布局，按一下就能透过面板看粒子
         this.addRenderableWidget(Button.builder(Component.literal("淡化"), b -> {
-            this.panelAlpha = this.panelAlpha == 0xE0 ? 0xA0 : (this.panelAlpha == 0xA0 ? 0x60 : 0xE0);
+            this.panelAlpha = this.panelAlpha == 0x60 ? 0xA0 : (this.panelAlpha == 0xA0 ? 0xE0 : 0x60);
         }).bounds(left + PAD + (bw + 3) * 3, by, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("关面板"), b -> onClose())
                 .bounds(left + PAD + (bw + 3) * 4, by, bw, 20).build());
@@ -876,7 +914,7 @@ public final class EditorScreen extends Screen {
      * </ul>
      */
     private String leaseCommand() {
-        return wrapBatch("particlexs keep @a[distance=..64] " + this.group + " ", batchParts(false));
+        return wrapBatch("particlexs keep @a[distance=..64] " + leaseName() + " ", batchParts(false));
     }
 
     /**
@@ -900,8 +938,11 @@ public final class EditorScreen extends Screen {
             return "这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。";
         }
         String cmd = blockCommand();
+        String panel = exportParams();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, cmd));
+                new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, panel, cmd));
+        this.syncedParams = panel;
+        this.dirtySince = 0L;
         this.storeText = cmd;
         if (this.storeBox != null) {
             this.storeBox.setValue(cmd);
@@ -920,7 +961,156 @@ public final class EditorScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         EditorScreen screen = new EditorScreen();
         screen.boundPos = pos;
+        // 组名跟着方块走：一个方块一个组，拆掉的那块下次超时清的是它自己那组。
+        screen.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(pos);
+        // 问一次服务端。方块实体是服务端存档，客户端这份默认不同步；回包到了会覆盖，
+        // 到之前先按缓存画 —— 这一步失败（离线/没装模组的服务器）不该挡住开界面。
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                new com.isgk.pc.network.BlockQueryPayload(pos));
         mc.setScreenAndShow(screen);
+    }
+
+    /**
+     * 服务端把方块参数送回来了。
+     *
+     * <p>两件事：①更新缓存，下次打开同一块直接拿；②如果正开着这块的面板，把滑杆拨过去。
+     * 判断「是不是自己刚发出去那份」很重要 —— 自己写、服务端回声、再灌回界面，
+     * 会在拖滑杆时来回打架。
+     */
+    public static void acceptBlockParams(net.minecraft.core.BlockPos pos, String panel, String command) {
+        if (pos == null) {
+            return;
+        }
+        BLOCK_PANEL.put(pos.asLong(), panel == null ? "" : panel);
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return;
+        }
+        if (screen.boundPos == null || !screen.boundPos.equals(pos)) {
+            return;
+        }
+        screen.boundCommand = command == null ? "" : command;
+        if (screen.syncedParams.equals(panel)) {
+            return;
+        }
+        screen.importParams(panel);
+        // 组名以坐标为准，不让存档里那份旧组名把它盖掉
+        screen.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(pos);
+        screen.syncedParams = screen.exportParams();
+        screen.dirtySince = 0L;
+        screen.rebuildWidgets();
+    }
+
+    /**
+     * 第一次 {@code init()} 时把参数还原回来。
+     *
+     * <p>两条路：绑了方块就从方块（缓存）还原 —— 方块被拆掉，这份就跟着没了，正是要的；
+     * 没绑就从 {@code panel-last.txt} 还原，重开游戏都还在。
+     */
+    private void restoreParamsOnce() {
+        if (this.paramsRestored) {
+            return;
+        }
+        this.paramsRestored = true;
+        if (this.boundPos != null) {
+            this.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(this.boundPos);
+            String cached = BLOCK_PANEL.get(this.boundPos.asLong());
+            if (cached != null && !cached.isEmpty()) {
+                this.importParams(cached);
+                this.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(this.boundPos);
+            }
+        } else {
+            String saved = lastPanel != null ? lastPanel : PresetStore.lastPanel();
+            lastPanel = saved;
+            if (saved != null && !saved.isEmpty()) {
+                this.importParams(saved);
+            }
+        }
+        this.syncedParams = this.exportParams();
+        this.dirtySince = 0L;
+    }
+
+    /**
+     * 每 tick 看一眼参数变没变，稳定 {@link #SYNC_DELAY_MS} 之后同步一次。
+     *
+     * <p>为什么用轮询而不是让每条滑杆自己回调：面板上几十个控件、四种不同类型的回调
+     * （滑杆/开关/芯片/输入框），每个都挂钩子就是几十处容易漏的地方；而「读一遍当前状态
+     * 比一比」只有一处，新加控件不需要再记着去挂。
+     */
+    @Override
+    public void tick() {
+        super.tick();
+        this.syncParams();
+    }
+
+    private void syncParams() {
+        String now = this.exportParams();
+        if (!now.equals(this.syncedParams)) {
+            this.syncedParams = now;
+            this.dirtySince = System.currentTimeMillis();
+            return;
+        }
+        if (this.dirtySince == 0L) {
+            return;
+        }
+        if (System.currentTimeMillis() - this.dirtySince < SYNC_DELAY_MS) {
+            return;
+        }
+        this.dirtySince = 0L;
+        this.flushParams(now);
+    }
+
+    /** 真正落库：绑了方块走 C2S，没绑就写本地文件。 */
+    private void flushParams(String params) {
+        if (this.boundPos != null) {
+            String cmd = this.blockCommand();
+            net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                    new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, params, cmd));
+            this.boundCommand = cmd;
+            this.storeText = cmd;
+            if (this.storeBox != null) {
+                this.storeBox.setValue(cmd);
+            }
+            return;
+        }
+        lastPanel = params;
+        PresetStore.saveLastPanel(params);
+    }
+
+    /**
+     * 关面板时补一次同步。
+     *
+     * <p>最后 400ms 里改的东西还没到防抖点就被关掉了 —— 不在这里补，用户会看到
+     * 「刚拖的那一下没了」。绑方块时只在真变过才写，避免「打开看一眼就关」也往方块里写一份。
+     */
+    @Override
+    public void removed() {
+        String now = this.exportParams();
+        boolean changed = this.dirtySince != 0L || !now.equals(this.syncedParams);
+        this.syncedParams = now;
+        this.dirtySince = 0L;
+        if (this.boundPos != null) {
+            if (changed) {
+                this.flushParams(now);
+            }
+        } else {
+            this.flushParams(now);
+        }
+        super.removed();
+    }
+
+    /**
+     * 这条面板的租约名。
+     *
+     * <p>绑了方块就用方块的坐标名，不再用 {@link #group} —— 组名已经变成
+     * {@code lease-blk...}，再拿它当租约名会拼成 {@code lease-lease-blk...}，
+     * 超时清理就清不到真正的组。
+     */
+    private String leaseName() {
+        if (this.boundPos != null) {
+            return com.isgk.pc.block.ParticleBlockEntity.leaseIdFor(this.boundPos);
+        }
+        return this.group;
     }
 
     private String wrapBatch(String head, List<String> parts) {
@@ -1503,7 +1693,7 @@ public final class EditorScreen extends Screen {
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
-        screen.panelAlpha = screen.panelAlpha == 0xE0 ? 0xA0 : (screen.panelAlpha == 0xA0 ? 0x60 : 0xE0);
+        screen.panelAlpha = screen.panelAlpha == 0x60 ? 0xA0 : (screen.panelAlpha == 0xA0 ? 0xE0 : 0x60);
         return "面板底色：" + switch (screen.panelAlpha) {
             case 0xA0 -> "半透明";
             case 0x60 -> "很淡（能透过面板看粒子）";

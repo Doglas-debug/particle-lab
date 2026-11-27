@@ -51,6 +51,8 @@ public final class ParticleLabNet implements ModInitializer {
         // 粒子生成器方块：放下、右键开面板、面板参数写回方块，再由方块每 20 tick 经租约下发。
         ParticleLabBlocks.register();
         PayloadTypeRegistry.serverboundPlay().register(SetBlockParamsPayload.TYPE, SetBlockParamsPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(BlockQueryPayload.TYPE, BlockQueryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(BlockParamsPayload.TYPE, BlockParamsPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ParticleSpecPayload.TYPE, (payload, context) -> {
             ServerPlayer sender = context.player();
@@ -69,11 +71,37 @@ public final class ParticleLabNet implements ModInitializer {
         // 客户端「内容变了」于是重铺 —— 不需要另开一条「重新生成」的指令。
         ServerPlayNetworking.registerGlobalReceiver(SetBlockParamsPayload.TYPE, (payload, context) -> {
             ServerLevel level = context.player().level();
+            ServerPlayer sender = context.player();
             context.server().execute(() -> {
                 if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {
+                    entity.setPanel(payload.panel);
                     entity.setParams(payload.command);
+                    // 回一声：客户端拿它当「服务端确实存下了」的确认，也顺手把缓存刷成
+                    // 服务端那一份（将来两个客户端改同一块时，以最后一次写入为准）。
+                    echoBack(sender, entity);
                 }
             });
         });
+
+        // 面板打开／重开时问一次参数。方块实体是服务端存档，客户端那份默认不同步，
+        // 而「关掉面板再打开参数还在」正是这一条在兜底。
+        ServerPlayNetworking.registerGlobalReceiver(BlockQueryPayload.TYPE, (payload, context) -> {
+            ServerLevel level = context.player().level();
+            ServerPlayer sender = context.player();
+            context.server().execute(() -> {
+                if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {
+                    echoBack(sender, entity);
+                }
+            });
+        });
+    }
+
+    /** 把某个方块的现状回给某个玩家；发不出去（对方没装模组）时静默跳过。 */
+    private static void echoBack(ServerPlayer player, ParticleBlockEntity entity) {
+        if (!ServerPlayNetworking.canSend(player, BlockParamsPayload.TYPE)) {
+            return;
+        }
+        ServerPlayNetworking.send(player, new BlockParamsPayload(entity.getBlockPos(),
+                entity.panel(), entity.params()));
     }
 }

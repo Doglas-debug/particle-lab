@@ -76,6 +76,11 @@ public final class ParticleLabClient implements ClientModInitializer {
         ParticleLabClientNet.register();
         // 桥的客户端那半：服务端（含命令方块）转发来的指令，用它自己的指令表执行。
         CommandBridgeClient.register();
+        // 生成器方块的面板参数：服务端回包 → 面板还原滑杆（见 EditorScreen.acceptBlockParams）。
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
+                com.isgk.pc.network.BlockParamsPayload.TYPE, (payload, context) ->
+                        context.client().execute(() -> EditorScreen.acceptBlockParams(
+                                payload.pos, payload.panel, payload.command)));
         ParticleLabCommand.register();
         // 自研引擎 P2'：把自定义 ParticleRenderType 注册进 ParticleEngine.RENDER_ORDER。
         // 必须在指令注册之前也没关系，ParticleGroupRegistry 内部拿的是活引用。
