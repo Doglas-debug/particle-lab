@@ -1096,6 +1096,15 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> applyZoneHere(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0), 0.35)));
 
+        // 四维转角速度倍率。三个转角速度本身是互质常量（刻意不让它周期性回到原位），
+        // 所以这里只开放一个整体倍率 —— 拆成三条独立速度会破坏那个性质。
+        LiteralArgumentBuilder<FabricClientCommandSource> rot4d =
+                ClientCommands.literal("rot4d")
+                        .executes(ctx -> runRot4d(100.0))
+                        .then(ClientCommands.argument("percent", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
+                                .executes(ctx -> runRot4d(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "percent", 100.0))));
+
         LiteralArgumentBuilder<FabricClientCommandSource> axis =
                 ClientCommands.literal("axis")
                         .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0))
@@ -1485,7 +1494,7 @@ public final class ParticleLabCommand {
                 .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
                 .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                 .then(axis).then(orient).then(spin).then(color).then(forces)
-                .then(life).then(expr).then(nodepth).then(collide).then(prim)
+                .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
                 .then(origin).then(batch).then(probe);
     }
 
@@ -1738,6 +1747,14 @@ public final class ParticleLabCommand {
         int curve = hasCurve ? EngineParticle.curveCode(EnumArgumentType.get(ctx, "curve"))
                 : EngineParticle.CURVE_LINEAR;
         return applyLife(ticks, fadeIn, fadeOut, 1.0, endScale, curve);
+    }
+
+    private static int runRot4d(double percent) {
+        double mul = percent / 100.0;
+        EngineParticles.setRot4dSpeedMul(mul);
+        ClientMessages.info(String.format("四维转速：%.0f%%%s", percent,
+                mul == 0.0 ? "（4D 形状停住，只剩静态投影）" : ""));
+        return 1;
     }
 
     private static int applyLife(int ticks, int fadeIn, int fadeOut, double startScale, double endScale, int curve) {

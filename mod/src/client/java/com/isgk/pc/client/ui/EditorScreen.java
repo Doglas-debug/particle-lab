@@ -397,6 +397,14 @@ public final class EditorScreen extends Screen {
     /** 滚轮在面板里滚内容。面板外不拦，留给世界（换手之类的原版行为）。 */
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        // 滑杆优先：鼠标停在条上时滚轮是「微调这一格」，不该把整页滚走。
+        // 拖滑杆时一个像素等于 (max-min)/条宽 —— 自转那种 ±3000 的量程一个像素十几度，
+        // 想落到 30°/s 基本靠运气；滚轮一格走全程的 1/200，能真正调细。
+        for (net.minecraft.client.gui.components.events.GuiEventListener child : this.children()) {
+            if (child instanceof ParamSlider slider && slider.isMouseOver(mouseX, mouseY)) {
+                return slider.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            }
+        }
         int left = panelLeft();
         int top = panelTop();
         if (mouseX >= left && mouseX < left + panelW() && mouseY >= top && mouseY < top + panelH()) {
@@ -459,6 +467,66 @@ public final class EditorScreen extends Screen {
                 v -> String.format("%.0f°/s", v),
                 v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
         endGrid();
+
+        // 自转轴：四种正交/斜向方向，点一下换一个朝向。平面图元（圆形/三角/心形…）
+        // 自带「朝镜头」的基，不受这里影响 —— 它们本来就该正对视野。
+        y = chips(chipX, y, chipW, AXIS_LABELS, axisIndex(), v -> {
+            double[] a = AXIS_PRESETS[v];
+            EngineParticles.setSpinAxis(a[0], a[1], a[2]);
+            this.rebuildWidgets();
+        });
+
+        y = startGrid(x, y, w);
+        y = slider(x, y, w, "rot4d", "四维转速", 0.0, 300.0, EngineParticles.rot4dSpeedMul() * 100.0,
+                v -> String.format("%.0f%%", v),
+                v -> EngineParticles.setRot4dSpeedMul(v / 100.0));
+        y = slider(x, y, w, "life", "生命周期", 0.0, 60.0, this.lifeSeconds(),
+                v -> v <= 0.0 ? "不朽" : String.format("%.1f 秒", v),
+                v -> this.applyLifeSeconds(v));
+        y = endGrid();
+    }
+
+    /** 自转轴的四个预设，与预览器里的「转轴预设」一致。 */
+    private static final double[][] AXIS_PRESETS = {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}, {1, 1, 0}};
+    private static final String[] AXIS_LABELS = {"Y 轴", "X 轴", "Z 轴", "斜轴"};
+
+    /** 当前轴落在哪个预设上（点积 > 0.999）；不在任何一个上返回 -1，四个芯片就都不带 ▶。 */
+    private static int axisIndex() {
+        double ax = EngineParticles.spinAxisX();
+        double ay = EngineParticles.spinAxisY();
+        double az = EngineParticles.spinAxisZ();
+        for (int i = 0; i < AXIS_PRESETS.length; i++) {
+            double[] a = AXIS_PRESETS[i];
+            double len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            if (ax * a[0] / len + ay * a[1] / len + az * a[2] / len > 0.999) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** 面板上「生命周期」滑杆的当前值（秒）；不朽时显示 0。 */
+    private double lifeSeconds() {
+        int ticks = EngineParticles.defaultLifeTicks();
+        return ticks <= 0 ? 0.0 : ticks / 20.0;
+    }
+
+    /**
+     * 把「生命周期（秒）」翻译成引擎参数并立刻生效。
+     *
+     * <p>淡入 / 淡出按比例派生（前 10% 淡入、后 20% 淡出、尺寸 1.0 → 0.35），
+     * 面板只放一根滑杆 —— 四个独立量塞进两列网格会挤掉自转那一行，而
+     * 真正需要手调的其实只有「活多久」。要精细控制走 {@code /particlex engine life}。
+     */
+    private void applyLifeSeconds(double seconds) {
+        if (seconds <= 0.0) {
+            EngineParticles.applyLife(-1, 0.0f, 0.0f, 1.0f, 1.0f,
+                    com.isgk.pc.client.engine.EngineParticle.CURVE_LINEAR);
+            return;
+        }
+        int ticks = (int) Math.round(seconds * 20.0);
+        EngineParticles.applyLife(ticks, ticks * 0.10f, ticks * 0.20f, 1.0f, 0.35f,
+                com.isgk.pc.client.engine.EngineParticle.CURVE_LINEAR);
     }
 
     /**
@@ -1187,6 +1255,22 @@ public final class EditorScreen extends Screen {
         if (Math.abs(spin) > 1e-6) {
             parts.add("spin " + Math.round(spin));
         }
+        if (EngineParticles.spinAxisX() != 0.0 || EngineParticles.spinAxisY() != 1.0
+                || EngineParticles.spinAxisZ() != 0.0) {
+            parts.add("axis " + trim(EngineParticles.spinAxisX())
+                    + " " + trim(EngineParticles.spinAxisY())
+                    + " " + trim(EngineParticles.spinAxisZ()));
+        }
+        if (Math.abs(EngineParticles.rot4dSpeedMul() - 1.0) > 1e-6) {
+            parts.add("rot4d " + Math.round(EngineParticles.rot4dSpeedMul() * 100.0));
+        }
+        // 生命周期同样要一起带走，否则面板上设了「6 秒后消失」，
+        // 送进命令方块的那批粒子却是永生的。
+        int lifeTicks = EngineParticles.defaultLifeTicks();
+        if (lifeTicks > 0) {
+            parts.add("life " + lifeTicks + " " + Math.round(lifeTicks * 0.10f)
+                    + " " + Math.round(lifeTicks * 0.20f) + " 0.35");
+        }
         parts.add("lum " + Math.round(EngineParticles.targetLuminance() * 100.0f));
         if (Math.abs(EngineParticles.tintHue()) > 1e-6
                 || Math.abs(EngineParticles.tintSaturation() - 1.0f) > 1e-6) {
@@ -1239,6 +1323,11 @@ public final class EditorScreen extends Screen {
                 "trail=" + EngineParticleRenderState.trailCount(),
                 "sprite=" + EngineSprite.profile(),
                 "group=" + this.group,
+                "axis=" + trim(EngineParticles.spinAxisX()) + ","
+                        + trim(EngineParticles.spinAxisY()) + ","
+                        + trim(EngineParticles.spinAxisZ()),
+                "rot4d=" + trim(EngineParticles.rot4dSpeedMul() * 100.0),
+                "life=" + trim(this.lifeSeconds()),
                 // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
                 "gravity=" + trim(EngineParticles.defaultGravity()),
                 "drag=" + trim(EngineParticles.defaultDrag()),
@@ -1295,6 +1384,17 @@ public final class EditorScreen extends Screen {
                             EngineParticles.pulseSpeed());
                     case "spin" -> EngineParticles.applySpinSpeed(
                             Math.toRadians(Double.parseDouble(value)) / 20.0);
+                    case "axis" -> {
+                        String[] xyz = value.split(",");
+                        if (xyz.length == 3) {
+                            EngineParticles.setSpinAxis(Double.parseDouble(xyz[0].trim()),
+                                    Double.parseDouble(xyz[1].trim()),
+                                    Double.parseDouble(xyz[2].trim()));
+                        }
+                    }
+                    case "rot4d" -> EngineParticles.setRot4dSpeedMul(
+                            Double.parseDouble(value) / 100.0);
+                    case "life" -> this.applyLifeSeconds(Double.parseDouble(value));
                     case "lum" -> EngineParticles.setTargetLuminance((float) Double.parseDouble(value));
                     case "hue" -> EngineParticles.applyTint((float) Double.parseDouble(value),
                             EngineParticles.tintSaturation());
@@ -1629,6 +1729,23 @@ public final class EditorScreen extends Screen {
         @Override
         protected void applyValue() {
             this.onChange.accept(actual());
+        }
+
+        /**
+         * 滚轮微调：一格 = 量程的 1/200。
+         *
+         * <p>拖拽的分辨率由像素宽度决定（{@code range / 条宽}），量程大的滑杆
+         * 一像素十几度，调不到想要的值。滚轮给一条与像素无关的步长，
+         * 且不改变「拖拽仍然连续」这件事。
+         */
+        @Override
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            double range = this.max - this.min;
+            if (range <= 0.0 || scrollY == 0.0) {
+                return false;
+            }
+            this.setActual(this.actual() + Math.signum(scrollY) * range / 200.0);
+            return true;
         }
     }
 

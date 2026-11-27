@@ -347,11 +347,28 @@ public final class EngineParticles {
     private static final double ROT4D_ZW_SPEED = 0.0053;
     private static EnginePrims.Rot4d rot4dCache = EnginePrims.rot4d(0.0, 0.0, 0.0);
 
+    /**
+     * 四维转速倍率（1.0 = 与预览器同速）。
+     *
+     * <p>三个转角速度原本是编译期常量 —— 面板上没有可调的东西，想看清「超立方体在转」
+     * 就只能等。这里加一个倍率而不是三条独立速度：三条相对快慢是刻意互质的
+     * （0.0130 / 0.0091 / 0.0053），拆开调会丢掉「不会周期性回到自己」这个性质。
+     */
+    private static double rot4dSpeedMul = 1.0;
+
+    public static double rot4dSpeedMul() {
+        return rot4dSpeedMul;
+    }
+
+    public static void setRot4dSpeedMul(double value) {
+        rot4dSpeedMul = Math.max(0.0, Math.min(4.0, value));
+    }
+
     /** 由 ParticleRunner 每 tick 调一次：推进一步并刷新三角缓存。 */
     public static void advance4d() {
-        rot4dXw += ROT4D_XW_SPEED;
-        rot4dYw += ROT4D_YW_SPEED;
-        rot4dZw += ROT4D_ZW_SPEED;
+        rot4dXw += ROT4D_XW_SPEED * rot4dSpeedMul;
+        rot4dYw += ROT4D_YW_SPEED * rot4dSpeedMul;
+        rot4dZw += ROT4D_ZW_SPEED * rot4dSpeedMul;
         // 三个角都归到 [0, 2π)：不归的话跑几小时后 double 精度会掉，
         // 而 cos/sin 本身是周期函数，归约不改变结果。
         rot4dXw %= Math.PI * 2.0;
@@ -739,11 +756,38 @@ public final class EngineParticles {
     /** 带缓动曲线的版本，{@code curve} 见 {@link EngineParticle#CURVE_LINEAR}。 */
     public static int applyLife(int ticks, float fadeIn, float fadeOut, float startScale, float endScale,
                                 int curve) {
-        EngineParticleGroup group = EngineParticleGroup.current();
-        if (group == null) {
-            return 0;
-        }
+        setLifeDefault(ticks, fadeIn, fadeOut, startScale, endScale, curve);
         return forEachCurrent(p -> p.setLife(ticks, fadeIn, fadeOut, startScale, endScale, curve));
+    }
+
+    // ---------------------------------------------------------------- 生命周期默认值
+    //
+    // 和力场默认值同一个道理：面板上拖「生命周期」时场上通常还没有粒子，
+    // 只推给当前粒子的话，拖完再铺又回到「不朽」，看起来就是滑杆没接上。
+    // -1 tick 是「不朽」（EngineParticle.lifeTicks 的约定），所以默认值也用它。
+    private static int defLifeTicks = -1;
+    private static float defLifeFadeIn = 0.0f;
+    private static float defLifeFadeOut = 0.0f;
+    private static float defLifeStart = 1.0f;
+    private static float defLifeEnd = 1.0f;
+    private static int defLifeCurve = EngineParticle.CURVE_LINEAR;
+
+    public static void setLifeDefault(int ticks, float fadeIn, float fadeOut,
+                                      float startScale, float endScale, int curve) {
+        defLifeTicks = ticks;
+        defLifeFadeIn = fadeIn;
+        defLifeFadeOut = fadeOut;
+        defLifeStart = startScale;
+        defLifeEnd = endScale;
+        defLifeCurve = curve;
+    }
+
+    public static int defaultLifeTicks() {
+        return defLifeTicks;
+    }
+
+    public static float defaultLifeEndScale() {
+        return defLifeEnd;
     }
 
     /**
@@ -958,6 +1002,7 @@ public final class EngineParticles {
         p.setColorGain(gain());
         // 显示距离是分组级的设置，新粒子要继承，否则「先设好距离再铺」不生效。
         p.setRange(rangeNearOf(currentGroup), rangeFarOf(currentGroup));
+        p.setLife(defLifeTicks, defLifeFadeIn, defLifeFadeOut, defLifeStart, defLifeEnd, defLifeCurve);
         // 力场默认值：没有这一段，「先调力场再铺」就只是调了个寂寞（apply 只打场上粒子）。
         p.setGravityAccel(defGravity);
         p.setDrag(defDrag);
