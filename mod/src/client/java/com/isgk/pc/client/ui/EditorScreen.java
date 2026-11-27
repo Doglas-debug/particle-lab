@@ -307,6 +307,11 @@ public final class EditorScreen extends Screen {
     private double oldPosY = 2.0;
     private String oldExpr = "a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3";
     private String oldContent = "";
+    /** 0 = 图片，1 = 文字。铺图/铺字这一小节走的是自研引擎（engine image / text）。 */
+    private int mediaKind = 0;
+    private String mediaArg = "heart16.png";
+    private double mediaScaling = 0.5;
+    private double mediaDpb = 4.0;
 
     public EditorScreen() {
         super(Component.literal("粒子面板"));
@@ -1036,6 +1041,51 @@ public final class EditorScreen extends Screen {
 
         line(chipX, y, "老通道粒子不计入 engineParticles，看 /stats 的 SQ。");
         line(chipX, y + 11, "图片/视频放游戏目录下的 particleImages / particleVideos。");
+        y += 26;
+
+        // 自研引擎也能铺图铺字（engine image / engine text），但那是另一套引擎、另一条命令，
+        // 与上面的老通道命令互不相干 —— 所以单独一节，产出单独发，不写进上面那个框。
+        line(chipX, y, "自研引擎铺图 / 铺字（engine image · engine text）");
+        y += 12;
+        y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
+            this.mediaKind = v;
+            rebuildWidgets();
+        });
+        EditBox mediaBox = new EditBox(this.font, chipX, y, chipW, 18,
+                Component.literal(this.mediaKind == 0 ? "文件名，如 heart16.png" : "要铺成粒子的文字"));
+        mediaBox.setMaxLength(256);
+        mediaBox.setValue(this.mediaArg);
+        mediaBox.setResponder(s -> this.mediaArg = s == null ? "" : s);
+        this.addRenderableWidget(mediaBox);
+        y += ROW_H + 4;
+
+        y = startGrid(x, y, w);
+        y = slider(x, y, w, "mediascale", "缩放", 0.05, 4.0, this.mediaScaling,
+                v -> String.format("%.2f", v), v -> this.mediaScaling = v);
+        y = slider(x, y, w, "mediadpb", "每格几颗", 0.5, 32.0, this.mediaDpb,
+                v -> String.format("%.1f", v), v -> this.mediaDpb = v);
+        y = endGrid();
+
+        int mw = (w - 6) / 2;
+        this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> runCommand(composeMedia()))
+                .bounds(left + PAD, y, mw, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> Minecraft.getInstance()
+                .keyboardHandler.setClipboard(composeMedia())).bounds(left + PAD + mw + 6, y, mw, 20).build());
+        y += 26;
+        line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
+    }
+
+    private static final String[] MEDIA_KIND_LABELS = {"图片", "文字"};
+
+    /** 拼出这条铺图/铺字命令（不带前导斜杠，发送时 runCommand 会剥）。 */
+    private String composeMedia() {
+        String arg = this.mediaArg == null ? "" : this.mediaArg.trim();
+        String tail = " " + trim(this.mediaScaling) + " " + trim(this.mediaDpb);
+        if (this.mediaKind == 0) {
+            return "engine image " + arg + tail;
+        }
+        // 文字里有空格就必须带引号，否则后半截会被当成缩放参数
+        return "engine text \"" + arg.replace("\"", "") + "\"" + tail;
     }
 
     /**
@@ -2608,6 +2658,14 @@ public final class EditorScreen extends Screen {
             return "面板没开（先 /particlex panel，或右键一个粒子生成器）。";
         }
         return screen.applyToBlock();
+    }
+
+    public static String mediaCommandNow() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        return screen.composeMedia();
     }
 
     public static String leaseCommandNow() {

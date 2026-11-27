@@ -260,6 +260,17 @@ public class EngineParticle extends Particle {
      * 位置函数要能在它之上再叠一层轨迹，两者相加而不是互相覆盖；形状层（自转 / 轨道 / 四维）
      * 写的是 base，所以位置函数与那三样也能同时用。
      */
+    /**
+     * 表达式写的逐颗重力（{@code gravity=} 赋值）。{@link Double#NaN} = 没写，用力场那份。
+     *
+     * <p>为什么单独存一份而不是直接改 {@code gravityAccel}：力场是「整组设置」，
+     * 表达式是「这颗粒子的物理」。合成一个字段之后，表达式改过一次的重力会被下一批
+     * {@code applyGravity} 覆盖掉，而 {@code applyGravity} 是按组广播的 —— 症状是
+     * 「先写表达式再调力场，表达式失效」，很难看出是两者共用了同一格存储。
+     */
+    private double exprGravity = Double.NaN;
+    /** 表达式写的逐颗阻力（{@code friction=}），NaN = 没写。 */
+    private double exprFriction = Double.NaN;
     private double exprOffX;
     private double exprOffY;
     private double exprOffZ;
@@ -404,6 +415,10 @@ public class EngineParticle extends Particle {
         data.vx = this.velX;
         data.vy = this.velY;
         data.vz = this.velZ;
+        // 逐颗物理的种子：表达式没写这两个字段时，回读值应当与种子相同，
+        // 于是「有没有写」可以靠比较判断（与 x/y/z 的种子判定同一套思路）。
+        data.gravity = this.gravityNow();
+        data.friction = this.dragNow();
         data.x = this.baseX + this.offX - data.cx;
         data.y = this.baseY + this.offY - data.cy;
         data.z = this.baseZ + this.offZ - data.cz;
@@ -428,6 +443,12 @@ public class EngineParticle extends Particle {
         double seedY = data.y;
         double seedZ = data.z;
         int code = this.expression.invoke();
+        if (data.gravity != this.gravityNow()) {
+            this.exprGravity = data.gravity;
+        }
+        if (data.friction != this.dragNow()) {
+            this.exprFriction = Math.max(0.0, Math.min(1.0, data.friction));
+        }
         int exprMode = EngineParticles.expressionMode();
         if (exprMode != 0) {
             // 必须先比种子：只写 vx 的表达式不会碰 x/y/z，那时它们还是种子值，
@@ -501,10 +522,17 @@ public class EngineParticle extends Particle {
         this.expressionCenterSet = false;
         if (expression == null) {
             this.clearExprOffset();
+            this.clearExprPhysics();
         }
     }
 
     /** 清掉位置函数留下的位移（换模式、摘表达式时用，否则粒子会停在上一条轨迹的终点）。 */
+    /** 表达式被清除时一并抹掉它写过的逐颗物理，回到力场那套。 */
+    public void clearExprPhysics() {
+        this.exprGravity = Double.NaN;
+        this.exprFriction = Double.NaN;
+    }
+
     public void clearExprOffset() {
         this.exprOffX = 0.0;
         this.exprOffY = 0.0;
@@ -838,14 +866,15 @@ public class EngineParticle extends Particle {
         double zoneW = EngineForces.zoneWeight(px, py, pz,
                 this.zoneOn, this.zoneX, this.zoneY, this.zoneZ, this.zoneRadius, this.zoneSoft);
         EngineForces.accumulate(this.acc, px, py, pz,
-                this.gravityAccel, this.windX, this.windY, this.windZ,
+                this.gravityNow(), this.windX, this.windY, this.windZ,
                 this.hasAttractor, this.attractorX, this.attractorY, this.attractorZ, this.attractorStrength);
         double ax = this.acc[0] * zoneW;
         double ay = this.acc[1] * zoneW;
         double az = this.acc[2] * zoneW;
-        this.velX = (this.velX + ax * this.dragFactor) * this.dragFactor;
-        this.velY = (this.velY + ay * this.dragFactor) * this.dragFactor;
-        this.velZ = (this.velZ + az * this.dragFactor) * this.dragFactor;
+        double drag = this.dragNow();
+        this.velX = (this.velX + ax * drag) * drag;
+        this.velY = (this.velY + ay * drag) * drag;
+        this.velZ = (this.velZ + az * drag) * drag;
         // 捕获：这一 tick 的位移段如果穿过捕获球，就把粒子钉到中心并停住。
         //
         // 必须做「扫掠」而不是只判「当前是否在球内」：粒子靠近核心时速度能到
@@ -1116,7 +1145,7 @@ public class EngineParticle extends Particle {
      * 直接加在最终位置上，不参与速度积分，所以它自己不需要让积分跑起来。
      */
     private boolean forceActive() {
-        return this.gravityAccel != 0.0 || this.dragFactor != 1.0
+        return this.gravityNow() != 0.0 || this.dragNow() != 1.0
                 || this.windX != 0.0 || this.windY != 0.0 || this.windZ != 0.0
                 || this.hasAttractor || this.hasVortex || this.collideOn;
     }
@@ -1282,6 +1311,16 @@ public class EngineParticle extends Particle {
         this.spinSpeed = speed;
         this.spinHeight = height;
         this.applySpin();
+    }
+
+    /** 这一颗当前生效的重力：表达式写过就用它的，否则用力场那份。 */
+    private double gravityNow() {
+        return Double.isNaN(this.exprGravity) ? this.gravityAccel : this.exprGravity;
+    }
+
+    /** 这一颗当前生效的阻力（0..1 的保留系数）。 */
+    private double dragNow() {
+        return Double.isNaN(this.exprFriction) ? this.dragFactor : this.exprFriction;
     }
 
     private void applySpin() {

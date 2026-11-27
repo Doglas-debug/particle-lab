@@ -406,6 +406,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
                 .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
                 .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
+                .then(ClientCommands.literal("mediacmd").executes(ctx -> mediaCommandFromPanel()))
                 .then(ClientCommands.literal("at")
                         .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
@@ -553,6 +554,13 @@ public final class ParticleLabCommand {
     }
 
     /** 面板当前参数对应的常驻指令（复制到剪贴板并回显）。 */
+    /** 无头取一次「铺图/铺字」命令，用来在不开界面时验证拼串。 */
+    private static int mediaCommandFromPanel() {
+        String command = EditorScreen.mediaCommandNow();
+        ClientMessages.info("铺图/铺字命令：" + command);
+        return 1;
+    }
+
     private static int leaseCommandFromPanel() {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen)) {
@@ -1516,15 +1524,110 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> setNoDepth(DefaultedArgumentType.IntArg.get(ctx, "on", 1))))
                         .executes(ctx -> setNoDepth(1));
 
-        return ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
-                .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
-                .then(trail).then(bbox)
-                .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
-                .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
-                .then(axis).then(orient).then(spin).then(color).then(forces)
-                .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
-                .then(image).then(imageText)
-                .then(origin).then(batch).then(probe);
+        LiteralArgumentBuilder<FabricClientCommandSource> root =
+                ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
+                        .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
+                        .then(trail).then(bbox)
+                        .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
+                        .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
+                        .then(axis).then(orient).then(spin).then(color).then(forces)
+                        .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
+                        .then(image).then(imageText)
+                        .then(origin).then(batch).then(probe);
+        // 子命令名从树上读，不另抄一份清单 —— 抄的那份一定会和注册处漂开。
+        List<String> registered = new ArrayList<>();
+        for (com.mojang.brigadier.tree.CommandNode<FabricClientCommandSource> child : root.build().getChildren()) {
+            if (child instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>) {
+                registered.add(child.getName());
+            }
+        }
+        ENGINE_SUBCOMMANDS = registered;
+        return root.then(ClientCommands.literal("help").executes(ctx -> runEngineHelp()));
+    }
+
+    /** 命令树里实际注册了哪些子命令，{@code engine help} 用。 */
+    private static List<String> ENGINE_SUBCOMMANDS = new ArrayList<>();
+
+    /**
+     * 子命令的用法表。左=名字（与命令树一致），右=一句话用法。
+     *
+     * <p>名字那一侧不在这里维护：{@link #ENGINE_SUBCOMMANDS} 从树上读出来，
+     * 这张表只管「怎么用」。漏写的会以「（还没写用法）」出现，而不是消失。
+     */
+    private static final String[][] ENGINE_USAGE = {
+            {"spawn", "spawn [count] [mode] [size] [light]  在准星处铺一团"},
+            {"info", "info  场上有多少颗、什么形状、多大半径"},
+            {"clear", "clear [all|组名]  按组清空"},
+            {"channel", "channel <0|1>  渲染通道（1 = 不写深度那条）"},
+            {"gallery", "gallery  一次铺出所有形状对比"},
+            {"group", "group <名字>  之后生成的都落进这个组"},
+            {"glow", "glow <on>  流光贴图"},
+            {"breathe", "breathe <percent>  呼吸幅度（三轴等比）"},
+            {"look", "look <sizeMul> <alpha>  尺寸倍率与透明度上限"},
+            {"sprite", "sprite <0..N>  换贴图图集里的第几格"},
+            {"lum", "lum <0..100>  整体亮度"},
+            {"sort", "sort <on>  按距离排序（远处先画）"},
+            {"maxpx", "maxpx <n>  单颗最大像素"},
+            {"atten", "atten <0..1>  距离衰减：远处变暗"},
+            {"trail", "trail <n>  拖尾（每颗留几个历史点）"},
+            {"bbox", "bbox  包围盒：宽度/高度/厚度 + 中心"},
+            {"ring", "ring <count> <size>  环带（正对镜头竖直）"},
+            {"spiral", "spiral <count> <size>  螺旋"},
+            {"nebula", "nebula <count> <size>  星云（三维高斯云）"},
+            {"heart", "heart <count> <size>  心形"},
+            {"star", "star <count> <size>  五角星"},
+            {"pulse", "pulse <percent> <speed>  脉动（只推半径）"},
+            {"pulsewave", "pulsewave <0|1>  脉动相位错开成波纹"},
+            {"gravity", "gravity <accel>  重力（整组）"},
+            {"range", "range [near] [far] | off  显示距离，远处挂起不算"},
+            {"drag", "drag <0..1>  阻力（1 = 不减速）"},
+            {"wind", "wind <x> <y> <z>  风"},
+            {"wave", "wave <accel> <speed>  正弦摆动"},
+            {"attract", "attract <strength> [capture]  吸向生成中心（负=排斥）"},
+            {"vortex", "vortex <strength> <radius>  涡流"},
+            {"zone", "zone ...  受力区域"},
+            {"axis", "axis [x] [y] [z]  自转轴（默认 0 1 0）"},
+            {"orient", "orient [x] [y] [z] | reset  平面图形朝哪（法线；reset=跟随视线）"},
+            {"spin", "spin <degPerSec>  自转速度"},
+            {"color", "color <hue> [saturation]  整体色调"},
+            {"forces", "forces  当前力场一览"},
+            {"life", "life <ticks> [fadeIn] [fadeOut] [endScale]  生命周期"},
+            {"rot4d", "rot4d <percent>  四维转速（100 = 原速）"},
+            {"expr", "expr <step> <表达式> | expr mode <delta|offset|world> | expr clear"},
+            {"nodepth", "nodepth <0|1>  不写深度的管线"},
+            {"collide", "collide <on>  与方块碰撞"},
+            {"prim", "prim <形状> <count> <size>  线框图元：cube/tetra/torus/ball/wave/crystal/…"},
+            {"image", "image <文件名> [缩放] [每格几颗]  把一张图铺成粒子（放到 particleImages 目录）"},
+            {"text", "text \"文字\" [缩放] [每格几颗]  把一段字铺成粒子"},
+            {"origin", "origin [x y z] | clear  生成中心（默认准星前方）"},
+            {"batch", "batch \"cmd1\" \"cmd2\" …  一次最多 24 条，顺序有意义"},
+            {"probe", "probe  逐颗取样（调试用）"},
+    };
+
+    /** 逐条打印子命令用法；没有用法的那几条也会列出来，只是注明。 */
+    private static int runEngineHelp() {
+        ClientMessages.info("自研引擎：共 " + ENGINE_SUBCOMMANDS.size() + " 条子命令（/particlex engine <名字>）");
+        for (String[] row : ENGINE_USAGE) {
+            ClientMessages.info("  " + row[1]);
+        }
+        List<String> missing = new ArrayList<>();
+        for (String name : ENGINE_SUBCOMMANDS) {
+            boolean found = false;
+            for (String[] row : ENGINE_USAGE) {
+                if (row[0].equals(name)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                missing.add(name);
+            }
+        }
+        if (!missing.isEmpty()) {
+            ClientMessages.warn("这几条还没写用法：" + String.join(" ", missing));
+        }
+        ClientMessages.info("形状与参数怎么选：docs/引擎粒子-游戏内使用指南.md；面板用 /particlex panel。");
+        return 1;
     }
 
     /**
