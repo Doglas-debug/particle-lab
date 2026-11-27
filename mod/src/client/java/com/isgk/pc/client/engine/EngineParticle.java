@@ -1203,16 +1203,21 @@ public class EngineParticle extends Particle {
         double py = dy - ay * along;
         double pz = dz - az * along;
         double radius = Math.sqrt(px * px + py * py + pz * pz);
-        // 半径要还原成「脉动前」的基准值，否则每次换轴都会被当前的脉动相位咬一口
-        double scale = 1.0;
+        // 从 base 反解基准值时要连着把呼吸和脉动都除回去：base 里半径乘的是
+        // breathe * pulse，高度乘的是 breathe。少除一个，换一次轴就把当前的
+        // 缩放烤进基准值，再每 tick 乘一遍 —— 表现为「拖一下自转轴，形状越变越大」。
+        double breathe = 1.0;
+        if (this.breatheAmplitude > 0.0f) {
+            breathe += (double) this.breatheAmplitude
+                    * Math.sin(this.age * (double) this.breatheSpeed);
+        }
+        double pulse = 1.0;
         if (this.pulseAmp > 0.0f) {
-            scale += (double) this.pulseAmp * Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
+            pulse += (double) this.pulseAmp * Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhaseNow());
         }
-        if (Math.abs(scale) > 1.0E-6) {
-            radius /= scale;
-        }
-        this.spinHeight = along;
-        this.spinRadius = radius;
+        double scale = breathe * pulse;
+        this.spinHeight = Math.abs(breathe) > 1.0E-6 ? along / breathe : along;
+        this.spinRadius = Math.abs(scale) > 1.0E-6 ? radius / scale : radius;
         this.spinAngle = Math.atan2(px * vx + py * vy + pz * vz, px * ux + py * uy + pz * uz);
         this.applySpin();
     }
@@ -1236,25 +1241,29 @@ public class EngineParticle extends Particle {
     }
 
     private void applySpin() {
-        double radius = this.spinRadius;
-        if (this.pulseAmp > 0.0f) {
-            // 相位沿角度错开 = 一圈波纹在形状上跑，而不是整个形状一起胀缩
-            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
-            radius *= 1.0 + (double) this.pulseAmp * wave;
-        }
+        // 呼吸：整团同相、**等比**缩放 —— 半径和沿轴高度乘同一个因子。
+        // 之前只乘半径，于是立方体呼吸时横着长、竖着不长（看着变长方体），
+        // 球同理变椭球。等比之后形状不变，只是整体大小在进出。
+        double breathe = 1.0;
         if (this.breatheAmplitude > 0.0f) {
-            // 呼吸与脉动的差别只在相位：呼吸整团同相（所有粒子共用同一个 sin），
-            // 看到的是壳在胀缩；脉动按每颗自己的角度错开，看到的是波纹沿形状跑。
-            radius *= 1.0 + (double) this.breatheAmplitude
+            breathe += (double) this.breatheAmplitude
                     * Math.sin(this.age * (double) this.breatheSpeed);
         }
+        // 脉动：**只推半径、不动高度** —— 这就是它和呼吸的区别（呼吸等比、脉动只沿
+        // 半径方向鼓，形状会被压扁一点）。相位可被 pulsewave 按角度错开成一圈波纹。
+        double radius = this.spinRadius * breathe;
+        if (this.pulseAmp > 0.0f) {
+            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhaseNow());
+            radius *= 1.0 + (double) this.pulseAmp * wave;
+        }
+        double height = this.spinHeight * breathe;
         double c = Math.cos(this.spinAngle) * radius;
         double s = Math.sin(this.spinAngle) * radius;
         // 只写基准位置；力场偏移在 tick() 里统一叠上去（见 stepForces）
         // 高度沿自转轴走：轴是 Y 时退化成「y + spinHeight」，与旧实现逐位一致。
-        this.baseX = this.spinCenterX + this.spinAX * this.spinHeight + this.spinUX * c + this.spinVX * s;
-        this.baseY = this.spinCenterY + this.spinAY * this.spinHeight + this.spinUY * c + this.spinVY * s;
-        this.baseZ = this.spinCenterZ + this.spinAZ * this.spinHeight + this.spinUZ * c + this.spinVZ * s;
+        this.baseX = this.spinCenterX + this.spinAX * height + this.spinUX * c + this.spinVX * s;
+        this.baseY = this.spinCenterY + this.spinAY * height + this.spinUY * c + this.spinVY * s;
+        this.baseZ = this.spinCenterZ + this.spinAZ * height + this.spinUZ * c + this.spinVZ * s;
     }
 
     /**
@@ -1299,7 +1308,7 @@ public class EngineParticle extends Particle {
         double radius = this.radius4d;
         if (this.pulseAmp > 0.0f) {
             // 与 applySpin 同一套脉动语义：相位沿角度错开 = 一圈波纹在形状上跑
-            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhase);
+            double wave = Math.sin(this.age * (double) this.pulseSpeed + this.pulsePhaseNow());
             radius *= 1.0 + (double) this.pulseAmp * wave;
         }
         if (this.breatheAmplitude > 0.0f) {
@@ -1332,6 +1341,22 @@ public class EngineParticle extends Particle {
         this.pulseAmp = amplitude;
         this.pulseSpeed = speed;
         this.pulsePhase = phase;
+    }
+
+    /**
+     * 只改脉动的幅度与速度，**保留相位**。
+     *
+     * <p>面板与命令都走这条：调用方手里没有「这颗粒子在形状上的角度」，
+     * 用四参版本重设会把相位抹成同一个值 —— 波纹模式会当场退化成一齐胀缩。
+     */
+    public void setPulseAmp(float amplitude, float speed) {
+        this.pulseAmp = amplitude;
+        this.pulseSpeed = speed;
+    }
+
+    /** 当前该用的脉动相位：整体呼吸模式恒为 0，波纹模式才是这颗粒子的角度。 */
+    private float pulsePhaseNow() {
+        return EngineParticles.pulseWave() ? this.pulsePhase : 0.0f;
     }
 
     /** 公转是否启用，渲染端据此判断形状中心。 */
@@ -1478,7 +1503,7 @@ public class EngineParticle extends Particle {
             }
             if (this.pulseAmp > 0.0f) {
                 scale += (double) this.pulseAmp
-                        * Math.sin(this.age * (double) this.pulseSpeed + (double) this.pulsePhase);
+                        * Math.sin(this.age * (double) this.pulseSpeed + (double) this.pulsePhaseNow());
             }
             if (scale != 1.0) {
                 double r = this.shellRadius * scale;

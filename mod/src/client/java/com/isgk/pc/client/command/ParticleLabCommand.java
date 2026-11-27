@@ -924,8 +924,10 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 50, 0))
                                 .executes(ctx -> {
                                     int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
-                                    com.isgk.pc.client.engine.EngineParticles.setBreatheAmplitude(percent / 100.0f);
-                                    ClientMessages.info("呼吸幅度：" + percent + "%（0 = 静止）");
+                                    int n = com.isgk.pc.client.engine.EngineParticles
+                                            .applyBreatheAmplitude(percent / 100.0f);
+                                    ClientMessages.info("呼吸幅度：" + percent + "%（0 = 静止；对场上 "
+                                            + n + " 颗和之后生成的都生效）");
                                     return percent;
                                 }));
 
@@ -939,10 +941,11 @@ public final class ParticleLabCommand {
                                         .executes(ctx -> {
                                             int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
                                             int speed = DefaultedArgumentType.IntArg.get(ctx, "speed", 5);
-                                            com.isgk.pc.client.engine.EngineParticles.setPulse(
+                                            int n = com.isgk.pc.client.engine.EngineParticles.applyPulse(
                                                     percent / 100.0f, speed / 100.0f);
                                             ClientMessages.info("脉动：" + percent + "% ，速度 " + speed
-                                                    + "（0 = 静止；对之后生成的环带/螺旋/星云生效）");
+                                                    + "（0 = 静止；只推半径、不动高度 —— 对场上 " + n
+                                                    + " 颗和之后生成的都生效）");
                                             return percent;
                                         })));
 
@@ -951,7 +954,7 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 0))
                                 .executes(ctx -> {
                                     int on = DefaultedArgumentType.IntArg.get(ctx, "on", 0);
-                                    com.isgk.pc.client.engine.EngineParticles.setPulseWave(on == 1);
+                                    com.isgk.pc.client.engine.EngineParticles.applyPulseWave(on == 1);
                                     ClientMessages.info(on == 1
                                             ? "脉动模式：波纹（相位沿角度错开）"
                                             : "脉动模式：整体呼吸（相位一致）");

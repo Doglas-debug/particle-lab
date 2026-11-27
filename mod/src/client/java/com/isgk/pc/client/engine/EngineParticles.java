@@ -131,6 +131,28 @@ public final class EngineParticles {
     }
 
     /**
+     * 改脉动并**立刻**作用到已在场的粒子。
+     *
+     * <p>和 {@link #applyBreatheAmplitude} 同理：脉动是粒子在生成那一刻拷贝进自己的，
+     * 只改静态量的话，面板上拖滑杆 / 敲命令对场上那团完全没反应，看起来就是「坏了」。
+     * 相位必须保留（见 {@code EngineParticle#setPulseAmp}），否则波纹模式会退化。
+     */
+    public static int applyPulse(float amplitude, float speed) {
+        setPulse(amplitude, speed);
+        float a = pulseAmplitude;
+        float s = pulseSpeed;
+        return forEachCurrent(p -> p.setPulseAmp(a, s));
+    }
+
+    /**
+     * 切换「整体呼吸 / 波纹」。已经在场的粒子立刻跟着变 —— 相位是现算的
+     * （{@code pulsePhaseNow()}），所以这个开关不需要重铺。
+     */
+    public static void applyPulseWave(boolean wave) {
+        setPulseWave(wave);
+    }
+
+    /**
      * 脉动速度。补这个读口是为了让面板能「只改幅度、不动速度」——
      * 没有它的话，界面上拖一次幅度滑杆就得把一个自己读不到的值写回去，
      * 等于顺手把用户先前用 {@code engine pulse 0.3 0.2} 设的速度洗成默认值。

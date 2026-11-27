@@ -454,7 +454,7 @@ public final class EditorScreen extends Screen {
                 v -> EngineParticles.applyBreatheAmplitude((float) v));
         y = slider(x, y, w, "pulse", "脉动", 0.0, 0.60, EngineParticles.pulseAmplitude(),
                 v -> String.format("%.3f", v),
-                v -> EngineParticles.setPulse((float) v, EngineParticles.pulseSpeed()));
+                v -> EngineParticles.applyPulse((float) v, EngineParticles.pulseSpeed()));
         y = slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
                 v -> String.format("%.0f°/s", v),
                 v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
@@ -1291,7 +1291,7 @@ public final class EditorScreen extends Screen {
                     case "mode" -> this.modeIndex = (int) Math.round(Double.parseDouble(value));
                     case "light" -> this.lightIndex = (int) Math.round(Double.parseDouble(value));
                     case "breathe" -> EngineParticles.applyBreatheAmplitude((float) Double.parseDouble(value));
-                    case "pulse" -> EngineParticles.setPulse((float) Double.parseDouble(value),
+                    case "pulse" -> EngineParticles.applyPulse((float) Double.parseDouble(value),
                             EngineParticles.pulseSpeed());
                     case "spin" -> EngineParticles.applySpinSpeed(
                             Math.toRadians(Double.parseDouble(value)) / 20.0);
