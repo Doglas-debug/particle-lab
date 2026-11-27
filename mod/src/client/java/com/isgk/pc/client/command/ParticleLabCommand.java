@@ -407,6 +407,10 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
                 .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
                 .then(ClientCommands.literal("mediacmd").executes(ctx -> mediaCommandFromPanel()))
+                .then(ClientCommands.literal("widgets").executes(ctx -> {
+                    ClientMessages.info(EditorScreen.widgetSummary());
+                    return 1;
+                }))
                 .then(ClientCommands.literal("at")
                         .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
@@ -1738,6 +1742,7 @@ public final class ParticleLabCommand {
             {"probe", "probe  逐颗取样（调试用）"},
             {"help", "help  就是这一屏"},
             {"recipe", "recipe [名字]  现成效果，一条命令看出来；不带名字列清单"},
+            {"reset", "reset  把整组状态回默认（力场/表达式/生命周期/朝向…）；换效果前先敲一下"},
     };
 
     /** 逐条打印子命令用法；没有用法的那几条也会列出来，只是注明。 */

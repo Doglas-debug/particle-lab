@@ -924,6 +924,13 @@ public final class EditorScreen extends Screen {
         int chipX = left + PAD;
         int chipW = panelW() - PAD * 2;
 
+        // 现成效果放在最上面：这一页内容长，放底下会被 contentBottom 截掉、点了也点不到。
+        line(chipX, y, "现成效果：点一下直接出一套（engine recipe）");
+        y += 12;
+        y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runCommand("engine recipe " + RECIPE_NAMES[i]));
+        y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1, i -> runCommand("engine reset"));
+        y += 2;
+
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
         this.oldBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal("老通道命令"));
         this.oldBox.setMaxLength(2048);
@@ -1073,7 +1080,40 @@ public final class EditorScreen extends Screen {
                 .keyboardHandler.setClipboard(composeMedia())).bounds(left + PAD + mw + 6, y, mw, 20).build());
         y += 26;
         line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
+        y += 12;
+        line(chipX, y, "换效果前先点「重置」：上一条的重力会拖走这一条。");
     }
+
+    /**
+     * 当前页注册了哪些按钮/滑杆 —— 无头验收用。
+     *
+     * <p>面板上很多东西（芯片、按钮）不是参数，`panel export` 看不见它们；
+     * 而截图只能看排版、点不动。这个方法把「有没有注册上」变成可断言的一行文本。
+     */
+    public static String widgetSummary() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui == null || !(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开着";
+        }
+        List<String> labels = new ArrayList<>();
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof Button button) {
+                labels.add(button.getMessage().getString().trim());
+            } else if (child instanceof ParamSlider slider) {
+                labels.add("[" + slider.describe() + "]");
+            } else if (child instanceof ParamEdit edit) {
+                labels.add("(" + edit.describe() + ")");
+            }
+        }
+        return "共 " + labels.size() + " 个：" + String.join(" | ", labels);
+    }
+
+    /** 与 ParticleLabCommand.RECIPES 的九个名字一一对应；面板只负责发命令，效果定义在命令层。 */
+    private static final String[] RECIPE_NAMES = {"orbit", "galaxy", "fountain", "breathe", "tunnel",
+            "text", "heartimg", "rain", "sweep"};
+
+    private static final String[] RECIPE_LABELS = {"环绕", "银河", "喷泉", "呼吸", "隧道",
+            "文字", "图片墙", "下雨", "扫过"};
 
     private static final String[] MEDIA_KIND_LABELS = {"图片", "文字"};
 
