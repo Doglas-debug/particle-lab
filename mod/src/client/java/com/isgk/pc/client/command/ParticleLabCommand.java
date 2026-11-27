@@ -413,6 +413,10 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.IntArg.get(ctx, "y", 64),
                                                         DefaultedArgumentType.IntArg.get(ctx, "z", 0)))))))
                 .then(ClientCommands.literal("applyblock").executes(ctx -> panelApplyBlock()))
+                .then(ClientCommands.literal("params")
+                        .then(ClientCommands.argument("line", StringArgumentType.greedyString())
+                                .executes(ctx -> importPanelParams(
+                                        StringArgumentType.getString(ctx, "line")))))
                 .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
                 .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
@@ -592,6 +596,18 @@ public final class ParticleLabCommand {
     private static int scrollPanel(int pixels) {
         String msg = EditorScreen.scrollBy(pixels);
         ClientMessages.info(msg);
+        return 1;
+    }
+
+    /** {@code panel params <行>}：把一整个参数行灌回面板（无头验证 / 参数分享）。 */
+    private static int importPanelParams(String line) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            ClientMessages.warn("面板没开（先 /particlex panel）。");
+            return 0;
+        }
+        EditorScreen.importParamsFromCommand(line);
+        ClientMessages.info("参数已导入面板（" + line.length() + " 字符）。");
         return 1;
     }
 

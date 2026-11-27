@@ -276,6 +276,35 @@ public final class EditorScreen extends Screen {
             "/particlex parameter minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 -20 20 "
                     + "\"a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3\" 0.1";
 
+    /**
+     * 老通道页的表单状态。
+     *
+     * <p>这一页以前只有一个自由文本框：想换个形状得整条命令重敲，参数顺序记错一个就是
+     * 「错误的命令参数」。现在表单负责拼前半截，拼出来的仍然写进那个文本框 ——
+     * 表单是入口，文本框才是真相，手改不会被表单悄悄覆盖（改完再动滑杆除外）。
+     */
+    private static final String[] OLD_FAMILY =
+            {"parameter", "polar-parameter", "tick-parameter", "tick-polar-parameter"};
+    private static final String[] OLD_FAMILY_LABELS = {"参数", "极坐标", "逐刻", "逐刻极"};
+    private static final String[] OLD_MEDIA_LABELS = {"无", "图片", "文字", "视频"};
+    private static final String[] OLD_RGBA_LABELS = {"颜色固定", "颜色靠表达式"};
+    private static final String[] OLD_PARTICLES =
+            {"minecraft:end_rod", "minecraft:flame", "minecraft:heart", "minecraft:note"};
+    private static final String[] OLD_PARTICLE_LABELS = {"end_rod", "flame", "heart", "note"};
+    private int oldFamily = 0;
+    private boolean oldRgba = false;
+    private int oldMedia = 0;
+    private int oldParticle = 0;
+    private double oldStep = 0.1;
+    private double oldBegin = -20.0;
+    private double oldEnd = 20.0;
+    private double oldAge = -1.0;
+    private double oldScaling = 0.2;
+    private double oldDpb = 10.0;
+    private double oldPosY = 2.0;
+    private String oldExpr = "a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3";
+    private String oldContent = "";
+
     public EditorScreen() {
         super(Component.literal("粒子面板"));
     }
@@ -872,10 +901,16 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 老通道页
 
     private void buildOldTab(int left, int top, int x, int y, int w) {
-        this.oldBox = new EditBox(this.font, left + PAD, y, panelW() - PAD * 2, 18,
-                Component.literal("老通道命令"));
+        int chipX = left + PAD;
+        int chipW = panelW() - PAD * 2;
+
+        // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
+        this.oldBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal("老通道命令"));
         this.oldBox.setMaxLength(2048);
-        this.oldBox.setValue(this.oldText.isEmpty() ? OLD_DEFAULT : this.oldText);
+        this.oldBox.setValue(this.oldText.isEmpty() ? composeOld() : this.oldText);
+        // 程序化 setValue 不一定触发 responder（实测 26.3 不触发），字段自己同步一次，
+        // 否则第一次进这一页 oldText 一直是空串，导出的 oldcmd= 也就是空的
+        this.oldText = this.oldBox.getValue();
         this.oldBox.setResponder(s -> this.oldText = s == null ? "" : s);
         this.addRenderableWidget(this.oldBox);
         y += ROW_H + 4;
@@ -892,9 +927,210 @@ public final class EditorScreen extends Screen {
         }).bounds(left + PAD + bw + 6, y, bw, 20).build());
         y += 26;
 
-        // 老通道参数顺序（实测）：名字 → 坐标 → 颜色(4) → 速度(3) → 起 → 止 → 表达式 → 步长
-        line(left + PAD, y, "顺序：名字 坐标 颜色4 速度3 起 止 表达式 步长");
-        line(left + PAD, y + 11, "老通道粒子不计入 engineParticles，看 /stats 的 SQ");
+        line(chipX, y, "下面改任何一样都会重写上面那行；重写之后再手改也行。");
+        y += 11;
+
+        y = chips(chipX, y, chipW, OLD_MEDIA_LABELS, this.oldMedia, v -> {
+            this.oldMedia = v;
+            this.refreshOldCommand(true);
+        });
+
+        if (this.oldMedia == 0) {
+            y = chips(chipX, y, chipW, OLD_FAMILY_LABELS, this.oldFamily, v -> {
+                this.oldFamily = v;
+                this.refreshOldCommand(true);
+            });
+            // 颜色从表达式里来（rgba 族）：少一个颜色参数，多一个 cr/cg/cb/alpha 要写
+            y = chips(chipX, y, chipW, OLD_RGBA_LABELS, this.oldRgba ? 1 : 0, v -> {
+                this.oldRgba = v == 1;
+                this.refreshOldCommand(true);
+            });
+        }
+
+        y = chips(chipX, y, chipW, OLD_PARTICLE_LABELS, this.oldParticle, v -> {
+            this.oldParticle = v;
+            this.refreshOldCommand(true);
+        });
+
+        if (this.oldMedia == 0) {
+            EditBox expr = new EditBox(this.font, chipX, y, chipW, 18,
+                    Component.literal("表达式：a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3"));
+            expr.setMaxLength(512);
+            expr.setValue(this.oldExpr);
+            expr.setResponder(s -> {
+                this.oldExpr = s == null ? "" : s;
+                this.refreshOldCommand(false);
+            });
+            this.addRenderableWidget(expr);
+            y += ROW_H + 4;
+        } else {
+            EditBox content = new EditBox(this.font, chipX, y, chipW, 18,
+                    Component.literal(this.oldMedia == 2 ? "要显示的文字" : "文件名（看下面的目录）"));
+            content.setMaxLength(256);
+            content.setValue(this.oldContent);
+            content.setResponder(s -> {
+                this.oldContent = s == null ? "" : s;
+                this.refreshOldCommand(false);
+            });
+            this.addRenderableWidget(content);
+            y += ROW_H + 4;
+        }
+
+        y = startGrid(x, y, w);
+        if (this.oldMedia == 0) {
+            y = slider(x, y, w, "oldstep", "步长", 0.01, 2.0, this.oldStep,
+                    v -> String.format("%.2f", v), v -> {
+                        this.oldStep = v;
+                        this.refreshOldCommand(false);
+                    });
+            y = slider(x, y, w, "oldbegin", "起", -360.0, 360.0, this.oldBegin,
+                    v -> String.format("%.0f", v), v -> {
+                        this.oldBegin = v;
+                        this.refreshOldCommand(false);
+                    });
+            y = slider(x, y, w, "oldend", "止", -360.0, 360.0, this.oldEnd,
+                    v -> String.format("%.0f", v), v -> {
+                        this.oldEnd = v;
+                        this.refreshOldCommand(false);
+                    });
+            y = slider(x, y, w, "oldage", "寿命", -1.0, 600.0, this.oldAge,
+                    v -> v < 0.0 ? "不限" : String.format("%.0f 刻", v), v -> {
+                        this.oldAge = v;
+                        this.refreshOldCommand(false);
+                    });
+            y = slider(x, y, w, "oldy", "离地", -16.0, 32.0, this.oldPosY,
+                    v -> String.format("%.1f", v), v -> {
+                        this.oldPosY = v;
+                        this.refreshOldCommand(false);
+                    });
+        } else {
+            y = slider(x, y, w, "oldscaling", "缩放", 0.01, 2.0, this.oldScaling,
+                    v -> String.format("%.2f", v), v -> {
+                        this.oldScaling = v;
+                        this.refreshOldCommand(false);
+                    });
+            if (this.oldMedia != 2) {
+                y = slider(x, y, w, "olddpb", "每格几颗", 1.0, 64.0, this.oldDpb,
+                        v -> String.format("%.0f", v), v -> {
+                            this.oldDpb = v;
+                            this.refreshOldCommand(false);
+                        });
+            }
+        }
+        y = endGrid();
+
+        line(chipX, y, "老通道粒子不计入 engineParticles，看 /stats 的 SQ。");
+        line(chipX, y + 11, "图片/视频放游戏目录下的 particleImages / particleVideos。");
+    }
+
+    /**
+     * 把表单状态拼成一条老通道命令（不带前导斜杠，发送时 {@code runCommand} 会剥）。
+     *
+     * <p>顺序照 {@code ParticleLabCommand.parameter(...)} 与 {@code ImageCommands}/{@code VideoCommands}
+     * 的参数链：名字 → 坐标 → 颜色(4，rgba 族没有) → 速度(3) → 起 → 止 → 表达式 → 步长
+     * （逐刻族在步长和寿命之间多一个 cpt）。
+     *
+     * <p>媒体那三种一律写满到 age：{@code video} 的 age 默认 0，粒子活不过第一帧，
+     * 省略不得；而这个默认值从命令行上完全看不出来，所以这里全部显式给。
+     */
+    private String composeOld() {
+        String particle = OLD_PARTICLES[this.oldParticle];
+        String pos = "~ ~" + trim(this.oldPosY) + " ~";
+        String content = this.oldContent;
+        if (this.oldMedia == 1) {
+            return "particlex image " + particle + " " + pos + " "
+                    + (content.isEmpty() ? "heart16.png" : content) + " "
+                    + trim(this.oldScaling) + " 0 0 0 not " + trim(this.oldDpb) + " 0 0 0 "
+                    + trim(this.oldAge);
+        }
+        if (this.oldMedia == 2) {
+            // 文字只写到缩放为止：再往后是表达式与 dpb，要跳过去就必须先给一条表达式，
+            // 给空串会让整条命令解析失败。少给默认值比给错强。
+            return "particlex text " + particle + " " + pos + " \""
+                    + (content.isEmpty() ? "AB" : content) + "\" " + trim(this.oldScaling);
+        }
+        if (this.oldMedia == 3) {
+            return "particlex video " + particle + " " + pos + " "
+                    + (content.isEmpty() ? "test32.mp4" : content) + " "
+                    + trim(this.oldScaling) + " 0 0 0 not " + trim(this.oldDpb) + " 0 0 0 -1";
+        }
+        String family = (this.oldRgba ? "rgba-" : "") + OLD_FAMILY[this.oldFamily];
+        StringBuilder sb = new StringBuilder("particlex ").append(family).append(' ')
+                .append(particle).append(' ').append(pos).append(' ');
+        if (!this.oldRgba) {
+            sb.append("1 1 1 1 ");
+        }
+        sb.append("0 0 0 ").append(trim(this.oldBegin)).append(' ').append(trim(this.oldEnd))
+                .append(" \"").append(this.oldExpr).append("\" ").append(trim(this.oldStep));
+        if (this.oldAge >= 0.0) {
+            if (this.oldFamily >= 2) {
+                sb.append(" 10"); // 逐刻族的 cpt：每刻生成几颗，给默认值 10
+            }
+            sb.append(' ').append(trim(this.oldAge));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 导出串是 {@code 键=值;键=值}，值里自带 {@code ; , =} 的只有表达式与命令本身。
+     *
+     * <p>不转义的话，一条 {@code a=t*0.1;x=cos(a)*3} 就会把整行拆成三截，
+     * 表现是「复制出去的参数导回来只剩半个表达式」，而且不报错。
+     */
+    private static String esc(String s) {
+        if (s == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case ';' -> sb.append("\\s");
+                case ',' -> sb.append("\\c");
+                case '=' -> sb.append("\\e");
+                case '\n' -> sb.append("\\n");
+                default -> sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String unesc(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\\' || i + 1 >= s.length()) {
+                sb.append(c);
+                continue;
+            }
+            char n = s.charAt(++i);
+            switch (n) {
+                case 's' -> sb.append(';');
+                case 'c' -> sb.append(',');
+                case 'e' -> sb.append('=');
+                case 'n' -> sb.append('\n');
+                default -> sb.append(n);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 导入参数之后把「已知状态」对齐，否则 tick() 会把刚导入的东西当成改动写回。 */
+    void syncParamsBaseline() {
+        this.syncedParams = exportParams();
+        this.dirtySince = 0;
+    }
+
+    /** 表单变了就重写文本框；{@code rebuild} 用在芯片这种要重画选中态的控件上。 */
+    private void refreshOldCommand(boolean rebuild) {
+        this.oldText = composeOld();
+        if (this.oldBox != null) {
+            this.oldBox.setValue(this.oldText);
+        }
+        if (rebuild) {
+            this.rebuildWidgets();
+        }
     }
 
     // ---------------------------------------------------------------- 存取页
@@ -1445,6 +1681,21 @@ public final class EditorScreen extends Screen {
                 "input=" + (this.customInput ? 1 : 0),
                 "rot4d=" + trim(EngineParticles.rot4dSpeedMul() * 100.0),
                 "life=" + trim(this.lifeSeconds()),
+                // 老通道表单：值里的 ; , = 都要转义，表达式天生带分号
+                "oldmode=" + this.oldFamily,
+                "oldmedia=" + this.oldMedia,
+                "oldrgba=" + (this.oldRgba ? 1 : 0),
+                "oldparticle=" + this.oldParticle,
+                "oldstep=" + trim(this.oldStep),
+                "oldbegin=" + trim(this.oldBegin),
+                "oldend=" + trim(this.oldEnd),
+                "oldage=" + trim(this.oldAge),
+                "oldscaling=" + trim(this.oldScaling),
+                "olddpb=" + trim(this.oldDpb),
+                "oldy=" + trim(this.oldPosY),
+                "oldexpr=" + esc(this.oldExpr),
+                "oldcontent=" + esc(this.oldContent),
+                "oldcmd=" + esc(this.oldText),
                 // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
                 "gravity=" + trim(EngineParticles.defaultGravity()),
                 "drag=" + trim(EngineParticles.defaultDrag()),
@@ -1521,6 +1772,20 @@ public final class EditorScreen extends Screen {
                     case "rot4d" -> EngineParticles.setRot4dSpeedMul(
                             Double.parseDouble(value) / 100.0);
                     case "life" -> this.applyLifeSeconds(Double.parseDouble(value));
+                    case "oldmode" -> this.oldFamily = (int) Math.round(Double.parseDouble(value));
+                    case "oldmedia" -> this.oldMedia = (int) Math.round(Double.parseDouble(value));
+                    case "oldrgba" -> this.oldRgba = Double.parseDouble(value) > 0.5;
+                    case "oldparticle" -> this.oldParticle = (int) Math.round(Double.parseDouble(value));
+                    case "oldstep" -> this.oldStep = Double.parseDouble(value);
+                    case "oldbegin" -> this.oldBegin = Double.parseDouble(value);
+                    case "oldend" -> this.oldEnd = Double.parseDouble(value);
+                    case "oldage" -> this.oldAge = Double.parseDouble(value);
+                    case "oldscaling" -> this.oldScaling = Double.parseDouble(value);
+                    case "olddpb" -> this.oldDpb = Double.parseDouble(value);
+                    case "oldy" -> this.oldPosY = Double.parseDouble(value);
+                    case "oldexpr" -> this.oldExpr = unesc(value);
+                    case "oldcontent" -> this.oldContent = unesc(value);
+                    case "oldcmd" -> this.oldText = unesc(value);
                     case "lum" -> EngineParticles.setTargetLuminance((float) Double.parseDouble(value));
                     case "hue" -> EngineParticles.applyTint((float) Double.parseDouble(value),
                             EngineParticles.tintSaturation());
@@ -2204,6 +2469,25 @@ public final class EditorScreen extends Screen {
         if (mc.gui.screen() instanceof EditorScreen screen) {
             screen.switchTab(index);
         }
+    }
+
+    /**
+     * 无头入口：把一整行 {@code 键=值;…} 灌进面板并重建控件。
+     *
+     * <p>两条用途：面板脚本化验证，以及把 {@code panel export} 复制出去的那行直接贴回来。
+     * 用户手改过的东西一律以这行为准 —— 这行是「另一个面板的状态」，不该被当前状态修补。
+     */
+    public static void importParamsFromCommand(String line) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return;
+        }
+        screen.commitEdits();
+        screen.importParams(line);
+        // 表单是「拼串的那一半」的唯一来源：导入之后必须重拼，否则文本框还留着上一条命令
+        screen.refreshOldCommand(false);
+        screen.syncParamsBaseline();
+        screen.rebuildWidgets();
     }
 
     /** 当前页签名，供指令回显。 */
