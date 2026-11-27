@@ -30,6 +30,21 @@ public class ParticleBlockEntity extends BlockEntity {
     private String panel = "";
     private String leaseId = "";
 
+    /**
+     * 红石脉冲计数：每来一个上升沿 +1，跟着租约发下去。
+     *
+     * <p>它是「指令没变但请再来一次」的唯一凭证 —— 见 {@code LeasePayload#version}。
+     * 存盘是因为红石时钟可能跨存档继续走，重登之后这个数不该退回 0 把整组意外重铺。
+     */
+    private int pulses;
+
+    /**
+     * 上一 tick 的红石状态，<b>不存盘</b>：它只用来判「这一 tick 是不是上升沿」。
+     * 重启后第一次 tick 读到的是真值，初值 false 意味着「上电时已经通着电」会被当成
+     * 一次触发 —— 那正是想要的：闸一直拉着，放下去就该亮。
+     */
+    private boolean powered;
+
     public ParticleBlockEntity(BlockPos pos, BlockState state) {
         super(ParticleLabBlocks.PARTICLE_BLOCK_ENTITY, pos, state);
     }
@@ -90,6 +105,29 @@ public class ParticleBlockEntity extends BlockEntity {
         return "lease-" + leaseIdFor(pos);
     }
 
+    /** 这个方块被红石触发过几次。 */
+    public int pulses() {
+        return this.pulses;
+    }
+
+    /** 只由 {@link #updatePower(boolean)} 的调用方在上升沿时自增。 */
+    public void bumpPulses() {
+        this.pulses++;
+        this.setChanged();
+    }
+
+    /**
+     * 喂进这一 tick 的红石状态，返回<b>是否上升沿</b>（没电 → 有电）。
+     *
+     * <p>为什么要上升沿而不是「通着电就一直触发」：后者等于把方块变成每 tick 一次的
+     * 循环方块，粒子照样会被清空重铺到看不见运动。红石按钮、压力板、拉杆各来一下才合理。
+     */
+    public boolean updatePower(boolean signal) {
+        boolean rising = signal && !this.powered;
+        this.powered = signal;
+        return rising;
+    }
+
     public void setLeaseId(String value) {
         this.leaseId = value == null ? "" : value;
         this.setChanged();
@@ -100,6 +138,7 @@ public class ParticleBlockEntity extends BlockEntity {
         this.params = input.getStringOr("params", "");
         this.panel = input.getStringOr("panel", "");
         this.leaseId = input.getStringOr("lease", "");
+        this.pulses = input.getIntOr("pulse", 0);
     }
 
     @Override
@@ -107,5 +146,6 @@ public class ParticleBlockEntity extends BlockEntity {
         output.putString("params", this.params);
         output.putString("panel", this.panel);
         output.putString("lease", this.leaseId);
+        output.putInt("pulse", this.pulses);
     }
 }

@@ -59,13 +59,28 @@ public final class LeaseRegistry {
     private LeaseRegistry() {
     }
 
+    /** 组里连续这么多 tick 一颗不剩，就认为这一轮已经跑完（粒子被生命周期收干了）。 */
+    private static final int RESPAWN_AFTER_EMPTY_TICKS = 10;
+
     private static final class Lease {
         /** 原文，不是哈希：内容比较用 equals，碰撞不在考虑范围内。 */
         final String command;
+        /** 触发计数：内容没变、但想重放一次时它变（红石脉冲 / 方块重新放下）。 */
+        final int version;
+        /** 指令里有 {@code life}：这一组会自己死光，死光之后要重来一轮。 */
+        final boolean respawn;
         int expiresAt;
+        /**
+         * 组里连续为空的 tick 数。<b>必须连续计数而不是判一下就算了</b>：
+         * 粒子组是惰性构造的（{@code ParticleEngine.tick()} 排空待加队列时才建），
+         * 刚铺完的前一两 tick {@code countIn} 会返回 0，判一下就会立刻重铺、无限循环。
+         */
+        int emptyTicks;
 
-        Lease(String command, int expiresAt) {
+        Lease(String command, int version, boolean respawn, int expiresAt) {
             this.command = command;
+            this.version = version;
+            this.respawn = respawn;
             this.expiresAt = expiresAt;
         }
     }
@@ -80,7 +95,7 @@ public final class LeaseRegistry {
      * <p>内容没变就只续期 —— 这一句是整套机制的关键：命令方块每 tick 都在喊，
      * 但只有第一次真的执行。
      */
-    public static void keep(String leaseId, String command) {
+    public static void keep(String leaseId, String command, int version) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null) {
@@ -93,15 +108,15 @@ public final class LeaseRegistry {
         String group = groupOf(id);
         int now = now(level);
         Lease lease = LEASES.get(id);
-        if (lease != null && lease.command.equals(command)) {
+        if (lease != null && lease.command.equals(command) && lease.version == version) {
             lease.expiresAt = now + TTL_TICKS;
             return;
         }
 
-        // 新租约，或者内容变了：整组重铺。
+        // 新租约 / 内容变了 / 红石又触发了一次：整组重铺。
         EngineParticles.clearGroup(group);
         runIn(group, command);
-        LEASES.put(id, new Lease(command, now + TTL_TICKS));
+        LEASES.put(id, new Lease(command, version, hasLife(command), now + TTL_TICKS));
     }
 
     /** 每 tick 走一次，把超时的租约清掉。由 {@link com.isgk.pc.client.command.ParticleRunner} 调用。 */
@@ -130,6 +145,35 @@ public final class LeaseRegistry {
             EngineParticles.clearGroup(groupOf(id));
             expiredCount++;
         }
+        // 带生命周期的效果会自己死光：死了要能再长一轮，否则「一次性」的配置摆在那里
+        // 只会产出一阵粒子然后永远空着。判据是「连续 N tick 一颗不剩」而不是「曾经为 0」。
+        for (Map.Entry<String, Lease> entry : LEASES.entrySet()) {
+            Lease lease = entry.getValue();
+            if (!lease.respawn) {
+                continue;
+            }
+            String group = groupOf(entry.getKey());
+            if (EngineParticles.countIn(group) > 0) {
+                lease.emptyTicks = 0;
+                continue;
+            }
+            if (++lease.emptyTicks < RESPAWN_AFTER_EMPTY_TICKS) {
+                continue;
+            }
+            lease.emptyTicks = 0;
+            runIn(group, lease.command);
+        }
+    }
+
+    /**
+     * 这条指令会不会把这一组自己清干？
+     *
+     * <p>只认 {@code life <数字>}：命中了就在「组空掉」时重来一轮。宁可多认几个
+     * （最坏是某条指令压根没铺点，每 10 tick 白跑一次空指令），也不要漏 ——
+     * 漏掉的表现是「粒子放出来自己消失，再也不回来」，而那看起来像 bug。
+     */
+    private static boolean hasLife(String command) {
+        return command != null && command.matches("(?s).*\\blife\\s+[0-9].*");
     }
 
     /** 租约数量（{@code /stats} 与 {@code lease} 指令用）。 */
@@ -158,6 +202,9 @@ public final class LeaseRegistry {
             int remain = entry.getValue().expiresAt - now;
             sb.append(entry.getKey()).append(" → 组 ").append(groupOf(entry.getKey()))
                     .append("，剩 ").append(Math.max(0, remain)).append(" tick");
+            if (entry.getValue().respawn) {
+                sb.append("（带生命周期，空了会自动重来）");
+            }
         }
         return sb.toString();
     }

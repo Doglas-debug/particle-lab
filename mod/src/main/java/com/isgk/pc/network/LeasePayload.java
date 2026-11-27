@@ -46,19 +46,35 @@ public final class LeasePayload implements CustomPacketPayload {
     /** 内容变了就重铺，所以这里存的是原文，比较用 {@link String#equals} 而不是哈希。 */
     public final String command;
 
-    public LeasePayload(String leaseId, String command) {
+    /**
+     * 触发计数：<b>指令一个字没变</b>，但想让它重放一次的时候靠这个。
+     *
+     * <p>为什么单开一个字段而不是在指令后面塞个注释：内容比较是
+     * {@code command.equals(...)}，塞进指令就等于每次都「内容变了」，那退化成 {@code run}；
+     * 而只比内容的话，红石每来一个脉冲（内容当然没变）就什么都不会发生。
+     * 两条路必须分开数：内容决定「铺什么」，版本决定「要不要再来一次」。
+     *
+     * <p>{@code keep} 指令给 0（命令方块每次触发都是同一句话，没有「第几次」的概念）；
+     * 方块给它的红石脉冲计数 —— 玩家按下按钮，那个数就 +1，客户端因此重铺整组。
+     */
+    public final int version;
+
+    public LeasePayload(String leaseId, String command, int version) {
         this.leaseId = leaseId;
         this.command = command;
+        this.version = version;
     }
 
     private LeasePayload(RegistryFriendlyByteBuf buf) {
         this.leaseId = buf.readUtf(MAX_ID_CHARS);
         this.command = buf.readUtf(CommandBridgePayload.MAX_CHARS);
+        this.version = buf.readVarInt();
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
         buf.writeUtf(this.leaseId, MAX_ID_CHARS);
         buf.writeUtf(this.command, CommandBridgePayload.MAX_CHARS);
+        buf.writeVarInt(this.version);
     }
 
     @Override

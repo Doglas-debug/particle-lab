@@ -46,7 +46,7 @@ public final class CommandBridgeClient {
                 context.client().execute(() -> execute(payload.command)));
         // 常驻租约：同一个租约名只在内容变了的时候真的重铺，其余时候只续期（见 LeaseRegistry）。
         ClientPlayNetworking.registerGlobalReceiver(LeasePayload.TYPE, (payload, context) ->
-                context.client().execute(() -> LeaseRegistry.keep(payload.leaseId, payload.command)));
+                context.client().execute(() -> LeaseRegistry.keep(payload.leaseId, payload.command, payload.version)));
     }
 
     /**

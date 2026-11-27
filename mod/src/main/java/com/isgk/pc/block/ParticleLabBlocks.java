@@ -81,6 +81,13 @@ public final class ParticleLabBlocks {
             if (level.isClientSide()) {
                 return;
             }
+            // 红石：上升沿立刻发一次，并把「第几次触发」带给客户端 —— 指令内容没变，
+            // 但 version 变了，客户端那边就会把这一组整个重铺。这是「和命令方块一样能被
+            // 红石触发」的实现：按钮 / 压力板 / 拉杆各来一下，重放一次。
+            if (entity.updatePower(level.hasNeighborSignal(pos))) {
+                entity.bumpPulses();
+                push(level, entity);
+            }
             if (level.getGameTime() % PUSH_INTERVAL != 0) {
                 return;
             }
@@ -99,7 +106,7 @@ public final class ParticleLabBlocks {
         if (command.isEmpty()) {
             return;
         }
-        LeasePayload payload = new LeasePayload(entity.leaseId(), command);
+        LeasePayload payload = new LeasePayload(entity.leaseId(), command, entity.pulses());
         for (Player player : level.players()) {
             if (!(player instanceof ServerPlayer serverPlayer)) {
                 continue;

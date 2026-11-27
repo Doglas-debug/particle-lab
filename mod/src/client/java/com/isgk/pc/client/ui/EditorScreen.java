@@ -84,6 +84,17 @@ public final class EditorScreen extends Screen {
     private boolean large = true;
 
     /**
+     * 「填数」模式：所有滑杆换成输入框，可以填<b>超出量程</b>的值。
+     *
+     * <p>滑杆的量程是给「随手拖」设计的，精度只到 {@code 量程 / 条宽}（自转那种 ±3000
+     * 一个像素十几度）。真要一个精确值（半径 0.0375），拖是拖不出来的。
+     *
+     * <p>做成<b>一个全局开关</b>而不是每根滑杆各配一个按钮：四十行控件各挂一个小开关，
+     * 点错一格就得一个个找回来；而这个偏好属于「我习惯填数」这一级，不是逐参数的。
+     */
+    private boolean customInput = false;
+
+    /**
      * 网格排布开关：打开后 {@link #slider} 自己往两列里塞，调用方只管一条条往下写。
      *
      * <p>为什么不让调用方算坐标：造型页有 6 条滑杆，力场页也有 6 条，一列排下来在
@@ -203,6 +214,9 @@ public final class EditorScreen extends Screen {
 
     private final List<ParamSlider> sliders = new ArrayList<>();
 
+    /** 填数模式下的输入框，与 {@link #sliders} 互斥（同一时刻只有一种在画）。 */
+    private final List<ParamEdit> edits = new ArrayList<>();
+
     /**
      * 下拉类控件也登记一份，好让 {@code /particlex panel <名字> <值>} 能切。
      *
@@ -274,6 +288,7 @@ public final class EditorScreen extends Screen {
     @Override
     protected void init() {
         this.sliders.clear();
+        this.edits.clear();
         this.cycles.clear();
         this.notes.clear();
         this.shapeButton = null;
@@ -363,7 +378,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildFooter(int left, int top) {
-        int bw = (panelW() - PAD * 2 - 12) / 5;
+        int bw = (panelW() - PAD * 2 - 15) / 6;
         int by = top + panelH() - 24;
         this.addRenderableWidget(Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
                 .bounds(left + PAD, by, bw, 20).build());
@@ -381,14 +396,32 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("淡化"), b -> {
             this.panelAlpha = this.panelAlpha == 0x60 ? 0xA0 : (this.panelAlpha == 0xA0 ? 0xE0 : 0x60);
         }).bounds(left + PAD + (bw + 3) * 3, by, bw, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("关面板"), b -> onClose())
-                .bounds(left + PAD + (bw + 3) * 4, by, bw, 20).build());
+        // 填数 / 滑杆：一刀切换掉所有滑杆，填数时不受量程限制
+        this.addRenderableWidget(Button.builder(
+                Component.literal(this.customInput ? "滑杆" : "填数"), b -> {
+                    this.commitEdits();
+                    this.customInput = !this.customInput;
+                    this.scroll = 0;
+                    this.rebuildWidgets();
+                }).bounds(left + PAD + (bw + 3) * 4, by, bw, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("关面板"), b -> {
+            this.commitEdits();
+            onClose();
+        }).bounds(left + PAD + (bw + 3) * 5, by, bw, 20).build());
+    }
+
+    /** 把填数模式里所有输入框提交一遍。切页 / 关面板 / 切回滑杆前都要走一次。 */
+    private void commitEdits() {
+        for (ParamEdit edit : this.edits) {
+            edit.commit();
+        }
     }
 
     private void switchTab(int index) {
         if (this.tab == index) {
             return;
         }
+        this.commitEdits();
         this.tab = index;
         this.scroll = 0;
         this.rebuildWidgets();
@@ -466,13 +499,26 @@ public final class EditorScreen extends Screen {
         y = slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
                 v -> String.format("%.0f°/s", v),
                 v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
-        endGrid();
+        // 必须接返回值：endGrid() 返回的是「网格之后的第一行」。不接的话 y 还停在
+        // 自转那一行的行首，紧跟着的轴芯片会精确地画在自转滑杆上面 —— 滑杆被盖住，
+        // 点也点不到（控件还在，只是被压着）。
+        y = endGrid();
 
         // 自转轴：四种正交/斜向方向，点一下换一个朝向。平面图元（圆形/三角/心形…）
         // 自带「朝镜头」的基，不受这里影响 —— 它们本来就该正对视野。
         y = chips(chipX, y, chipW, AXIS_LABELS, axisIndex(), v -> {
             double[] a = AXIS_PRESETS[v];
             EngineParticles.setSpinAxis(a[0], a[1], a[2]);
+            this.rebuildWidgets();
+        });
+
+        // 朝向：平面图形（环带/心形/三角/心3d…）贴在哪个平面上。
+        // 自转轴管「绕自己转」，朝向管「立在哪儿」—— 想让环带像传送门那样立着不动，
+        // 用这里的「竖 Z」；「跟视线」是默认，永远正对玩家。
+        // 和引擎里的 orient 一样，只影响之后生成的形状（位置在生成时就定了）。
+        y = chips(chipX, y, chipW, ORIENT_LABELS, orientIndex(), v -> {
+            double[] o = ORIENT_PRESETS[v];
+            EngineParticles.setOrient(o[0], o[1], o[2]);
             this.rebuildWidgets();
         });
 
@@ -499,6 +545,26 @@ public final class EditorScreen extends Screen {
             double[] a = AXIS_PRESETS[i];
             double len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
             if (ax * a[0] / len + ay * a[1] / len + az * a[2] / len > 0.999) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** 平面图形朝向的四个预设：{0,0,0} = 跟随视线（引擎里等于 clearOrient）。 */
+    private static final double[][] ORIENT_PRESETS = {{0, 0, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}};
+    private static final String[] ORIENT_LABELS = {"跟视线", "竖 Z", "竖 X", "平躺"};
+
+    /** 当前朝向落在哪个预设上；跟随视线返回 0，钉了别的方向返回 -1。 */
+    private static int orientIndex() {
+        if (!EngineParticles.orientFixed()) {
+            return 0;
+        }
+        double[] o = EngineParticles.orientAxis();
+        for (int i = 1; i < ORIENT_PRESETS.length; i++) {
+            double[] p = ORIENT_PRESETS[i];
+            double len = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            if (o[0] * p[0] / len + o[1] * p[1] / len + o[2] * p[2] / len > 0.999) {
                 return i;
             }
         }
@@ -1153,6 +1219,8 @@ public final class EditorScreen extends Screen {
      */
     @Override
     public void removed() {
+        // 最后那一下输入还没按回车就被关掉了 —— 不先提交，关面板这一步会把它丢掉
+        this.commitEdits();
         String now = this.exportParams();
         boolean changed = this.dirtySince != 0L || !now.equals(this.syncedParams);
         this.syncedParams = now;
@@ -1264,6 +1332,11 @@ public final class EditorScreen extends Screen {
         if (Math.abs(EngineParticles.rot4dSpeedMul() - 1.0) > 1e-6) {
             parts.add("rot4d " + Math.round(EngineParticles.rot4dSpeedMul() * 100.0));
         }
+        // 朝向也是「只对之后生成的生效」，必须排在铺点之前 —— 和 range 同一条理由。
+        if (EngineParticles.orientFixed()) {
+            double[] o = EngineParticles.orientAxis();
+            parts.add("orient " + trim(o[0]) + " " + trim(o[1]) + " " + trim(o[2]));
+        }
         // 生命周期同样要一起带走，否则面板上设了「6 秒后消失」，
         // 送进命令方块的那批粒子却是永生的。
         int lifeTicks = EngineParticles.defaultLifeTicks();
@@ -1326,6 +1399,12 @@ public final class EditorScreen extends Screen {
                 "axis=" + trim(EngineParticles.spinAxisX()) + ","
                         + trim(EngineParticles.spinAxisY()) + ","
                         + trim(EngineParticles.spinAxisZ()),
+                "orient=" + (EngineParticles.orientFixed()
+                        ? trim(EngineParticles.orientAxis()[0]) + ","
+                                + trim(EngineParticles.orientAxis()[1]) + ","
+                                + trim(EngineParticles.orientAxis()[2])
+                        : "0,0,0"),
+                "input=" + (this.customInput ? 1 : 0),
                 "rot4d=" + trim(EngineParticles.rot4dSpeedMul() * 100.0),
                 "life=" + trim(this.lifeSeconds()),
                 // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
@@ -1384,6 +1463,14 @@ public final class EditorScreen extends Screen {
                             EngineParticles.pulseSpeed());
                     case "spin" -> EngineParticles.applySpinSpeed(
                             Math.toRadians(Double.parseDouble(value)) / 20.0);
+                    case "orient" -> {
+                        String[] xyz = value.split(",");
+                        if (xyz.length == 3) {
+                            EngineParticles.setOrient(Double.parseDouble(xyz[0].trim()),
+                                    Double.parseDouble(xyz[1].trim()),
+                                    Double.parseDouble(xyz[2].trim()));
+                        }
+                    }
                     case "axis" -> {
                         String[] xyz = value.split(",");
                         if (xyz.length == 3) {
@@ -1392,6 +1479,7 @@ public final class EditorScreen extends Screen {
                                     Double.parseDouble(xyz[2].trim()));
                         }
                     }
+                    case "input" -> this.customInput = Double.parseDouble(value) > 0.5;
                     case "rot4d" -> EngineParticles.setRot4dSpeedMul(
                             Double.parseDouble(value) / 100.0);
                     case "life" -> this.applyLifeSeconds(Double.parseDouble(value));
@@ -1619,10 +1707,20 @@ public final class EditorScreen extends Screen {
         // 完全在可视区外的行直接不建：Minecraft 的控件即使看不见也照样吃点击事件，
         // 「隐藏但仍在」正是「点铺会顺带点到自转」的成因。
         if (y + 15 >= contentTop() && y + 15 <= contentBottom()) {
-            ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
-                    min, max, clamp(current, min, max), fmt, onChange);
-            this.sliders.add(s);
-            this.addRenderableWidget(s);
+            if (this.customInput) {
+                // 名字画在左半（这半边没有控件，不会被盖），输入框占右半
+                int lw = Math.min(56, w / 2);
+                this.line(x, y + 4, label);
+                ParamEdit e = new ParamEdit(this.font, x + lw, y, w - lw, 15,
+                        id, label, current, fmt, onChange);
+                this.edits.add(e);
+                this.addRenderableWidget(e);
+            } else {
+                ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
+                        min, max, clamp(current, min, max), fmt, onChange);
+                this.sliders.add(s);
+                this.addRenderableWidget(s);
+            }
         }
         if (!this.gridOn) {
             return y + ROW_H;
@@ -1749,6 +1847,84 @@ public final class EditorScreen extends Screen {
         }
     }
 
+    /**
+     * 填数模式下的一个输入框：与滑杆同一格，但<b>不受量程限制</b>。
+     *
+     * <p>只在「输入完成」时提交（回车、切页、关面板、切回滑杆），中途不解析 ——
+     * {@code -} 与 {@code 1.} 都是合法中间态，边打边解析会把它们当场变成 0 或 1，
+     * 光标一跳就再也打不完整。解析失败退回上一次成功的值，不静默改 0。
+     */
+    private static final class ParamEdit extends EditBox {
+        private final String id;
+        private final String label;
+        private final java.util.function.DoubleFunction<String> fmt;
+        private final DoubleConsumer onChange;
+        /** 上一次提交成功（或构造时读到）的原始值：文本解析失败时退回到它。 */
+        private double last;
+
+        ParamEdit(net.minecraft.client.gui.Font font, int x, int y, int w, int h,
+                  String id, String label, double current,
+                  java.util.function.DoubleFunction<String> fmt, DoubleConsumer onChange) {
+            super(font, x, y, w, h, Component.literal(label));
+            this.id = id;
+            this.label = label;
+            this.fmt = fmt;
+            this.onChange = onChange;
+            this.last = current;
+            this.setMaxLength(24);
+            this.setValue(plain(current));
+            this.setResponder(v -> this.commit());
+        }
+
+        String id() {
+            return this.id;
+        }
+
+        /** 提交当前文本。解析不出来就退回上一次的值 —— 不把「打了一半」当成 0。 */
+        void commit() {
+            try {
+                double v = Double.parseDouble(this.getValue().trim().replace(',', '.'));
+                if (!Double.isFinite(v)) {
+                    throw new NumberFormatException("not finite");
+                }
+                // 量程只管拖拽；这里只挡明显离谱的数（NaN、1e308 之类把引擎算崩）
+                v = Math.max(-1.0e6, Math.min(1.0e6, v));
+                this.last = v;
+                this.onChange.accept(v);
+            } catch (RuntimeException e) {
+                this.setValue(plain(this.last));
+            }
+        }
+
+        /** 由指令改值（{@code panel <名字> <值>} 走这里），效果与填完回车一样。 */
+        void setActual(double v) {
+            this.last = v;
+            this.setValue(plain(v));
+            this.onChange.accept(v);
+        }
+
+        String describe() {
+            // 这里要如实：滑杆用 fmt（「%.1f 格」）是为了整齐，填数模式下
+            // 0.0375 被回显成「0.0 格」会让人以为值没进去。
+            return this.label + " = " + plain(this.last);
+        }
+
+        /** 填进框里的写法：整数不带小数点，其余最多六位、去掉尾零。 */
+        private static String plain(double v) {
+            if (v == Math.rint(v) && Math.abs(v) < 1.0e9) {
+                return Long.toString((long) v);
+            }
+            String s = String.format(java.util.Locale.ROOT, "%.6f", v);
+            while (s.endsWith("0")) {
+                s = s.substring(0, s.length() - 1);
+            }
+            if (s.endsWith(".")) {
+                s = s.substring(0, s.length() - 1);
+            }
+            return s;
+        }
+    }
+
     // ================================================================ 指令入口（供 /particlex panel 调用）
 
     /**
@@ -1837,6 +2013,22 @@ public final class EditorScreen extends Screen {
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
+        // 模式开关本身也是「参数」：无头环境只能靠这条命令切，切完必须重建控件，
+        // 否则字段变了、画面上还是上一种形态，看起来像没生效。
+        if ("input".equalsIgnoreCase(name)) {
+            screen.commitEdits();
+            screen.customInput = value > 0.5;
+            screen.scroll = 0;
+            screen.rebuildWidgets();
+            return screen.customInput ? "填数模式：开（滑杆已换成输入框，可以填超出量程的值）"
+                    : "填数模式：关（已换回滑杆）";
+        }
+        for (ParamEdit edit : screen.edits) {
+            if (edit.id().equalsIgnoreCase(name)) {
+                edit.setActual(value);
+                return edit.describe();
+            }
+        }
         for (ParamSlider slider : screen.sliders) {
             if (slider.id().equalsIgnoreCase(name)) {
                 slider.setActual(value);
@@ -1875,6 +2067,12 @@ public final class EditorScreen extends Screen {
                 sb.append(' ');
             }
             sb.append(s.id());
+        }
+        for (ParamEdit e : screen.edits) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(e.id());
         }
         for (String key : screen.cycles.keySet()) {
             if (sb.length() > 0) {

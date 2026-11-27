@@ -137,7 +137,7 @@ public final class CommandBridge {
             return 0;
         }
 
-        Delivery delivery = deliver(targets, LeasePayload.TYPE, new LeasePayload(leaseId, command));
+        Delivery delivery = deliver(targets, LeasePayload.TYPE, new LeasePayload(leaseId, command, 0));
         List<String> skipped = delivery.skipped();
         int delivered = delivery.delivered();
         if (delivered == 0) {
