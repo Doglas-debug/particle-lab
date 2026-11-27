@@ -6,6 +6,7 @@ import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.engine.EngineSprite;
+import com.isgk.pc.client.engine.ShapeSketch;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
@@ -217,6 +218,17 @@ public final class EditorScreen extends Screen {
     /** 填数模式下的输入框，与 {@link #sliders} 互斥（同一时刻只有一种在画）。 */
     private final List<ParamEdit> edits = new ArrayList<>();
 
+    /** 造型页缩略图的边长（像素）。 */
+    private static final int SKETCH_SIZE = 52;
+
+    /**
+     * 造型页缩略图的位置 {x, y, 边长}；不在造型页时为 null。
+     *
+     * <p>和说明文字一样，位置只能在 init() 里算（布局要跟着滚动和页签变），
+     * 画却要等有画布时才能画，所以先记下来、在 extractRenderState 里统一画。
+     */
+    private int[] sketchBox = null;
+
     /**
      * 下拉类控件也登记一份，好让 {@code /particlex panel <名字> <值>} 能切。
      *
@@ -291,6 +303,7 @@ public final class EditorScreen extends Screen {
         this.edits.clear();
         this.cycles.clear();
         this.notes.clear();
+        this.sketchBox = null;
         this.shapeButton = null;
         this.primButton = null;
         this.modeButton = null;
@@ -474,6 +487,15 @@ public final class EditorScreen extends Screen {
                 this.rebuildWidgets();
             });
         }
+
+        // 缩略图：光看「心形」「星形」这些名字不知道铺出来长什么样，尤其图元有十五种、
+        // 其中三种还是四维投影。这里画一张示意图，取点与真正生成共用同一份代码
+        // （EnginePrims.prim / heartLocal / starLocal），所以图上什么样、铺出来就什么样。
+        this.sketchBox = new int[]{chipX, y, SKETCH_SIZE};
+        this.line(chipX + SKETCH_SIZE + 6, y + 4, SHAPE_LABELS[this.shapeIndex]
+                + (ShapeSketch.isPrimShape(SHAPES[this.shapeIndex]) ? " · " + PRIM_LABELS[this.primIndex] : ""));
+        this.line(chipX + SKETCH_SIZE + 6, y + 16, "缩略图示意，非实际大小");
+        y += SKETCH_SIZE + 4;
 
         // 滑杆走两列网格：单列时这一页在 253 逻辑像素高的窗口里必然溢出
         y = startGrid(x, y, w);
@@ -1037,6 +1059,21 @@ public final class EditorScreen extends Screen {
     }
 
     /**
+     * 子命令条数到顶的警告。
+     *
+     * <p>为什么值得单独一条：{@code batch} 的参数个数在指令树里是写死的（{@link ParticleLabCommand#BATCH_MAX}），
+     * 超出的那几条**在解析阶段**就被拒，而它前面那些照常执行 —— 于是表现为「聊天栏报一句
+     * 错误的命令参数，但粒子确实铺出来了，只是少了几样」。不提醒的话没人会往"条数"上想。
+     */
+    private void warnIfTooMany(List<String> parts) {
+        if (parts.size() > ParticleLabCommand.BATCH_MAX) {
+            ClientMessages.warn("这一批子命令有 " + parts.size() + " 条，超过 batch 上限 "
+                    + ParticleLabCommand.BATCH_MAX + "，最后 "
+                    + (parts.size() - ParticleLabCommand.BATCH_MAX) + " 条会被丢掉。");
+        }
+    }
+
+    /**
      * 常驻版：同一个租约名（用面板的组名）每 tick 只续期，内容没变就不重铺。
      *
      * <p>两点与 {@link #batchCommand()} 不同：
@@ -1250,6 +1287,7 @@ public final class EditorScreen extends Screen {
     }
 
     private String wrapBatch(String head, List<String> parts) {
+        this.warnIfTooMany(parts);
         StringBuilder sb = new StringBuilder(head).append("particlex engine batch");
         for (String part : parts) {
             sb.append(" \"").append(part).append('\"');
@@ -1621,11 +1659,71 @@ public final class EditorScreen extends Screen {
             }
             g.text(this.font, note.text(), note.x(), note.y(), 0xFF8A929E);
         }
+        this.drawSketch(g);
+
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了
         if (overflowPixels() > 0) {
             String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
             g.text(this.font, hint, left + panelW() - PAD - this.font.width(hint),
                     contentBottom() + 6, 0xFF8A929E);
+        }
+    }
+
+    /**
+     * 画造型页那张缩略图：先把局部点按「相机默认角度」转一下（yaw -0.6 / pitch 0.28，
+     * 和预览器开场看到的一致），再正交投影到方框里，按深度给亮度。
+     *
+     * <p>正交而不是透视：52 像素里做透视，近端的点会挤在一起糊成一片，
+     * 反而看不出轮廓。远近靠亮度区分足够。
+     */
+    private void drawSketch(GuiGraphicsExtractor g) {
+        int[] box = this.sketchBox;
+        if (box == null) {
+            return;
+        }
+        int x0 = box[0];
+        int y0 = box[1];
+        int size = box[2];
+        if (y0 + size < contentTop() || y0 > contentBottom()) {
+            return;
+        }
+        g.fill(x0, y0, x0 + size, y0 + size, 0x80161A20);
+        g.outline(x0, y0, x0 + size, y0 + size, 0x40FFCC66);
+
+        String shape = SHAPES[this.shapeIndex];
+        String prim = PRIMS[this.primIndex];
+        int n = ShapeSketch.samples();
+        double[] p = new double[3];
+        double[] sx = new double[n];
+        double[] sy = new double[n];
+        double[] sz = new double[n];
+        double maxAbs = 1.0e-6;
+
+        double cp = Math.cos(0.28);
+        double sp = Math.sin(0.28);
+        double cyaw = Math.cos(-0.6);
+        double syaw = Math.sin(-0.6);
+        for (int i = 0; i < n; i++) {
+            ShapeSketch.local(shape, prim, i, n, p);
+            // 先绕 Y 转 yaw，再绕 X 转 pitch —— 与预览器 OrbitCamera 的默认姿态同序
+            double rx = p[0] * cyaw - p[2] * syaw;
+            double rz = p[0] * syaw + p[2] * cyaw;
+            double ry = p[1] * cp - rz * sp;
+            double dz = p[1] * sp + rz * cp;
+            sx[i] = rx;
+            sy[i] = ry;
+            sz[i] = dz;
+            maxAbs = Math.max(maxAbs, Math.max(Math.abs(rx), Math.abs(ry)));
+        }
+        double scale = (size / 2.0 - 4.0) / maxAbs;
+        for (int i = 0; i < n; i++) {
+            int px = (int) Math.round(x0 + size / 2.0 + sx[i] * scale);
+            int py = (int) Math.round(y0 + size / 2.0 - sy[i] * scale);
+            // 深一点的点暗一些：不画大小差异，靠亮度读出前后
+            double t = Math.max(0.0, Math.min(1.0, (sz[i] * scale) / (size / 2.0) * 0.5 + 0.5));
+            int lum = 0x80 + (int) Math.round(0x7F * t);
+            int color = (0xFF << 24) | (lum << 16) | ((0xA0 + lum / 4) << 8) | 0xFF;
+            g.fill(px, py, px + 2, py + 2, color);
         }
     }
 

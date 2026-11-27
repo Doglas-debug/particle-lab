@@ -1269,7 +1269,9 @@ public final class EngineParticles {
      * 心形第 {@code i} 颗的局部坐标（未加抖动）。抽成函数是因为要跑两遍：
      * 第一遍算点集重心当自转中心，第二遍才铺点 —— 两遍必须算出同一个点。
      */
-    private static double[] heartLocal(int i, double radius) {
+    // 包私有（不是 private）：面板缩略图 ShapeSketch 与真正生成共用同一份取点代码，
+    // 两份各自实现迟早会漂 —— 缩略图画的心形和铺出来的心形不一样是最难发现的那种错。
+    static double[] heartLocal(int i, double radius) {
         double t = noise(i, 71) * Math.PI * 2.0;
         double st = Math.sin(t);
         double hx = 16.0 * st * st * st;
@@ -1291,7 +1293,8 @@ public final class EngineParticles {
     }
 
     /** 星形第 {@code i} 颗的局部坐标与轮廓半径比。与心形同理：要先算一遍重心。 */
-    private static double[] starLocal(int i, int n, int k, double radius) {
+    // 同上：包私有，供面板缩略图复用。
+    static double[] starLocal(int i, int n, int k, double radius) {
         double s2 = Math.PI * 2.0 / k;
         double h = s2 / 2.0;
         double inner = 0.30;
