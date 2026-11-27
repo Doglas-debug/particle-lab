@@ -1513,6 +1513,64 @@ public final class EngineParticles {
     }
 
     /**
+     * 把一张位图铺成引擎粒子（{@code engine image} / {@code engine text}）。
+     *
+     * <p>与老通道的 {@code ParticleRunner.spawnImage} 是同一套展开规则（逐像素、跳过全透明、
+     * 按 dpb 换算间距），区别在落点：那边表达式就是位置，这边把每个像素直接算成世界坐标 ——
+     * 引擎粒子没有「表达式即位置」这一层，位置必须一次算准。
+     *
+     * <p><b>为什么用 facingBasis 而不是固定 Z 平面</b>：图是给人看的，得立在镜头前面；
+     * 固定 Z 平面一转视角就成一条线（同一个坑在 {@code spawnRing} 上踩过）。
+     * 图像素坐标投到镜头的右/上基上，再折回「绕世界 Y 的圆柱坐标 + 高度」，
+     * 因为 {@link EngineParticle} 的形状层就是这么存的。
+     */
+    public static int spawnImage(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
+                                 double spacing, int maxCount, int mode, double sizeScale, int lightMode) {
+        if (image == null) {
+            return 0;
+        }
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
+        int rows = image.getHeight();
+        int cols = image.getWidth();
+        double[] basis = facingBasis();
+        double halfW = (cols - 1) * 0.5;
+        double halfH = (rows - 1) * 0.5;
+        int n = 0;
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                int pixel = image.getRGB(col, row);
+                if ((pixel >>> 24) == 0) {
+                    continue;
+                }
+                if (n >= maxCount) {
+                    return n;
+                }
+                double u = (col - halfW) * spacing;
+                // 图像 row 向下增长、世界 Y 向上，不减这一下整张图是倒的
+                double v = -(row - halfH) * spacing;
+                double wx = center.x + basis[0] * u + basis[3] * v;
+                double wy = center.y + basis[1] * u + basis[4] * v;
+                double wz = center.z + basis[2] * u + basis[5] * v;
+                EngineParticle p = create(level, wx, wy, wz, mode, sizeScale, lightMode, n);
+                p.setSize(0.062f * (float) sizeScale);
+                // setColor(int) 会顺便把 alpha 与基准色一起写进去，色相/饱和度调整仍然生效
+                p.setColor(pixel);
+                double rr = Math.hypot(wx - center.x, wz - center.z);
+                double angle = Math.atan2(wz - center.z, wx - center.x);
+                // 位置固定在像素点上，转给的角速度是 0：整张图不该自己揉动，要动靠表达式或力场
+                p.setSpin(center.x, center.y, center.z, rr, angle, 0.0, wy - center.y);
+                p.setBreathe(breatheAmplitude, BREATHE_SPEED);
+                p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
+                Minecraft.getInstance().particleEngine.add(p);
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /**
      * 一个图元形状：图元名按份额分给 count 颗，spin 是公转角速度（0 = 不自转）。
      *
      * <p>{@code axis} 决定坐标怎么读回来，与 {@code spin} 是两件事 —— 波面是"世界 XZ 平面但不自转"，

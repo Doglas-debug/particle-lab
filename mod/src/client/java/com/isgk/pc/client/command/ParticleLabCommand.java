@@ -27,6 +27,8 @@ import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -1436,6 +1438,11 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
+        // 媒体点阵：把一张图/一段字铺成引擎粒子。形状、大小、继承项都走 create()，
+        // 与 ring / prim 那批完全同源，所以力场默认值、生命周期、显示距离一样生效。
+        LiteralArgumentBuilder<FabricClientCommandSource> image = engineMedia("image");
+        LiteralArgumentBuilder<FabricClientCommandSource> imageText = engineMedia("text");
+
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
                 ClientCommands.literal("prim")
                         .then(ClientCommands.argument("kind", EnumArgumentType.shapeKind())
@@ -1516,6 +1523,7 @@ public final class ParticleLabCommand {
                 .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                 .then(axis).then(orient).then(spin).then(color).then(forces)
                 .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
+                .then(image).then(imageText)
                 .then(origin).then(batch).then(probe);
     }
 
@@ -2105,6 +2113,113 @@ public final class ParticleLabCommand {
         }
         ClientMessages.info("自研引擎：batch 执行了 " + ran + "/" + parts.size() + " 条。");
         return ran;
+    }
+
+    /**
+     * {@code engine image} / {@code engine text} 共用的命令链。
+     *
+     * <p>用局部变量一层层搭而不是一条 {@code .then()} 长链：这两条各有三层可选参数，
+     * 内联写的时候括号数错一个就是"需要';'"，而错的位置指向链尾、看不出是哪一层。
+     *
+     * <p>文字的取值用 {@code string()}（要引号），与老通道 {@code text} 一致：
+     * 用 {@code greedyString()} 的话后面 {@code [缩放] [每格几颗]} 会被一起吞进文字里。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> engineMedia(String name) {
+        boolean text = "text".equals(name);
+        String source = text ? "content" : "path";
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> dpbArg =
+                ClientCommands.argument("dpb", DefaultedArgumentType.DoubleArg.of(0.2, 64.0, 4.0))
+                        .executes(ctx -> spawnEngineMedia(ctx, text));
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> scalingArg =
+                ClientCommands.argument("scaling", DefaultedArgumentType.DoubleArg.of(0.02, 8.0, 0.5))
+                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .then(dpbArg);
+        RequiredArgumentBuilder<FabricClientCommandSource, String> sourceArg = text
+                ? ClientCommands.argument(source, StringArgumentType.string())
+                : ClientCommands.argument(source, StringArgumentType.word());
+        sourceArg.executes(ctx -> spawnEngineMedia(ctx, text)).then(scalingArg);
+        return ClientCommands.literal(name)
+                .executes(ctx -> {
+                    ClientMessages.warn(text
+                            ? "用法：engine text \"文字\" [缩放] [每格几颗]，文字会先画成位图再铺点。"
+                            : "用法：engine image <文件名> [缩放] [每格几颗]，图片放 "
+                                    + ImageUtil.IMAGE_DIR.getPath() + " 下。");
+                    return 0;
+                })
+                .then(sourceArg);
+    }
+
+    /** 从命令树取「图/字 + 缩放 + 每格几颗」，再分派到两条各自的实现。 */
+    private static int spawnEngineMedia(CommandContext<FabricClientCommandSource> ctx, boolean text) {
+        String source = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, text ? "content" : "path");
+        double scaling = DefaultedArgumentType.DoubleArg.get(ctx, "scaling", 0.5);
+        double dpb = DefaultedArgumentType.DoubleArg.get(ctx, "dpb", 4.0);
+        if (source == null || source.isEmpty()) {
+            ClientMessages.warn(text ? "要铺什么字？engine text \"文字\"。" : "要给个图片文件名。");
+            return 0;
+        }
+        return text ? spawnEngineText(source, scaling, dpb) : spawnEngineImage(source, scaling, dpb);
+    }
+
+    /**
+     * {@code engine image}：把一张图铺成引擎粒子。
+     *
+     * <p>缩放作用在图片像素数上（0.5 = 半宽半高），{@code dpb} 是每格挤几颗 —— 两者一起决定
+     * 成品在世界里多大：宽度 ≈ 图片宽 × 缩放 ÷ dpb 格。默认 0.5 / 4 对 16×16 的图标是 2 格宽，
+     * 站在三五格外看得清；想要一面墙就调大缩放。
+     */
+    private static int spawnEngineImage(String path, double scaling, double dpb) {
+        BufferedImage source;
+        try {
+            source = ImageUtil.readImage(path, scaling, true);
+        } catch (IOException e) {
+            ClientMessages.warn("读不到图片 " + path + "：" + e.getMessage()
+                    + "（放到 " + ImageUtil.IMAGE_DIR.getPath() + " 下再试）");
+            return 0;
+        }
+        return spawnEngineBitmap(source, path, scaling, dpb);
+    }
+
+    /** {@code engine text}：先把文字画成位图，再走同一条铺点路径。 */
+    private static int spawnEngineText(String content, double scaling, double dpb) {
+        if (content == null || content.isEmpty()) {
+            ClientMessages.warn("要铺什么字？engine text <文字>。");
+            return 0;
+        }
+        BufferedImage source = TextRenderer.toImage(content, scaling);
+        return spawnEngineBitmap(source, content, scaling, dpb);
+    }
+
+    /**
+     * 位图 → 引擎粒子。
+     *
+     * <p>{@code spacing = 1/dpb}：dpb 是「每格几颗」，所以相邻像素间隔 1/dpb 格。
+     * 与老通道的 {@code offset = (col,row)/dpb} 是同一个口径，参数互抄不会错位。
+     */
+    private static int spawnEngineBitmap(BufferedImage source, String label, double scaling, double dpb) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        if (source == null) {
+            ClientMessages.warn("没能把 " + label + " 变成位图。");
+            return 0;
+        }
+        Vec3 center = spawnCenter(mc, Math.max(1.0, 4.0 / dpb));
+        double spacing = 1.0 / dpb;
+        int spawned = EngineParticles.spawnImage(mc.level, center, source, spacing, 16384,
+                EngineParticles.MODE_BILLBOARD, 1.6, EngineParticle.LIGHT_FULL);
+        if (spawned == 0) {
+            ClientMessages.warn(label + " 里没有不透明的像素，所以没有铺出任何粒子。");
+            return 0;
+        }
+        ClientMessages.info("自研引擎：" + label + " " + source.getWidth() + "×" + source.getHeight()
+                + " → " + spawned + " 颗" + centerNote(mc, center));
+        if (spawned >= 16384) {
+            ClientMessages.warn("已经到 16384 颗上限，剩下的像素没有铺。把缩放调小或每格几颗调大。");
+        }
+        return spawned;
     }
 
     private static int spawnPrim(String kind, int count, double sizeScale) {
