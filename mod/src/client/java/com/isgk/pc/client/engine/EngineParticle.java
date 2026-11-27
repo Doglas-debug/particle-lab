@@ -253,6 +253,17 @@ public class EngineParticle extends Particle {
     private double offY;
     private double offZ;
 
+    /**
+     * 位置函数给出的额外位移（{@code engine expr mode offset}）。
+     *
+     * <p>与 {@code offX/Y/Z} 分开存是这里的关键：{@code off} 是力场与碰撞积分出来的，
+     * 位置函数要能在它之上再叠一层轨迹，两者相加而不是互相覆盖；形状层（自转 / 轨道 / 四维）
+     * 写的是 base，所以位置函数与那三样也能同时用。
+     */
+    private double exprOffX;
+    private double exprOffY;
+    private double exprOffZ;
+
     /** 基准位置：没有轨道运动时就是出生点。{@link #setPos} 最终写的是它加偏移。 */
     private double baseX;
     private double baseY;
@@ -411,7 +422,30 @@ public class EngineParticle extends Particle {
         data.age = this.age;
         data.t = this.expressionT;
         this.expressionT += this.expressionStep;
+        // 位置函数模式要拿「表达式动没动 x/y/z」当判据，动之前先留一份种子。
+        // 种子就是形状此刻会把粒子放在哪（已减掉中心），偏移取差即「相对形状的位移」。
+        double seedX = data.x;
+        double seedY = data.y;
+        double seedZ = data.z;
         int code = this.expression.invoke();
+        int exprMode = EngineParticles.expressionMode();
+        if (exprMode != 0) {
+            // 必须先比种子：只写 vx 的表达式不会碰 x/y/z，那时它们还是种子值，
+            // 当成位置用就等于把 off 再加一遍（粒子每 tick 越跑越远）。
+            //
+            // offset：值本身就是位移，叠在形状给的位置上 —— 自转/呼吸/四维照常跑。
+            // world ：值减掉种子才是位移，效果等于「按绝对坐标摆放」，形状层被抹平。
+            boolean world = exprMode == 2;
+            if (data.x != seedX) {
+                this.exprOffX = world ? data.x - seedX : data.x;
+            }
+            if (data.y != seedY) {
+                this.exprOffY = world ? data.y - seedY : data.y;
+            }
+            if (data.z != seedZ) {
+                this.exprOffZ = world ? data.z - seedZ : data.z;
+            }
+        }
         double dx = data.destroy != 0.0 ? Double.NaN : data.vx - this.velX;
         double dy = data.vy - this.velY;
         double dz = data.vz - this.velZ;
@@ -465,6 +499,16 @@ public class EngineParticle extends Particle {
         this.expression = expression;
         this.expressionStep = step;
         this.expressionCenterSet = false;
+        if (expression == null) {
+            this.clearExprOffset();
+        }
+    }
+
+    /** 清掉位置函数留下的位移（换模式、摘表达式时用，否则粒子会停在上一条轨迹的终点）。 */
+    public void clearExprOffset() {
+        this.exprOffX = 0.0;
+        this.exprOffY = 0.0;
+        this.exprOffZ = 0.0;
     }
 
     public boolean hasExpression() {
@@ -1522,19 +1566,20 @@ public class EngineParticle extends Particle {
             this.stepForces();
         }
         if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit
-                || this.shape4d != null || this.waveAccel != 0.0 || this.collideOn) {
+                || this.shape4d != null || this.waveAccel != 0.0 || this.collideOn
+                || this.exprOffX != 0.0 || this.exprOffY != 0.0 || this.exprOffZ != 0.0) {
             // 有涡流时用旋转后的基准（涡流转的是基准，不是偏移，理由见 updateVortex）。
             // 没有涡流时必须读 base：自转/轨道每 tick 重写 base，而 rotBase 只在
             // stepForces 里同步 —— 只开自转、不开涡流时 stepForces 根本不跑，
             // 用 rotBase 会让粒子冻在第一帧的位置。
             if (this.hasVortex) {
-                this.setPos(this.rotBaseX + this.offX,
-                        this.rotBaseY + this.offY + this.waveOffset(),
-                        this.rotBaseZ + this.offZ);
+                this.setPos(this.rotBaseX + this.offX + this.exprOffX,
+                        this.rotBaseY + this.offY + this.exprOffY + this.waveOffset(),
+                        this.rotBaseZ + this.offZ + this.exprOffZ);
             } else {
-                this.setPos(this.baseX + this.offX,
-                        this.baseY + this.offY + this.waveOffset(),
-                        this.baseZ + this.offZ);
+                this.setPos(this.baseX + this.offX + this.exprOffX,
+                        this.baseY + this.offY + this.exprOffY + this.waveOffset(),
+                        this.baseZ + this.offZ + this.exprOffZ);
             }
         }
     }

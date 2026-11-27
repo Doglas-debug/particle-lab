@@ -272,6 +272,9 @@ public final class EditorScreen extends Screen {
     private String oldText = "";
 
     /** 老通道页的默认示例命令。留在常量里，才知道「用户改过」与「还是默认值」的区别。 */
+    /** 下标必须与 {@code EngineParticles.expressionMode()} 的编号一一对应（0 速度 / 1 偏移 / 2 绝对）。 */
+    private static final String[] EXPR_MODE_LABELS = {"速度增量", "位置偏移", "绝对位置"};
+
     private static final String OLD_DEFAULT =
             "/particlex parameter minecraft:end_rod ~ ~2 ~ 1 1 1 1 0 0 0 -20 20 "
                     + "\"a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3\" 0.1";
@@ -886,6 +889,18 @@ public final class EditorScreen extends Screen {
             }
         }).bounds(left + PAD + bw + 6, y, bw, 20).build());
         y += 26;
+
+        y = chips(left + PAD, y, panelW() - PAD * 2, EXPR_MODE_LABELS,
+                EngineParticles.expressionMode(),
+                v -> {
+                    EngineParticles.setExpressionMode(v);
+                    // 换模式只是清了旧位移，表达式要在新语义下重挂一次才算真的换了
+                    String src = EngineParticles.expressionSource();
+                    if (src != null && !src.isEmpty() && !"(无)".equals(src)) {
+                        EngineParticles.applyExpression(src, EngineParticles.expressionStep());
+                    }
+                    rebuildWidgets();
+                });
 
         slider(x, y, w, "step", "步长", 0.001, 1.0, EngineParticles.expressionStep(),
                 v -> String.format("%.4f", v),
@@ -1607,6 +1622,10 @@ public final class EditorScreen extends Screen {
             parts.add("rot4d " + Math.round(EngineParticles.rot4dSpeedMul() * 100.0));
         }
         // 朝向也是「只对之后生成的生效」，必须排在铺点之前 —— 和 range 同一条理由。
+        if (EngineParticles.expressionMode() != 0) {
+            // 表达式模式是客户端全局状态，不写进去的话同一条 batch 在方块里会按速度增量跑
+            parts.add("expr mode " + (EngineParticles.expressionMode() == 2 ? "world" : "offset"));
+        }
         if (EngineParticles.orientFixed()) {
             double[] o = EngineParticles.orientAxis();
             parts.add("orient " + trim(o[0]) + " " + trim(o[1]) + " " + trim(o[2]));
@@ -1673,6 +1692,7 @@ public final class EditorScreen extends Screen {
                 "axis=" + trim(EngineParticles.spinAxisX()) + ","
                         + trim(EngineParticles.spinAxisY()) + ","
                         + trim(EngineParticles.spinAxisZ()),
+                "exprmode=" + EngineParticles.expressionMode(),
                 "orient=" + (EngineParticles.orientFixed()
                         ? trim(EngineParticles.orientAxis()[0]) + ","
                                 + trim(EngineParticles.orientAxis()[1]) + ","
@@ -1752,6 +1772,8 @@ public final class EditorScreen extends Screen {
                             EngineParticles.pulseSpeed());
                     case "spin" -> EngineParticles.applySpinSpeed(
                             Math.toRadians(Double.parseDouble(value)) / 20.0);
+                    case "exprmode" -> EngineParticles.setExpressionMode(
+                            (int) Math.round(Double.parseDouble(value)));
                     case "orient" -> {
                         String[] xyz = value.split(",");
                         if (xyz.length == 3) {

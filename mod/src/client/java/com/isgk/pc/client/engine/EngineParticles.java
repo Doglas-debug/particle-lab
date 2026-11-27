@@ -796,6 +796,28 @@ public final class EngineParticles {
      * <p>表达式给的是<b>速度增量</b>，不是绝对速度，所以它能和重力、自转同时开；
      * 原版粒子里表达式是唯一的位置来源，于是任何造型都被它冲掉。
      */
+    public static int expressionMode() {
+        return expressionMode;
+    }
+
+    public static boolean expressionOffsetMode() {
+        return expressionMode != 0;
+    }
+
+    public static void setExpressionMode(int mode) {
+        int clamped = Math.max(0, Math.min(2, mode));
+        if (expressionMode == clamped) {
+            return;
+        }
+        expressionMode = clamped;
+        // 换模式时清掉上一条轨迹留下的位移，否则粒子会停在旧终点上等新表达式接管
+        forEachCurrent(p -> p.clearExprOffset());
+    }
+
+    public static void setExpressionOffsetMode(boolean offset) {
+        setExpressionMode(offset ? 1 : 0);
+    }
+
     public static int applyExpression(String source, double step) {
         if (source == null || source.isEmpty() || "null".equals(source)) {
             return 0;
@@ -825,6 +847,14 @@ public final class EngineParticles {
     }
 
     private static String expressionSource = "(无)";
+
+    /**
+     * 表达式模式：0 = 速度增量（原语义），1 = 位置偏移，2 = 绝对位置。
+     *
+     * <p>三种不共存 —— 同一个表达式里既写位置又写速度是能跑的，但位置每 tick 被重设，
+     * 速度积分出来的位移会被它盖住，看起来像「速度没生效」，所以只给一个开关。
+     */
+    private static int expressionMode = 0;
     private static double expressionStep = 1.0;
 
     public static String expressionSource() {

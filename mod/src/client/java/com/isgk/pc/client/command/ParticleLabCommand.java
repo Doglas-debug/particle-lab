@@ -1232,6 +1232,11 @@ public final class ParticleLabCommand {
                                                                 .executes(ctx -> runLife(ctx)))))));
         LiteralArgumentBuilder<FabricClientCommandSource> expr =
                 ClientCommands.literal("expr")
+                        .then(ClientCommands.literal("mode")
+                                .executes(ctx -> showExprMode())
+                                .then(ClientCommands.literal("offset").executes(ctx -> setExprMode(1)))
+                                .then(ClientCommands.literal("world").executes(ctx -> setExprMode(2)))
+                                .then(ClientCommands.literal("delta").executes(ctx -> setExprMode(0))))
                         .then(ClientCommands.literal("clear").executes(ctx -> {
                             int n = EngineParticles.clearExpression();
                             ClientMessages.info("表达式已摘掉，处理 " + n + " 颗");
@@ -1651,6 +1656,34 @@ public final class ParticleLabCommand {
      * <p>远于 far 的粒子<b>挂起</b>：不推进、不画，对象留在组里，走近就醒。
      * 这与 {@code engine clear} 不是一回事 —— 挂起的不丢状态（动画相位、表达式的 t 都冻在原地）。
      */
+    private static int showExprMode() {
+        switch (EngineParticles.expressionMode()) {
+            case 1:
+                ClientMessages.info("表达式模式：位置偏移。x/y/z = 在形状给的位置上再加多少（自转/呼吸/四维照常）");
+                return 1;
+            case 2:
+                ClientMessages.info("表达式模式：绝对位置。x/y/z = 相对生成中心的位置（接管形状，自转/四维看不见）");
+                return 1;
+            default:
+                ClientMessages.info("表达式模式：速度。vx/vy/vz = 每 tick 的速度增量（原语义）");
+                return 1;
+        }
+    }
+
+    private static int setExprMode(int mode) {
+        EngineParticles.setExpressionMode(mode);
+        if (mode == 1) {
+            ClientMessages.info("表达式模式：位置偏移。x/y/z 是「在形状给的位置上再挪多少」，"
+                    + "所以 x=cos(t*0.1)*3 会让整个形状绕着中心转圈，形状本身还在。");
+        } else if (mode == 2) {
+            ClientMessages.info("表达式模式：绝对位置。x/y/z 是相对生成中心的绝对坐标，"
+                    + "写了的轴由表达式说了算；想让两颗粒子分处不同位置要用 s1/dis 这类逐颗量。");
+        } else {
+            ClientMessages.info("表达式模式：速度。写 vx/vy/vz = 每 tick 的速度增量。");
+        }
+        return 1;
+    }
+
     private static int applyRange(double near, double far) {
         if (near <= 0.0 && far <= 0.0) {
             int n = EngineParticles.applyRange(0.0, 0.0);
