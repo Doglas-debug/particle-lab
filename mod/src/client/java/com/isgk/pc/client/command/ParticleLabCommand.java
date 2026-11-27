@@ -1008,9 +1008,12 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> {
                                     double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05);
                                     int n = EngineParticles.applyGravity(accel);
-                                    ClientMessages.info(n == 0
-                                            ? "场上没有引擎粒子，重力没地方加。"
-                                            : "重力 " + accel + " 格/tick²，作用到 " + n + " 颗");
+                                    if (n > 0 || !quiet) {
+                                        ClientMessages.info(n == 0
+                                                ? "重力 " + accel + " 已记为默认值，"
+                                                        + "之后铺的粒子会继承（现在场上 0 颗）"
+                                                : "重力 " + accel + " 格/tick²，作用到 " + n + " 颗");
+                                    }
                                     return n;
                                 }));
 
@@ -1257,9 +1260,20 @@ public final class ParticleLabCommand {
                                         .executes(ctx -> {
                                             double step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 1.0);
                                             String source = StringArgumentType.getString(ctx, "source");
-                                            int n = EngineParticles.applyExpression(source, step);
-                                            if (n == 0) {
-                                                ClientMessages.warn("场上没有引擎粒子，或表达式编译失败：" + source);
+                                            int n;
+                                            try {
+                                                n = EngineParticles.applyExpression(source, step);
+                                            } catch (RuntimeException e) {
+                                                // 语法错时 Parser 直接抛 RuntimeException（消息如
+                                                // 「need matrix, function call, ...」），-1 那条只接住「静默返回 null」。
+                                                ClientMessages.warn("表达式编译失败：" + e.getMessage());
+                                                return -1;
+                                            }
+                                            if (n < 0) {
+                                                ClientMessages.warn("表达式编译失败（报错行在上面）：" + source);
+                                            } else if (n == 0) {
+                                                ClientMessages.info("表达式已记为当前组的默认值，"
+                                                        + "之后铺的粒子会自动带上（现在场上 0 颗）：" + source);
                                             } else {
                                                 ClientMessages.info("表达式已挂到 " + n + " 颗：t 步长 "
                                                         + step + "，" + source);
@@ -1534,15 +1548,135 @@ public final class ParticleLabCommand {
                         .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
                         .then(image).then(imageText)
                         .then(origin).then(batch).then(probe);
-        // 子命令名从树上读，不另抄一份清单 —— 抄的那份一定会和注册处漂开。
+        root.then(ClientCommands.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
+        root.then(ClientCommands.literal("help").executes(ctx -> runEngineHelp()))
+                .then(ClientCommands.literal("recipe")
+                        .executes(ctx -> listRecipes())
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> runRecipe(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "name")))));
+        // 子命令名从树上读，不另抄一份清单 —— 抄的那份一定会与注册处漂开。
+        // 要放在 help/recipe 挂上之后，否则这两条自己不在表里。
         List<String> registered = new ArrayList<>();
+        // Builder 自己不留 children，build() 出来的节点才有。
         for (com.mojang.brigadier.tree.CommandNode<FabricClientCommandSource> child : root.build().getChildren()) {
             if (child instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>) {
                 registered.add(child.getName());
             }
         }
         ENGINE_SUBCOMMANDS = registered;
-        return root.then(ClientCommands.literal("help").executes(ctx -> runEngineHelp()));
+        return root;
+    }
+
+    /**
+     * 一组现成的效果：名字、一句话说明，后面是依次执行的 {@code engine} 子命令。
+     *
+     * <p>为什么要有这个：能力散在四十多条子命令里，光靠读文档很难知道「组合起来长什么样」。
+     * 每条都在 {@code clear} 之后重铺，所以连着看不会叠加。
+     */
+    /**
+     * 把「整组状态」拉回默认：力场、波、涡流、吸引、呼吸、脉动、自转、四维转速、表达式、
+     * 生命周期、显示距离、朝向、自转轴、碰撞、色调。
+     *
+     * <p>逐条走已有命令而不是直接写 static 字段：这些命令各自还会推给在场粒子、各自有夹取范围，
+     * 重写一遍等于把它们的语义再实现一次，迟早不一致。生命周期是例外 ——
+     * 命令层的 ticks 下限是 1，「恢复不朽」只能直接调 {@link EngineParticles#applyLife}。
+     */
+    private static int resetEngine(FabricClientCommandSource source) {
+        String[] steps = {"gravity 0", "drag 1", "wave 0 0.15", "vortex 0 0.6 12", "attract 0",
+                "breathe 0", "pulse 0 5", "spin 0", "rot4d 100", "expr clear", "expr mode delta",
+                "range off", "orient reset", "axis 0 1 0", "collide 0", "color 0"};
+        int ok = 0;
+        List<String> failed = new ArrayList<>();
+        // 空场上逐条重放会带出五六行「场上没有引擎粒子」，那是每条命令自己的提示；
+        // 重置时它们没有信息量，关掉，最后只留一行汇总。
+        quiet = true;
+        com.isgk.pc.client.ClientMessages.mute(true);
+        for (String step : steps) {
+            // 返回值只代表「命令被受理」，参数错时会返回 false 吗 —— 会（解析失败直接 false），
+            // 但执行期错误仍然是 true，所以这里统计「发出去了几条」。
+            if (ClientCommandInternals.executeCommand("particlex engine " + step, source, null)) {
+                ok++;
+            } else {
+                failed.add(step);
+            }
+        }
+        quiet = false;
+        com.isgk.pc.client.ClientMessages.mute(false);
+        EngineParticles.applyLife(-1, 0.0f, 0.0f, 1.0f, 1.0f);
+        ClientMessages.info("已重置：" + ok + "/" + steps.length + " 项回到默认，生命周期恢复「不朽」"
+                + (failed.isEmpty() ? "。" : "；这几条没被受理：" + String.join(", ", failed)));
+        return ok;
+    }
+
+    /** 重置期间关掉「场上没有粒子」这类逐条提示，避免刷屏。 */
+    private static boolean quiet = false;
+
+    private static final String[][] RECIPES = {
+            {"orbit", "环带绕着圈走（位置偏移模式）",
+                    "clear", "expr mode offset", "expr 0.05 x=cos(t*0.05)*4;z=sin(t*0.05)*4",
+                    "ring 400 1.5", "spin 20"},
+            {"galaxy", "星云自转 + 四维转速",
+                    "clear", "expr clear", "nebula 1200 2", "spin 12", "rot4d 60", "color 0.6"},
+            {"fountain", "喷泉：重力 + 几乎不减速",
+                    "clear", "expr clear", "gravity 0.12", "drag 0.995", "ring 400 1.2"},
+            {"breathe", "球壳呼吸（三轴等比）",
+                    "clear", "expr clear", "spawn 600 0 1.5", "breathe 25", "spin 18"},
+            {"tunnel", "线框环面 + 沿 Z 摆动",
+                    "clear", "expr mode offset", "expr 0.05 z=sin(t*0.1)*1.5",
+                    "prim torus 800 1.2", "spin 60"},
+            {"text", "把两个字铺成粒子并轻轻呼吸",
+                    "clear", "expr clear", "text \"粒子\" 1 4", "breathe 12", "wave 0.05 0.1"},
+            {"heartimg", "把心形图立成一面墙再呼吸",
+                    "clear", "expr clear", "orient 0 0 1", "image heart16.png 1 2", "breathe 18"},
+            {"rain", "粒子雨：下落 + 生命结束后自己再来一批",
+                    "clear", "expr clear", "gravity 0.09", "life 100 10 30 0.4", "spawn 500 0 2"},
+            {"sweep", "星形高速自转 + 拖尾",
+                    "clear", "expr clear", "star 900 1.2", "spin 180", "trail 6", "color 0.15"},
+    };
+
+    private static int listRecipes() {
+        ClientMessages.info("现成效果（/particlex engine recipe <名字>）：");
+        for (String[] row : RECIPES) {
+            ClientMessages.info("  " + row[0] + " —— " + row[1]);
+        }
+        ClientMessages.info("想看每一步都做了什么：先 recipe 再敲 engine help。");
+        return 1;
+    }
+
+    private static int runRecipe(FabricClientCommandSource source, String name) {
+        String[] recipe = null;
+        for (String[] row : RECIPES) {
+            if (row[0].equalsIgnoreCase(name)) {
+                recipe = row;
+                break;
+            }
+        }
+        if (recipe == null) {
+            List<String> names = new ArrayList<>();
+            for (String[] row : RECIPES) {
+                names.add(row[0]);
+            }
+            ClientMessages.warn("没有这个效果：" + name + "。有的是：" + String.join(" ", names));
+            return 0;
+        }
+        // 上一条效果留下的重力/涡流会拖走这一条，所以每条效果都从一个干净的组开始。
+        resetEngine(source);
+        int ran = 0;
+        for (int i = 2; i < recipe.length; i++) {
+            String full = "particlex engine " + recipe[i];
+            // 返回值只代表「命令被受理」：参数错时它照样返回 true，错误另发一行红字。
+            // 所以这里统计的是「发出去了几条」，不是「每一步都成功」。
+            if (ClientCommandInternals.executeCommand(full, source, null)) {
+                ran++;
+            } else {
+                ClientMessages.warn("效果 " + name + " 第 " + (i - 1) + " 步没被受理：" + recipe[i]);
+                break;
+            }
+        }
+        ClientMessages.info("效果 " + name + "：依次发出 " + ran + "/" + (recipe.length - 2)
+                + " 条，若其中有报错会在上面单独显示。");
+        return ran;
     }
 
     /** 命令树里实际注册了哪些子命令，{@code engine help} 用。 */
@@ -1602,6 +1736,8 @@ public final class ParticleLabCommand {
             {"origin", "origin [x y z] | clear  生成中心（默认准星前方）"},
             {"batch", "batch \"cmd1\" \"cmd2\" …  一次最多 24 条，顺序有意义"},
             {"probe", "probe  逐颗取样（调试用）"},
+            {"help", "help  就是这一屏"},
+            {"recipe", "recipe [名字]  现成效果，一条命令看出来；不带名字列清单"},
     };
 
     /** 逐条打印子命令用法；没有用法的那几条也会列出来，只是注明。 */
@@ -1653,7 +1789,10 @@ public final class ParticleLabCommand {
     private static int applyWave(double accel, double speed) {
         int n = EngineParticles.applyWave(accel, speed);
         if (n == 0) {
-            ClientMessages.warn("场上没有引擎粒子。");
+            if (!quiet) {
+                ClientMessages.info("正弦波：摆幅 " + accel + " @ 速度 " + speed
+                        + " 已记为默认值，之后铺的粒子会继承（现在场上 0 颗）");
+            }
             return 0;
         }
         ClientMessages.info("正弦波：摆幅 " + accel + " @ 速度 " + speed + "，作用到 " + n + " 颗");
@@ -1860,7 +1999,9 @@ public final class ParticleLabCommand {
     private static int applyVortex(double strength, double radius, double reach) {
         Vec3 pivot = EngineParticles.centerOf();
         if (pivot == null) {
-            ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
+            if (!quiet) {
+                ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
+            }
             return 0;
         }
         int n = EngineParticles.applyVortexAround(new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
@@ -1881,7 +2022,9 @@ public final class ParticleLabCommand {
     private static int applyCollide(boolean on, double bounce, double scatter, double contactFriction) {
         int n = EngineParticles.applyCollide(on, bounce, scatter, contactFriction);
         if (n == 0) {
-            ClientMessages.warn("场上没有引擎粒子。");
+            if (!quiet) {
+                ClientMessages.warn("场上没有引擎粒子。");
+            }
             return 0;
         }
         if (on) {
@@ -1921,7 +2064,10 @@ public final class ParticleLabCommand {
         int n = EngineParticles.applyLife(ticks, (float) fadeIn, (float) fadeOut,
                 (float) startScale, (float) endScale, curve);
         if (n == 0) {
-            ClientMessages.warn("场上没有引擎粒子。");
+            if (!quiet) {
+                ClientMessages.info("生命周期：" + ticks + " tick 已记为默认值，"
+                        + "之后铺的粒子会继承（现在场上 0 颗）");
+            }
             return 0;
         }
         ClientMessages.info("生命周期：" + ticks + " tick，淡入 " + fadeIn + " / 淡出 " + fadeOut

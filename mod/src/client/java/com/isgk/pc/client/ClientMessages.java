@@ -21,16 +21,35 @@ public final class ClientMessages {
     private ClientMessages() {
     }
 
+    /**
+     * 静音开关：批量重放同一组命令时（{@code engine reset} 的十六条、recipe 开头那次重置），
+     * 每条都回一句「阻力 1.0，作用到 0 颗」只是刷屏。重放方自己负责在结束时给一行汇总。
+     */
+    private static boolean muted = false;
+
+    public static void mute(boolean value) {
+        muted = value;
+    }
+
     public static void error(Throwable t) {
         String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+        if (muted) {
+            return;
+        }
         send("\u00a7c" + msg);
     }
 
     public static void warn(String msg) {
+        if (muted) {
+            return;
+        }
         send("\u00a7e" + msg);
     }
 
     public static void info(String msg) {
+        if (muted) {
+            return;
+        }
         send("\u00a7a" + msg);
     }
 

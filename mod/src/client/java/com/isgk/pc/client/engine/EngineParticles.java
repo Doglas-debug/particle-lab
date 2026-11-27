@@ -829,16 +829,23 @@ public final class EngineParticles {
         // 只编译一次，所有粒子共享同一个隐藏类（ClassExpression 内部按表达式原文缓存）
         com.isgk.pc.expr.IExecutable compiled = com.isgk.pc.expr.ExpressionUtil.parse(source);
         if (compiled == null) {
-            return 0;
+            // -1 与「场上 0 颗」必须分开：前者不能记进组状态（记了以后每颗新粒子都编译失败），
+            // 后者要记（模板型效果就是把表达式排在铺点之前）。
+            return -1;
         }
         final double finalStep = step;
         int n = forEachCurrent(p -> p.setExpression(compiled, finalStep));
         expressionSource = source;
         expressionStep = step;
+        expressionCompiled = compiled;
         return n;
     }
 
     public static int clearExpression() {
+        // 先把组状态清掉：只清在场粒子的活，之后铺的还是带着旧表达式（继承语义的另一面）。
+        expressionSource = "(无)";
+        expressionStep = 1.0;
+        expressionCompiled = null;
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null) {
             return 0;
@@ -847,6 +854,8 @@ public final class EngineParticles {
     }
 
     private static String expressionSource = "(无)";
+    /** 编译好的表达式，{@code create()} 用它给新粒子挂上（与 spin/breathe/life 的继承语义一致）。 */
+    private static com.isgk.pc.expr.IExecutable expressionCompiled;
 
     /**
      * 表达式模式：0 = 速度增量（原语义），1 = 位置偏移，2 = 绝对位置。
@@ -1032,6 +1041,9 @@ public final class EngineParticles {
         p.setColorGain(gain());
         // 显示距离是分组级的设置，新粒子要继承，否则「先设好距离再铺」不生效。
         p.setRange(rangeNearOf(currentGroup), rangeFarOf(currentGroup));
+        if (expressionCompiled != null) {
+            p.setExpression(expressionCompiled, expressionStep);
+        }
         p.setLife(defLifeTicks, defLifeFadeIn, defLifeFadeOut, defLifeStart, defLifeEnd, defLifeCurve);
         // 力场默认值：没有这一段，「先调力场再铺」就只是调了个寂寞（apply 只打场上粒子）。
         p.setGravityAccel(defGravity);

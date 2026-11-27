@@ -1672,6 +1672,12 @@ public final class EditorScreen extends Screen {
             parts.add("rot4d " + Math.round(EngineParticles.rot4dSpeedMul() * 100.0));
         }
         // 朝向也是「只对之后生成的生效」，必须排在铺点之前 —— 和 range 同一条理由。
+        // 表达式本身也要带走：它是这一组的状态，新粒子在 create() 里继承，
+        // 所以必须排在铺点之前（与 range/orient 同一条理由）。
+        String exprSource = EngineParticles.expressionSource();
+        if (exprSource != null && !exprSource.isEmpty() && !"(无)".equals(exprSource)) {
+            parts.add("expr " + trim(EngineParticles.expressionStep()) + " " + exprSource);
+        }
         if (EngineParticles.expressionMode() != 0) {
             // 表达式模式是客户端全局状态，不写进去的话同一条 batch 在方块里会按速度增量跑
             parts.add("expr mode " + (EngineParticles.expressionMode() == 2 ? "world" : "offset"));
