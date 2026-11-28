@@ -466,8 +466,12 @@ public final class EditorScreen extends Screen {
     private void buildFooter(int left, int top) {
         int bw = (panelW() - PAD * 2 - 15) / 6;
         int by = top + panelH() - 24;
-        this.addRenderableWidget(Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
-                .bounds(left + PAD, by, bw, 20).build());
+        // 只有造型页和库页有东西可铺；别的页面上这颗按钮变灰，免得点了一下什么也没发生
+        boolean canSpawn = this.tab == TAB_SHAPE || this.tab == TAB_LIB;
+        Button spawnButton = Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
+                .bounds(left + PAD, by, bw, 20).build();
+        spawnButton.active = canSpawn;
+        this.addRenderableWidget(spawnButton);
         this.addRenderableWidget(Button.builder(Component.literal("清空本组"), b -> {
             int n = EngineParticles.clearGroup(this.group);
             ClientMessages.info("已清空组 " + this.group + "：" + n + " 颗（其他组不动）");
@@ -635,6 +639,12 @@ public final class EditorScreen extends Screen {
     /** 每个形状各自的参数值，key 是 {@code 形状id.参数key} —— 换形状再换回来，值还在。 */
     private final java.util.Map<String, Double> libOverrides = new java.util.HashMap<>();
 
+    /** 库页的运动档；-1 表示还没选过，取当前形状的默认值。 */
+    private int libMotion = -1;
+
+    /** 库页的转速（度/秒）。 */
+    private double libSpin = ShapeLibrary.DEFAULT_SPIN;
+
     private static String[] libLabels() {
         java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
         String[] out = new String[all.size()];
@@ -659,6 +669,8 @@ public final class EditorScreen extends Screen {
         ShapeLibrary.Shape shape = all.get(this.libIndex);
         y = chips(left + PAD, y, panelW() - PAD * 2, libLabels(), this.libIndex, v -> {
             this.libIndex = v;
+            // 换形状就换成那个形状的默认运动：银河铺出来就该转，球面就该静
+            this.libMotion = ShapeLibrary.defaultMotion(all.get(v).id());
             this.rebuildWidgets();
         });
         this.line(left + PAD, y, shape.name() + " · " + shape.family() + " —— " + shape.note());
@@ -690,15 +702,28 @@ public final class EditorScreen extends Screen {
                 v -> String.format(java.util.Locale.ROOT, "%.2f", v), v -> this.sizeScale = v);
         y = endGrid();
 
-        int bw = (w - 8) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("铺一份"), b -> runCommand(composeLib()))
-                .bounds(x, y, bw, 18).build());
+        // 运动：静止 / 旋转 / 流动。默认按形状给，改了只影响这个形状
+        if (this.libMotion < 0) {
+            this.libMotion = ShapeLibrary.defaultMotion(shape.id());
+        }
+        y = chips(left + PAD, y, panelW() - PAD * 2, ShapeLibrary.MOTION_LABELS, this.libMotion, v -> {
+            this.libMotion = v;
+            this.rebuildWidgets();
+        });
+        if (this.libMotion != ShapeLibrary.MOTION_STILL) {
+            y = slider(x, y, w, "libspin", "转速", 0.0, 180.0, this.libSpin,
+                    v -> String.format(java.util.Locale.ROOT, "%.0f°/秒", v),
+                    v -> this.libSpin = v);
+        }
+
         this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
             for (ShapeLibrary.Param p : shape.params()) {
                 this.libOverrides.remove(shape.id() + "." + p.key());
             }
+            this.libMotion = ShapeLibrary.defaultMotion(shape.id());
+            this.libSpin = ShapeLibrary.DEFAULT_SPIN;
             this.rebuildWidgets();
-        }).bounds(x + bw + 8, y, w - bw - 8, 18).build());
+        }).bounds(x, y, w, 18).build());
         y += 21;
         this.line(x, y, "指令：" + composeLib());
         y += 12;
@@ -722,6 +747,14 @@ public final class EditorScreen extends Screen {
             } else {
                 sb.append(String.format(java.util.Locale.ROOT, "%.2f", v));
             }
+        }
+        int defMotion = ShapeLibrary.defaultMotion(shape.id());
+        if (this.libMotion != defMotion) {
+            sb.append(" motion=").append(this.libMotion);
+        }
+        if (this.libMotion != ShapeLibrary.MOTION_STILL
+                && Math.abs(this.libSpin - ShapeLibrary.DEFAULT_SPIN) > 1.0E-6) {
+            sb.append(" spin=").append(String.format(java.util.Locale.ROOT, "%.0f", this.libSpin));
         }
         return sb.toString();
     }
@@ -2210,7 +2243,18 @@ public final class EditorScreen extends Screen {
     // ================================================================ 生成
 
     /** 按当前参数铺一批。半径套与 {@code engine ring/shell/...} 完全相同的式子。 */
+    /**
+     * 底部的「铺 / 重铺」：**当前页干什么就干什么**。
+     *
+     * <p>以前库页里另有一颗「铺一份」，底部还留着这颗 —— 两颗按钮做同一件事，
+     * 名字又只差一个字，很容易点错（用户反馈「容易按错，因为同时有铺和铺一次」）。
+     * 现在全面板只有这一个入口：造型页重铺七种造型，库页铺当前形状。
+     */
     private void respawn() {
+        if (this.tab == TAB_LIB) {
+            runCommand(composeLib());
+            return;
+        }
         Minecraft mc = this.minecraft;
         if (mc == null || mc.level == null) {
             return;

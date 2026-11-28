@@ -2669,6 +2669,10 @@ public final class ParticleLabCommand {
             return 0;
         }
         java.util.Map<String, Double> overrides = new java.util.LinkedHashMap<>();
+        // motion / spin 是保留键，不进形状参数表：它们描述「整团怎么动」，
+        // 每个形状都有，不该出现在各自的参数清单里。
+        int motion = com.isgk.pc.client.engine.ShapeLibrary.defaultMotion(id);
+        double spinDeg = com.isgk.pc.client.engine.ShapeLibrary.DEFAULT_SPIN;
         if (paramsText != null && !paramsText.isBlank()) {
             for (String piece : paramsText.trim().split("[\\s,]+")) {
                 if (piece.isEmpty()) {
@@ -2687,9 +2691,21 @@ public final class ParticleLabCommand {
                     ClientMessages.warn("参数不是数字：" + piece);
                     continue;
                 }
+                if (key.equals("motion")) {
+                    motion = (int) Math.round(value);
+                    if (motion < 0 || motion > 2) {
+                        ClientMessages.warn("motion 只能是 0 静止 / 1 旋转 / 2 流动，收到 " + piece);
+                        motion = com.isgk.pc.client.engine.ShapeLibrary.defaultMotion(id);
+                    }
+                    continue;
+                }
+                if (key.equals("spin")) {
+                    spinDeg = value;
+                    continue;
+                }
                 if (!hasParam(shape, key)) {
                     ClientMessages.warn("「" + shape.name() + "」没有参数 " + key + "，可用的有："
-                            + paramKeys(shape));
+                            + paramKeys(shape) + "、motion、spin");
                     continue;
                 }
                 overrides.put(key, value);
@@ -2699,7 +2715,7 @@ public final class ParticleLabCommand {
         Vec3 center = spawnCenter(mc, radius);
         int spawned = com.isgk.pc.client.engine.ShapeLibrary.spawn(mc.level, center, id, count, radius,
                 overrides, EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
-                EngineParticles.spinSpeed());
+                motion, Math.toRadians(spinDeg) / 20.0);
         if (spawned < 0) {
             ClientMessages.warn("没有这个形状：" + id);
             return 0;
@@ -2713,6 +2729,9 @@ public final class ParticleLabCommand {
         ClientMessages.info("造型库 " + shape.name() + "（" + shape.id() + "）"
                 + centerNote(mc, center) + " " + spawned + " 颗，半径 "
                 + String.format("%.2f", radius) + "，" + note.toString().trim()
+                + "，运动 " + com.isgk.pc.client.engine.ShapeLibrary.MOTION_LABELS[motion]
+                + (motion == com.isgk.pc.client.engine.ShapeLibrary.MOTION_STILL
+                        ? "" : " " + String.format("%.0f°/秒", spinDeg))
                 + "，图集 " + EngineParticles.spriteKey());
         return spawned;
     }

@@ -118,6 +118,43 @@ public final class ShapeLibrary {
         return id == null ? null : BY_ID.get(id);
     }
 
+    // ------------------------------------------------------------------ 运动
+
+    /** 静止：位置就是形状本身（要动就靠表达式或力场）。 */
+    public static final int MOTION_STILL = 0;
+    /** 整体旋转：每颗粒子角速度相同，形状刚性转动。 */
+    public static final int MOTION_SPIN = 1;
+    /** 流动：角速度与半径成反比，内圈追着外圈跑，形状会「卷」起来。 */
+    public static final int MOTION_FLOW = 2;
+
+    public static final String[] MOTION_LABELS = {"静止", "旋转", "流动"};
+
+    /** 默认转速（度/秒），与 {@code engine spin} 同一单位。 */
+    public static final double DEFAULT_SPIN = 45.0;
+
+    /**
+     * 每种形状的默认运动。
+     *
+     * <p>按形状给默认值的理由：银河、旋臂、光的旋臂这些名字本身就意味着在转，
+     * 铺出来一动不动会被当成「没生效」；球面、球壳转起来是看不出来的（对称），
+     * 让它们默认转只是白烧 CPU。
+     */
+    private static final Map<String, Integer> MOTION_DEFAULTS = new LinkedHashMap<>();
+
+    static {
+        for (String id : new String[]{"galaxy", "spiral", "lightarm", "wave", "sine", "chaos", "torus"}) {
+            MOTION_DEFAULTS.put(id, MOTION_FLOW);
+        }
+        for (String id : new String[]{"cube", "pyramid", "vshape", "helix", "cylinder", "polygon"}) {
+            MOTION_DEFAULTS.put(id, MOTION_SPIN);
+        }
+    }
+
+    public static int defaultMotion(String id) {
+        Integer m = MOTION_DEFAULTS.get(id);
+        return m == null ? MOTION_STILL : m;
+    }
+
     // ------------------------------------------------------------------ 生成
 
     /**
@@ -128,14 +165,15 @@ public final class ShapeLibrary {
      */
     public static int spawn(ClientLevel level, Vec3 center, String id,
                             int count, double radius, Map<String, Double> overrides,
-                            int mode, double sizeScale, int lightMode, double spinSpeed) {
+                            int mode, double sizeScale, int lightMode, int motion, double spinSpeed) {
         Shape shape = byId(id);
         if (shape == null) {
             return -1;
         }
         EngineParticles.noteSpawnCenter(center);
         int n = Math.max(1, count);
-        Collector sink = new Collector(level, center, mode, sizeScale, lightMode, spinSpeed);
+        Collector sink = new Collector(level, center, mode, sizeScale, lightMode, motion,
+                Math.max(0.05, radius), spinSpeed);
         shape.builder().build(sink, Math.max(0.05, radius), n, new Values(shape, overrides));
         return sink.count;
     }
@@ -147,17 +185,40 @@ public final class ShapeLibrary {
         private final int mode;
         private final double sizeScale;
         private final int lightMode;
+        private final int motion;
+        private final double radius;
         private final double spinSpeed;
         private double[] basis;
         int count;
 
-        Collector(ClientLevel level, Vec3 center, int mode, double sizeScale, int lightMode, double spinSpeed) {
+        Collector(ClientLevel level, Vec3 center, int mode, double sizeScale, int lightMode,
+                  int motion, double radius, double spinSpeed) {
             this.level = level;
             this.center = center;
             this.mode = mode;
             this.sizeScale = sizeScale;
             this.lightMode = lightMode;
+            this.motion = motion;
+            this.radius = Math.max(0.05, radius);
             this.spinSpeed = spinSpeed;
+        }
+
+        /**
+         * 这一颗该用多大角速度（rad/tick）。
+         *
+         * <p>「流动」是 ω ∝ 1/r：外圈走得慢、内圈走得快，臂就一点点卷起来 ——
+         * 这是老编辑器里「光的旋臂」那种流动感的来源（它靠的是一个沿曲线移动的发射点，
+         * 我们没有发射点，但差速旋转在观感上是同一件事）。上限 2.5 倍是为了不让
+         * 半径接近 0 的那几颗转成一片糊。
+         */
+        private double omegaAt(double r) {
+            if (this.motion == MOTION_STILL) {
+                return 0.0;
+            }
+            if (this.motion == MOTION_FLOW) {
+                return this.spinSpeed * Math.min(2.5, this.radius / Math.max(1.0, r));
+            }
+            return this.spinSpeed;
         }
 
         @Override
@@ -169,7 +230,8 @@ public final class ShapeLibrary {
             p.setColor(EngineParticles.shapeColor(u));
             // 角速度 0 也要走一遍 setSpin：它顺手把静止位置写进基准，并且让这颗粒子
             // 每 tick 走「重算位置 → setPos」那条路（图片点阵那颗定点像素就是这么做的）。
-            p.setSpin(center.x, center.y, center.z, Math.hypot(x, z), Math.atan2(z, x), 0.0, y);
+            p.setSpin(center.x, center.y, center.z, Math.hypot(x, z), Math.atan2(z, x),
+                    this.omegaAt(Math.hypot(x, z)), y);
             EngineParticles.decorateShapeParticle(p);
             EngineParticles.submitShapeParticle(p);
             count++;
@@ -183,7 +245,8 @@ public final class ShapeLibrary {
             double rr = Math.hypot(x, z);
             double angle = Math.atan2(z, x);
             // 公转半径由位置自己算，所以花式形状（银河的差速旋臂）只要给倍率就够了
-            p.setSpin(center.x, center.y, center.z, rr, angle, spinSpeed * speedFactor, y);
+            p.setSpin(center.x, center.y, center.z, rr, angle,
+                    this.omegaAt(rr) * speedFactor, y);
             EngineParticles.decorateShapeParticle(p);
             EngineParticles.submitShapeParticle(p);
             count++;
