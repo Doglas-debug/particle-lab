@@ -1134,14 +1134,15 @@ public final class EditorScreen extends Screen {
         int chipX = left + PAD;
         int chipW = panelW() - PAD * 2;
 
-        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字点阵");
+        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字 / 视频点阵");
         y += 12;
         y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
             this.mediaKind = v;
             rebuildWidgets();
         });
-        EditBox mediaBox = new EditBox(this.font, chipX, y, chipW, 18,
-                Component.literal(this.mediaKind == 0 ? "文件名，如 heart16.png" : "要铺成粒子的文字"));
+        EditBox mediaBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal(
+                this.mediaKind == 0 ? "文件名，如 heart16.png"
+                        : (this.mediaKind == 2 ? "文件名，如 test32.mp4（放 particleVideos）" : "要铺成粒子的文字")));
         mediaBox.setMaxLength(256);
         mediaBox.setValue(this.mediaArg);
         mediaBox.setResponder(s -> this.mediaArg = s == null ? "" : s);
@@ -1197,7 +1198,7 @@ public final class EditorScreen extends Screen {
     private static final String[] RECIPE_LABELS = {"环绕", "银河", "喷泉", "呼吸", "隧道",
             "文字(静)", "图片墙(静)", "下雨", "扫过"};
 
-    private static final String[] MEDIA_KIND_LABELS = {"图片", "文字"};
+    private static final String[] MEDIA_KIND_LABELS = {"图片", "文字", "视频"};
 
     /**
      * 点一下现成效果芯片。**必须带 particlex 前缀**：{@code runCommand} 不走聊天栏那条
@@ -1214,6 +1215,9 @@ public final class EditorScreen extends Screen {
         String tail = " " + trim(this.mediaScaling) + " " + trim(this.mediaDpb);
         if (this.mediaKind == 0) {
             return "particlex engine image " + arg + tail;
+        }
+        if (this.mediaKind == 2) {
+            return "particlex engine video " + arg + tail;
         }
         // 文字里有空格就必须带引号，否则后半截会被当成缩放参数
         return "particlex engine text \"" + arg.replace("\"", "") + "\"" + tail;
@@ -1946,6 +1950,11 @@ public final class EditorScreen extends Screen {
                 "oldexpr=" + esc(this.oldExpr),
                 "oldcontent=" + esc(this.oldContent),
                 "oldcmd=" + esc(this.oldText),
+                // 媒体页（自研引擎铺图 / 铺字 / 视频）的表单状态，跟着面板一起存取
+                "mediakind=" + this.mediaKind,
+                "mediaarg=" + esc(this.mediaArg == null ? "" : this.mediaArg),
+                "mediascale=" + trim(this.mediaScaling),
+                "mediadpb=" + trim(this.mediaDpb),
                 // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
                 "gravity=" + trim(EngineParticles.defaultGravity()),
                 "drag=" + trim(EngineParticles.defaultDrag()),
@@ -2038,6 +2047,10 @@ public final class EditorScreen extends Screen {
                     case "oldexpr" -> this.oldExpr = unesc(value);
                     case "oldcontent" -> this.oldContent = unesc(value);
                     case "oldcmd" -> this.oldText = unesc(value);
+                    case "mediakind" -> this.mediaKind = (int) Math.round(Double.parseDouble(value));
+                    case "mediaarg" -> this.mediaArg = unesc(value);
+                    case "mediascale" -> this.mediaScaling = Double.parseDouble(value);
+                    case "mediadpb" -> this.mediaDpb = Double.parseDouble(value);
                     case "lum" -> EngineParticles.setTargetLuminance((float) Double.parseDouble(value));
                     case "hue" -> EngineParticles.applyTint((float) Double.parseDouble(value),
                             EngineParticles.tintSaturation());

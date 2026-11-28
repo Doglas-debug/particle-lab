@@ -1548,6 +1548,19 @@ public final class EngineParticles {
     public static int spawnImage(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
                                  double spacing, int maxCount, int mode, double sizeScale, int lightMode,
                                  double rotateDeg, int flip) {
+        return spawnImageCollect(level, center, image, spacing, maxCount, mode, sizeScale, lightMode,
+                rotateDeg, flip, null);
+    }
+
+    /**
+     * 与 {@link #spawnImage} 同一套展开规则，只是顺手把铺出来的粒子按行优先顺序收进 {@code sink}。
+     *
+     * <p>视频逐帧改色要用句柄：{@code setColor} 改的是已有粒子，重铺一遍等于每帧新建一批 ——
+     * 24fps 下粒子数会以万为单位往上叠。所以这里多开一个出口，铺点逻辑本身不复制第二份。
+     */
+    public static int spawnImageCollect(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
+                                        double spacing, int maxCount, int mode, double sizeScale, int lightMode,
+                                        double rotateDeg, int flip, java.util.List<EngineParticle> sink) {
         if (image == null) {
             return 0;
         }
@@ -1600,6 +1613,9 @@ public final class EngineParticles {
                 p.setBreathe(breatheAmplitude, BREATHE_SPEED);
                 p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
                 Minecraft.getInstance().particleEngine.add(p);
+                if (sink != null) {
+                    sink.add(p);
+                }
                 n++;
             }
         }

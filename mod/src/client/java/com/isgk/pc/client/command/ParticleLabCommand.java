@@ -1477,6 +1477,7 @@ public final class ParticleLabCommand {
         // 与 ring / prim 那批完全同源，所以力场默认值、生命周期、显示距离一样生效。
         LiteralArgumentBuilder<FabricClientCommandSource> image = engineMedia("image");
         LiteralArgumentBuilder<FabricClientCommandSource> imageText = engineMedia("text");
+        LiteralArgumentBuilder<FabricClientCommandSource> imageVideo = engineMedia("video");
 
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
                 ClientCommands.literal("prim")
@@ -1559,7 +1560,7 @@ public final class ParticleLabCommand {
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
                         .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
-                        .then(image).then(imageText)
+                        .then(image).then(imageText).then(imageVideo)
                         .then(origin).then(batch).then(probe);
         root.then(ClientCommands.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
         root.then(ClientCommands.literal("help").executes(ctx -> runEngineHelp()))
@@ -1746,6 +1747,7 @@ public final class ParticleLabCommand {
             {"prim", "prim <形状> <count> <size>  线框图元：cube/tetra/torus/ball/wave/crystal/…"},
             {"image", "image <文件名> [缩放] [每格几颗]  把一张图铺成粒子（放到 particleImages 目录）"},
             {"text", "text \"文字\" [缩放] [每格几颗]  把一段字铺成粒子"},
+            {"video", "video <文件名> [缩放] [每格几颗]  逐帧铺点：首帧建粒子，之后只改颜色"},
             {"origin", "origin [x y z] | clear  生成中心（默认准星前方）"},
             {"batch", "batch \"cmd1\" \"cmd2\" …  一次最多 24 条，顺序有意义"},
             {"probe", "probe  逐颗取样（调试用）"},
@@ -2392,47 +2394,60 @@ public final class ParticleLabCommand {
         String source = text ? "content" : "path";
         RequiredArgumentBuilder<FabricClientCommandSource, String> flipArg =
                 ClientCommands.argument("flip", StringArgumentType.word())
-                        .executes(ctx -> spawnEngineMedia(ctx, text));
+                        .executes(ctx -> spawnEngineMedia(ctx, name));
         RequiredArgumentBuilder<FabricClientCommandSource, Double> rotateArg =
                 ClientCommands.argument("rotate", DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 0.0))
-                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(flipArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> dpbArg =
                 ClientCommands.argument("dpb", DefaultedArgumentType.DoubleArg.of(0.2, 64.0, 4.0))
-                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(rotateArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> scalingArg =
                 ClientCommands.argument("scaling", DefaultedArgumentType.DoubleArg.of(0.02, 8.0, 0.5))
-                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(dpbArg);
         RequiredArgumentBuilder<FabricClientCommandSource, String> sourceArg = text
                 ? ClientCommands.argument(source, StringArgumentType.string())
                 : ClientCommands.argument(source, StringArgumentType.word());
-        sourceArg.executes(ctx -> spawnEngineMedia(ctx, text)).then(scalingArg);
+        sourceArg.executes(ctx -> spawnEngineMedia(ctx, name)).then(scalingArg);
         return ClientCommands.literal(name)
                 .executes(ctx -> {
-                    ClientMessages.warn(text
-                            ? "用法：engine text \"文字\" [缩放] [每格几颗] [平面内转角] [翻转]，文字会先画成位图再铺点。"
-                            : "用法：engine image <文件名> [缩放] [每格几颗] [平面内转角] [翻转]，图片放 "
-                                    + ImageUtil.IMAGE_DIR.getPath() + " 下。翻转写 h 左右翻 / v 上下翻。");
+                    ClientMessages.warn(mediaUsage(name));
                     return 0;
                 })
                 .then(sourceArg);
     }
 
-    /** 从命令树取「图/字 + 缩放 + 每格几颗」，再分派到两条各自的实现。 */
-    private static int spawnEngineMedia(CommandContext<FabricClientCommandSource> ctx, boolean text) {
+    /** 三种媒体点阵的用法提示：目录不同、文字要引号，共用一个分支会误导。 */
+    private static String mediaUsage(String name) {
+        return switch (name) {
+            case "text" -> "用法：engine text \"文字\" [缩放] [每格几颗] [平面内转角] [翻转]，文字会先画成位图再铺点。";
+            case "video" -> "用法：engine video <文件名> [缩放] [每格几颗] [平面内转角] [翻转]，视频放 "
+                    + VideoUtil.VIDEO_DIR.getPath() + " 下（MP4/MOV），缩放 0.5 时按帧缩小一半再铺点。";
+            default -> "用法：engine image <文件名> [缩放] [每格几颗] [平面内转角] [翻转]，图片放 "
+                    + ImageUtil.IMAGE_DIR.getPath() + " 下。翻转写 h 左右翻 / v 上下翻。";
+        };
+    }
+
+    /** 从命令树取「图/字/视频 + 缩放 + 每格几颗」，再分派到三条各自的实现。 */
+    private static int spawnEngineMedia(CommandContext<FabricClientCommandSource> ctx, String name) {
+        boolean text = "text".equals(name);
         String source = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, text ? "content" : "path");
         double scaling = DefaultedArgumentType.DoubleArg.get(ctx, "scaling", 0.5);
         double dpb = DefaultedArgumentType.DoubleArg.get(ctx, "dpb", 4.0);
         double rotate = DefaultedArgumentType.DoubleArg.get(ctx, "rotate", 0.0);
         int flip = flipCode(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "flip"));
         if (source == null || source.isEmpty()) {
-            ClientMessages.warn(text ? "要铺什么字？engine text \"文字\"。" : "要给个图片文件名。");
+            ClientMessages.warn(text ? "要铺什么字？engine text \"文字\"。"
+                    : ("video".equals(name) ? "要给个视频文件名。" : "要给个图片文件名。"));
             return 0;
         }
-        return text ? spawnEngineText(source, scaling, dpb, rotate, flip)
-                : spawnEngineImage(source, scaling, dpb, rotate, flip);
+        return switch (name) {
+            case "text" -> spawnEngineText(source, scaling, dpb, rotate, flip);
+            case "video" -> spawnEngineVideo(source, scaling, dpb, rotate, flip);
+            default -> spawnEngineImage(source, scaling, dpb, rotate, flip);
+        };
     }
 
     /**
@@ -2462,6 +2477,23 @@ public final class ParticleLabCommand {
         }
         BufferedImage source = TextRenderer.toImage(content, scaling);
         return spawnEngineBitmap(source, content, scaling, dpb, rotate, flip);
+    }
+
+    /**
+     * {@code engine video}：首帧铺点，之后逐帧改颜色。
+     *
+     * <p>位置只算一次 —— 老通道视频每帧重算位置矩阵，因为那边没有力场；引擎粒子铺出来之后
+     * 就会接力场、表达式、生命周期，重算位置等于每帧把那些结果覆盖掉。
+     */
+    private static int spawnEngineVideo(String path, double scaling, double dpb, double rotate, int flip) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        Vec3 center = spawnCenter(mc, Math.max(1.0, 4.0 / dpb));
+        VideoUtil.decoder(path, new EngineVideoConsumer(center, scaling, dpb, rotate, flip));
+        return 1;
     }
 
     /**
