@@ -1,0 +1,276 @@
+# 交接清单（2026-11-28）
+
+本会话收尾时的工作状态、入口位置、改法与调试方法。给下一个会话看，也给三天后的自己看。
+
+---
+
+## 0. 一句话现状
+
+自研引擎已经具备：形状（含四维）、力场、外观、表达式（三种模式 + 逐颗物理）、媒体点阵（图/字，可旋转翻转）、
+现成效果（九个 recipe）、整组重置、生命周期自动重生、生成器方块（含红石触发、参数记忆、独立组名）。
+**老通道引擎仍是原样**（`SQ`），但面板已经按引擎分页：第一行是自研引擎的五个调参页，
+第二行 `轨迹`（老通道）/ `媒体`（自研引擎铺图 / 铺字 / 视频点阵）/ `存取`（通用），页首有一行小字标当前引擎与颗数。
+**生成器方块也分型了**：方块实体带 `engine`（0 自研 / 1 老通道），从「轨迹」页写进去就是老通道方块，
+右键打开会自动落到「轨迹」页；老通道方块铺出来的粒子**进各自的租约组**（`lease-blk<X>x<Y>x<Z>`），红石重触发先清自己那批再重铺，拆方块 3 秒后自动收手。
+
+最近的提交：
+
+```
+0ce23f4 老通道也分组：租约执行期间铺出的粒子进 lease-blk 组，重触发先清后铺
+bcaa8fe 场景编辑器导出 playback.mcfunction：记分板帧计数 + execute if score 调度
+9ad6c3b 表达式逐颗朝向：m00..m22 走四元数右乘，engine probe orient 读数
+90893ee 引擎视频点阵：engine video 首帧铺点、之后逐帧只改色；媒体页加视频芯片
+67f449c 生成器方块分型：方块记 engine（0 自研 / 1 老通道），老通道方块回包自动切轨迹页
+7f16ad6 面板按引擎分页：8 个页签拆两行，老通道页拆成效果/轨迹/媒体
+8349436 修：面板芯片与铺图按钮少了 particlex 前缀；图片/文字支持平面内旋转与翻转
+e51e89f 面板老通道页加九个现成效果芯片 + 重置；panel widgets
+6d4b419 现成效果 engine recipe（九个）+ engine reset；表达式升级为组状态
+424b63d 表达式可写逐颗重力与摩擦；engine help；面板铺图/铺字入口
+28c8c1f 引擎版媒体点阵：engine image / engine text
+3001346 表达式加位置模式：offset 与 world
+ba8a5c8 老通道页表单化（八种参数族 + 三种媒体）
+a3269a6 造型页形状缩略图；batch 上限 8 → 24
+aa4b074 填数模式、朝向芯片；方块可被红石触发；生命周期结束后自动重来
+```
+
+---
+
+## 1. 用户当前报的三个问题（下次开工先看这节）
+
+### 1.1 「点击那几个形状有效果，但是不动」
+
+已实测：点「环绕」后中心在动，但很慢。
+
+```
+t0 (-19.55, 181.07, -67.12)
+t1 (-19.62, 181.07, -66.69)
+t2 (-19.73, 181.07, -66.27)
+t3 (-19.89, 181.07, -65.86)
+```
+
+`orbit` 的表达式是 `x=cos(t*0.05)*4;z=sin(t*0.05)*4`，周期 `2π/0.05 ≈ 126 tick ≈ 6.3 秒`，半径 4 格
+—— 一秒只走 0.35 格，看起来像没动。**这不是 bug，是默认参数太温柔。**
+
+> 2026-11-28 已改：`orbit` 系数 0.05 → 0.15，`tunnel` 0.1 → 0.2，实测点「环绕」后中心
+> **1.14 格/秒**（原来 0.35）。静态的两项在芯片上标了「(静)」。
+
+改法（任选，建议都做）：
+
+- `ParticleLabCommand.RECIPES`（`mod/src/client/java/com/isgk/pc/client/command/ParticleLabCommand.java:1628`）
+  里把 `orbit` 的系数从 `0.05` 提到 `0.15`（周期 2 秒），`tunnel` 的 `0.1` 提到 `0.2`。
+- 「文字 / 图片墙 / 呼吸」这类本来就是静态效果，点它们不动是正常的；芯片文案改成
+  「文字（静态）/ 图片墙（静态）」，别让人等它动。
+- 若他指的是**点了之后连一颗都没出现**，那是另一个问题（前缀已修），用
+  `panel recipe <名字>` 复现，看回显里是否出现「效果 X：依次发出 N/N 条」。
+
+### 1.2 「两个引擎会同时出」
+
+不是 bug，是现状：老通道粒子和自研引擎粒子**本来就是两套**，各自往世界里加，互不清理。
+`/stats` 的 `engine` 串写得很清楚：`EG 500 NR 1 SQ 9` —— `EG` 是自研引擎、`SQ` 是老通道。
+
+问题在于**面板没有把两套分开**：老通道页既有一排 `minecraft:end_rod / flame / heart / note` 的老通道粒子芯片，
+又有自研引擎的铺图/铺字小节和九个效果芯片。点前面的出老通道粒子，点后面的出自研引擎粒子，看起来就是「同时出」。
+
+### 1.3 「会点到另一个引擎的形状」
+
+同 1.2 的根因：一页里混着两套引擎的控件。特别是老通道页的 `▶end_rod / flame / heart / note` 芯片，
+它是**老通道的粒子类型选择**，不是自研引擎的形状；自研引擎的形状在「造型」页。
+
+**下一节就是修这个的方案。**
+
+---
+
+## 2. 方案：把两个引擎分开（用户 2026-11-28 的第二条需求）
+
+用户原话：「老通道里的图形也接入，大概意思就是，另一个通道的预览器也塞进来，要么用两个不同的粒子生成器，
+要么就是各自的预览页做好」。
+
+### 2.1 最小可行方案（建议先做这个）
+
+> **进度（2026-11-28）**：三步都已实施并实机验证。
+> 第 1、2 步：8 个页签拆两行，`buildOldTab` 拆成 `buildEffectTab` / `buildTrackTab` / `buildMediaTab`，
+> 页首引擎说明行，`panel tab 0..7`。
+> 第 3 步：`ParticleBlockEntity` 加 `engine`（0/1），`SetBlockParamsPayload` / `BlockParamsPayload`
+> 各加一个 `engine` 字段，面板按「从哪一页点写方块」决定类型 —— 「轨迹」页的按钮写老通道命令并置 1，
+> 「存取」页的按钮写 `engine batch` 并置 0；老通道方块走选项 a（只加不清、靠粒子自身寿命散掉），
+> 面板回包里带 `engine`，从老通道方块右键打开时自动落到「轨迹」页。
+
+**面板分页 + 生成器方块分型**，不动引擎内部：
+
+1. **页签重排**（`EditorScreen.TAB_NAMES`，`mod/src/client/java/com/isgk/pc/client/ui/EditorScreen.java:164` 附近）
+   当前是 `造型 / 力场 / 外观 / 表达式 / 老通道 / 存取`。改成两组：
+
+   | 组 | 页签 | 内容 |
+   |---|---|---|
+   | 自研引擎 | 造型 · 力场 · 外观 · 表达式 · 效果 | 现有 0-3 号页 + 从老通道页搬来的九个效果芯片 |
+   | 老通道 | 轨迹 · 媒体 | 现有的参数族表单（八种 parameter）与 image/text/video 表单 |
+   | 通用 | 存取 | 预设、导出、区块绑定 |
+
+   页首用一行小字标出当前引擎与颗数：`自研引擎（EG 400 颗）` / `老通道（SQ 617 颗，不受引擎命令影响）`。
+
+2. **老通道页去掉自研引擎的东西**：`铺图 / 铺字` 小节（`EditorScreen:1105-1120` 附近）搬到「媒体」页且改标题为
+   「用自研引擎铺（EG）」；九个效果芯片搬回「效果」页。
+
+3. **生成器方块分型**：`ParticleBlockEntity` 加一个 `engine` 字段（0=自研、1=老通道），
+   `ParticleLabBlocks` 的 push 分支按它决定发 `particlex engine batch ...` 还是 `particlex ...`（老通道命令）。
+   - **必须解决的约束**：老通道粒子**没有分组**，只有全局 `particlex clear-particle`。所以老通道方块
+     「自己清自己」做不到 —— 两个老通道方块会互相清。三条出路：
+     a) 老通道方块准许「只加不清」，靠 `age` 自然死（推荐先做，语义最简单）；
+     b) 给老通道粒子加组（要动 `ParticleRunner` 与老通道数据结构，工作量中等）；
+     c) 老通道方块全局只允许一个（用静态变量记，超出的警告）。
+   - **实施时的两处简化**（2026-11-28，已做，选 a）：
+     ① `ParticleLabBlocks.push` **没有加分支** —— 方块存的本来就是「要执行的指令」，谁拼的、哪种引擎
+     在写进去那一刻就定了，push 只管原样下发；要分叉的是 `EditorScreen.applyToBlock()`
+     （看当前页签：`TAB_TRACK` → `composeOld(blockOldPoint())` + `engine:1`，否则 `blockCommand()` + 0）。
+     ② 老通道方块不参与面板的「400 毫秒自动写回」，否则拖一次滑杆就叠一批；
+     它唯一的写入口是「轨迹」页最上面那颗按钮。回包里的 `engine` 也让面板能从老通道方块
+     直接落到「轨迹」页。
+   - **后来把 b 也做了**（2026-11-28，清单第 8 项）：`ParticleRunner` 加了一个
+     「当前租约组」`activeGroup` 与 `pickGroup()`，`LeaseRegistry.runIn()` 执行租约指令时设、
+     结束后还原；`addToGroup()` 与六处 `spec.group = getStringOrNull(ctx,"group")`、
+     三处 `spec.group = group` 都改走 `pickGroup(...)`。效果是：租约期间铺出来的老通道粒子
+     自动落在 `lease-blk<X>x<Y>x<Z>` 里，`keep()` 重铺前、租约超时、`clearAll()` 都会
+     `ParticleRunner.removeGroup(group, null, null)` 清掉自己那一批。异步铺点（image/text/video
+     首帧要等后续 tick）在解析指令那一刻就把组名记进 `ParticleSpec`，所以也管得住。
+
+### 2.2 如果要做「各自的预览页」
+
+`EditorScreen` 已经是单屏幕多页签，做成「两套独立 Screen」成本不低（每套都要重做页签、滚动、底栏）。
+更省的做法是保留一个 Screen、把页签分成两组（上面 2.1），在视觉上等价于两个预览页。
+
+---
+
+## 3. 剩余优化清单（按我判断的性价比排序）
+
+| # | 事项 | 入口 | 怎么改 | 验收判据 |
+|---|---|---|---|---|
+| 1 | ✅ 两引擎分页（第 2 节） | `EditorScreen` 页签与 `buildOldTab` | 已做：8 个页签拆两行，`buildOldTab` 拆成 `buildEffectTab` / `buildTrackTab` / `buildMediaTab`；`panel tab` 0..7 | 已实测：`panel widgets` 两组控件不再交错（效果页 24 个只有 recipe、轨迹页 24 个只有老通道控件、媒体页 20 个） |
+| 1b | ✅ 生成器方块分型（第 2.3 节） | `ParticleBlockEntity` / `SetBlockParamsPayload` / `EditorScreen.applyToBlock` | 已做：方块实体加 `engine`（0 自研 / 1 老通道，存盘键 `engine`），两个 payload 各加 `engine`；`applyToBlock()` 按当前页签分叉，「轨迹」页 → `composeOld(blockOldPoint())` + 1，「存取」页 → `blockCommand()` + 0；`flushParams` 对老通道方块直接 return（不跟滑杆自动写）；`acceptBlockParams` 首次回包若是老通道方块就自动切到「轨迹」页 | 已实测（`setblock` + `panel at/tab/params/applyblock` + `/data get block`）：轨迹页写入后 `engine:1`、`params` 是 `particlex parameter|image …` 且坐标是方块中心（`-20.5 184.0 -69.5`）不是 `~`；红石块上升沿后 `pulse` 0→1、`stats count` 的 SQ 301→474（命令真的被执行）；存取页再写一次回到 `engine:0` + `engine batch`；老通道方块关面板不覆盖参数、重开自动落在 ▶轨迹 |
+| 2 | ✅ 效果默认速度太慢 | `ParticleLabCommand.RECIPES`（:1628） | 已做（提交 `85773b4`）：`orbit` 0.05→0.15、`tunnel` 0.1→0.2，静态效果在芯片上标「(静)」 | 已实测：`orbit` 中心位移 1.14 格/秒 |
+| 3 | ✅ 视频点阵 | `ParticleLabCommand.engineMedia`（:2390） | 已做：`EngineParticles.spawnImage` 抽出 `spawnImageCollect`（多一个可空的 `List<EngineParticle> sink`，铺点逻辑不变），新增 `EngineVideoConsumer` 用 `VideoUtil.decoder` 取帧——首帧铺点并收下句柄，之后每帧只 `setColor`；命令 `engine video <文件名> [缩放] [每格几颗] [转角] [翻转]`，媒体页加「视频」芯片，媒体状态（kind/文件名/缩放/每格）进 `panel export` / `panel params` | 已实测：`engine video test32.mp4 0.5 4` → `16x16 → 256 颗`，`engine probe` 均值色逐帧变（`r=40 g=39` → `r=72 g=39` → `r=40 g=71`）而 `EG` 颗数恒为 2396（没有重铺）；`scaling 8` 报「65536 个像素，超过上限 16384」；`engine help` 有 video 行；`panel widgets` 媒体页 21 个含「▶图片 / 文字 / 视频」，`panel mediacmd` 拼出 `particlex engine video test32.mp4 0.5 4` |
+| 4 | ✅ D3 逐颗矩阵 | `EngineParticle.applyExpression` | 已做：`ParticleStruct` 加 `m00..m22`（3×3，默认单位阵），`ExpressionSplitter.PARTICLE_STATE` 补这九个名字（否则会被当成批级语句提到 tick 级）；`applyExpression` 每 tick 先把九宫格摆回单位阵、跑完读回，与单位阵不同就 Shoemake 解成四元数存进粒子（只存 4 个 float）；`EngineParticleRenderState.rotationFor` 末尾右乘该四元数，三种 mode 与自建通道共用一条路径；`engine expr clear`/`engine reset` 经 `clearExprPhysics` 一并清掉；新增 `engine probe orient` 读数 | 已实测：`m00=0;m02=1;m20=-1;m22=0` → 探针 `600 颗带表达式朝向；首颗 q=(0.000, 0.707, 0.000, 0.707)`（绕 Y 90°），`m11=0;m12=-1;m21=1;m22=0` → `q=(0.707, 0.000, 0.000, 0.707)`（绕 X 90°）；`m00=cos(t);…` 四次数值逐次变化；`m00=cos(dis)`（逐颗量）→ 599/600 带朝向；退化 `m00=0` → 不转不消失；`engine expr clear` 与 `engine reset` 后都回到「没有表达式朝向」。渲染层：2500 颗全部侧对镜头时整屏均值亮度 201.04→179.57，清掉表达式回到 195.59 —— 矩阵确实进到了 quaternion |
+| 5 | C：让引擎画原版粒子 | 新通道 | 代价最高、槽点最多，放最后 | 不建议现在做 |
+| 6 | ✅ 生成器方块材质贴图（v2：金属光泽 + 动效微光） | `assets/particle-lab/textures/block/particle_block.png` | 已做：32×32 像素画（深紫底 + 黑框 + 紫色轨道环 + 微量粒子点），方块模型 `models/block/particle_block.json` 的 `all` 从 `minecraft:block/amethyst_block` 换成 `particle-lab:block/particle_block`；备用方案留在 `.tmp/textures/particle_block_B.png`（现用，轨道环）、`particle_block_C.png`（金属栅格 + 琥珀点）、A 版（彩色粒子散布，已被 B 覆盖） | 已实测：进游戏截图无紫黑缺贴图格；**观感待你验收**（想换一版就换 png 再 rebuild） |
+| 7 | 关键帧时间轴 ✅ | `src/scene/scene.js` 的 `toPlaybackFunction()` | 导出多一份 `playback.mcfunction`：记分板帧计数 + `execute if score` 守卫，默认循环、`loop:false` 播完即停；`web/scene_ui.js` 的 `exportMcfunctions()` 已经带上它 | 实测 21 个场景测试全绿；`node test/run_all.mjs --quick` 10 项全过 |
+| 8 | ✅ 老通道分组（多个老通道方块） | `ParticleRunner` / `LeaseRegistry` | 已做 2.1 的 b 方案：`ParticleRunner` 加 `activeGroup` + `pickGroup()`，`LeaseRegistry.runIn()` 设/还原，`keep()` / 超时 / `clearAll()` 都带 `ParticleRunner.removeGroup(group,null,null)`；六个 `spec.group = getStringOrNull(ctx,"group")` 与三个 `spec.group = group` 全改走 `pickGroup` | 两个方块（`-21 181 -70` / `-18 181 -70`）分别写参数族与 image 族：`stats dump lease-blk-21x181x-70` = 400 颗、`lease-blk-18x181x-70` = 47 颗；脉冲 A 两次后仍是 400（替换、不叠加）；脉冲 B 只动 B；手敲不带组的 `normal` 让 SQ 涨到 1324，但 `stats count` 的「托管」仍 447、组数仍 2，`stats dump null` 报没有粒子；拆掉 A 后 1 秒内该组清零 |
+| 9 | ✅ 造型库十八种形状（用户 11-28 提的「colorblock 18 种形状要接入」） | `engine/ShapeLibrary.java` + `ParticleLabCommand` 的 `engine shape` | 已做（提交 `ad2bd63`）：18 种几何各带自己的 `Param`（范围/默认值/步长），全部走 `create()` 所以继承力场/表达式/生命周期；指令 `engine shape [id] [count] [size] [k=v ...]`，不带 id 列清单；`engine lastp` 排障 | 已实测：18 种逐个 `engine shape <id> 1200 3.0` + 截图，天空区像素变化 9.2k~27.8k 且逐个目视形状正确；`engine bbox` 中心是真实世界坐标（球面 30.1×30.3×30.3） |
+| 10 | ✅ 面板「库」页（造型库进面板，参数滑杆） | `EditorScreen.buildLibTab` | 已做（提交 `1318c84`）：页签加到 9 个（第二行 轨迹/媒体/存取/库），库页 = 18 个形状芯片 + 按当前形状动态生成的参数滑杆 + 颗数/大小 + 指令预览 + 「参数回默认」（原来那颗「铺一份」在 #12 合并进底部按钮）；每个形状各自记自己改过的参数 | 已实测：`panel tab 8` → `panel widgets` 38 个控件（18 个形状名 + `[散乱 = 0.04]` + 颗数/大小 + 两颗按钮），截图排版正确，指令预览行显示 `particlex engine shape sphere 819 3.18` |
+| 11 | ✅ 方块贴图镂空 + `cutout`（用户「加点透明的地方，像铁壳子」） | `textures/block/particle_block.png` / `models/block/particle_block.json` | 32×256 八帧竖条重画：环带 `8.6≤r≤13.4`、中心整块留空、环上四个径向开槽（`|θ mod 90°−45°|<7°`、`9.2<r<12.8`）、四角切边（`min(x,31−x)+min(y,31−y)<3.4`），alpha 严格二值 0/255；模型加 `"render_type": "minecraft:cutout"`（配合已开的 `noOcclusion()`） | 已实测：方块放进世界中心洞真透（能看见背后地形），方块区域两帧像素差 2045（8 帧动画在跑），`/screenshot` 目视环形+开槽成立 |
+| 12 | ✅ 合并「铺」按钮（用户「容易按错，因为同时有铺和铺一次」） | `EditorScreen.respawn()` / `buildLibTab` / `buildFooter` | 删掉库页「铺一份」；底部「铺 / 重铺」按当前页分叉：库页 `runCommand(composeLib())`，造型页重铺七个内置造型；其余页签上这颗按钮 `active=false`（灰） | 已实测：`panel tab 8` → `panel widgets` 39 个，含「▶静止 / 旋转 / 流动」、**不含**「铺一份」；底部「铺 / 重铺」在库页可点 |
+| 13 | ✅ 造型库运动三档（静止 / 旋转 / 流动 + 转速） | `ShapeLibrary` 的 `MOTION_*` / `omegaAt()`、`ParticleLabCommand.spawnLibrary`、`EditorScreen` 库页 | 每形状给默认档（星系/波纹/混沌/环面 = 流动，立方/三棱/螺旋/圆柱/多边形 = 旋转，其余静止）；流动 = ω ∝ 1/r 差速（上限 2.5×）；指令保留键 `motion=0/1/2`、`spin=度/秒`（默认 45）；面板三芯片 + 转速滑杆 0~180，`composeLib()` 只在与默认不同时输出 | 已实测：`lightarm` 默认流动，天空区两帧差 367 px；`motion=0` 静止，差 7 px；`galaxy` 默认流动 68 px；`sphere` 默认静止 23 px（只剩呼吸）；回显带「运动 流动 45°/秒」 |
+
+---
+
+## 4. 入口速查（用户会问「怎么用」）
+
+### 4.1 面板（游戏内 `/particlex panel`，或方块右键）
+
+| 页 | 页签号 | 关键控件 |
+|---|---|---|
+| 造型 | 0 | 七种形状芯片 + 图元芯片、形状缩略图、轴芯片（Y/X/Z/斜）、朝向芯片（跟视线/竖Z/竖X/平躺）、四维转速、生命周期 |
+| 力场 | 1 | 重力/阻力/波动/涡流/引力 + 「清力场」 |
+| 外观 | 2 | 亮度/色相/饱和/大小/透明度/白化/最大像素/衰减/拖尾/显示距离/挂起距离/图集 |
+| 表达式 | 3 | 表达式框 + 步长 + 三颗模式芯片（速度增量/位置偏移/绝对位置） |
+| 效果 | 4 | 九个现成效果芯片（环绕…扫过）+ 「重置整组状态」 |
+| 轨迹 | 5 | **只放老通道**：命令框 + 发送/复制、媒体（无/图/字/视频）、参数族、rgba、粒子芯片、表达式/内容框、步长起止寿命离地（或缩放/每格几颗） |
+| 媒体 | 6 | **自研引擎**铺图/铺字：图片/文字芯片、文件名或文字、缩放、每格几颗、发送/复制 |
+| 存取 | 7 | 预设存取、组名、导出/导入、常驻指令、区块绑定 |
+| 库 | 8 | 造型库十八种形状芯片 + 当前形状的专属参数滑杆 + 颗数/大小 + 「铺一份」「参数回默认」+ 指令预览 |
+
+底栏五颗：`铺 / 重铺` · `清空本组` · `小窗/大窗` · `淡化` · `填数/滑杆` · `关面板`。
+
+### 4.2 命令
+
+```
+/particlex engine help                      # 50 条子命令 + 一句用法
+/particlex engine recipe [名字]             # 九个现成效果，不带名字列清单
+/particlex engine reset                     # 整组状态回默认（力场/表达式/生命周期/朝向…）
+/particlex engine image <文件名> [缩放] [每格几颗] [转角] [h|v]
+/particlex engine text "文字" [缩放] [每格几颗] [转角] [h|v]
+/particlex engine expr mode offset|world|delta
+/particlex engine expr <步长> <表达式>      # 表达式不能加引号
+/particlex engine info|bbox|group list|group diag
+```
+
+图片放 `D:/PCL/.minecraft/particleImages/`（**进程 cwd 下，不是版本目录**）。
+
+### 4.3 无头入口（不需要人点，给 agent 用）
+
+```
+/particlex panel                     # 打开面板
+/particlex panel tab <0-8>          # 0 造型 · 1 力场 · 2 外观 · 3 表达式 · 4 效果 · 5 轨迹 · 6 媒体 · 7 存取 · 8 库
+/particlex panel list                # 本页所有参数名
+/particlex panel export              # 一行 k=v;（含 input= 与 old* 十四键）
+/particlex panel params <那一行>      # 反灌参数
+/particlex panel batch               # 一条能粘命令方块的 particlexs 指令
+/particlex panel recipe <名字>        # 等价于点面板那颗芯片（同一条代码路径）
+/particlex panel widgets             # 当前页注册了哪些控件（判「按钮没出现」）
+/particlex panel mediacmd            # 铺图/铺字命令
+/particlex panel leasecmd            # 常驻指令
+```
+
+---
+
+## 5. 调试方法
+
+### 5.1 DebugServer（模组自带，只在环回地址监听）
+
+```
+POST http://127.0.0.1:25580/cmd          正文：particlex <命令>   （必须带前缀）
+GET  /stats                              fps / frameMs / engine / engineParticles / suspended / leases / inWorld
+GET  /chat?since=<游标>                   取回显（先读 /stats 的 chat 字段当游标）
+GET  /screenshot?downscale=1             1280×760 PNG，逻辑分辨率 426×253（guiScale 3）
+```
+
+`/stats` 的 `engine` 串：`EG 500 NR 1 SQ 9` = 自研引擎 500 颗 / 老通道 9 颗。
+
+### 5.2 常用判据
+
+- 形状对不对：`engine bbox` 看 `w`/`h`/`d` 比例；`d=0.00` 表示立成平面。
+- 有没有动：`engine bbox` 连采几次看中心；**测刚体自转必须 0.5 秒级细采样**（4 秒一采样会被走样骗）。
+- 呼吸是否等比：先 `engine pulse 0 5` 清脉动幅度，否则量测串味（`pulsewave 0` 只切模式不改幅度）。
+- 按钮有没有注册上：`panel widgets`。
+- 命令是否真的执行：`ClientCommandInternals.executeCommand` 返回值**只代表受理**，参数错时照样 true，要看回显。
+
+### 5.3 脚本
+
+- `.tmp/mc.py`：`cmd(text)` **自动加 `particlex ` 前缀**（原版指令用 `raw()`），返回多行列表；
+  bbox 的正则要分三次抓（` w=` / ` h=` / ` d=`，因为 `w` 与 `h` 之间还隔着 `y[..]`）。
+- `tools/fps_compare.py`：帧率受控对比（锁屏时 fps 被压到 30，只能用 `frameMs`）。
+
+### 5.4 构建与部署
+
+```bash
+cd mod && rm -f build/libs/*.jar && ./gradlew build --console=plain --no-daemon
+# 产物 mod/build/libs/particle-lab-0.2.1.jar（版本号随 mod/gradle.properties 变，别写死）
+M="D:/PCL/.minecraft/versions/26.3-Fabric 0.20.1/mods"
+rm -f "$M"/particle-lab-*.jar && cp mod/build/libs/particle-lab-0.2.1.jar "$M"/
+MSYS2_ARG_CONV_EXCL='*' nohup cmd /c ".tmp\\launch_mc.bat" > .tmp/mc_console_xxx.log 2>&1 &
+```
+
+- **必须 `--no-daemon`**，否则 gradle 进程不退出、命令挂住。
+- **必须 `rm -f build/libs/*.jar`**，否则偶发不刷新。
+- 路径带空格，`$M` 一定要加引号（有一次没加，`cp` 报 `No such file or directory`）。
+- 别把 `-sources.jar` 拷进 mods。
+
+---
+
+## 6. 已知坑（这个会话里真踩过的）
+
+1. **面板 `runCommand` 不补前缀**：字符串直接给指令派发器，少了 `particlex ` 会被当成不存在的顶层命令，静默无反应。修好的一处见 `8349436`，以后新增按钮照 `runRecipeNow` 的写法带上前缀。
+2. **`engine expr` 不能用引号**（`greedyString` 原样进表达式，引号会报 `unknow char: "`）。
+3. **粒子组惰性构造**：`spawn` 之后那一 tick 内 `engine expr`/`gravity` 都看不到粒子 → 所以表达式改成了组状态、力场改成「记为默认值」。
+4. **`batch` 上限 8 → 24**：超出的那条在**解析阶段**就被拒，前面的照常执行（症状：报错但粒子出来了、只少最后一样）。
+5. **补丁脚本**：按文件探测行尾（CRLF/LF 混着）、`must(count==1)` 断言、写 `.new` 再 `mv`、一个文件的多段改动必须在同一次 load/save 里做完、`.new` 忘了 mv 会导致下次编译报「找不到符号」。
+6. **`Minecraft.getInstance().screen` 在 26.3 不存在**，要用 `mc.gui.screen()`。
+7. **`engine shell` 不存在**，球壳是 `engine spawn <count> <mode> <size>`。
+8. **旧格式 `destory` / 新格式 `destroy`**：JS 侧 `ParticleStruct` 只有 `destory`，游戏端 26.3 是 `destroy`。
+
+---
+
+## 7. 未验证 / 待用户验收
+
+- 面板九个效果的实际观感（像不像老通道那版）——按约定由用户验收，我不代判。
+- 「填数」模式在真实鼠标下的交互（无头只能验字段与持久化）。
+- 滚轮微调、双击复位、相机 fit 的手感。
+- 生成器方块贴图（未做）。

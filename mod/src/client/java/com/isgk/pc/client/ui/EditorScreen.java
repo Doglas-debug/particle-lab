@@ -171,6 +171,10 @@ public final class EditorScreen extends Screen {
     private static final int TAB_MEDIA = 6;
     private static final int TAB_STORE = 7;
     private static final int TAB_LIB = 8;
+    /** 大窗左侧分类栏宽度：九个分类竖排，两字名放得下还留一点边。 */
+    private static final int RAIL_W = 96;
+    /** 大窗右侧参数列宽度：再宽滑杆标签与数值离得太远，再窄芯片排不下。 */
+    private static final int COL_W = 300;
 
     /**
      * 页签分两行：前 {@link #TAB_ROW1} 个是自研引擎的调参页，其余各占一行——
@@ -386,8 +390,8 @@ public final class EditorScreen extends Screen {
         // 页签之后、底栏之前加进来的才算「内容控件」，越界清理只碰这一段
         int contentStart = this.children().size();
 
-        int x = left + PAD + 4;
-        int w = panelW() - PAD * 2 - 8;
+        int x = contentLeft() + 4;
+        int w = contentW() - 8;
         this.contentMaxY = contentTop();
         int y = contentTop() - (int) this.scroll;
 
@@ -448,44 +452,57 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildTabs(int left, int top) {
-        int contentW = panelW() - PAD * 2;
+        if (this.large) {
+            // 大窗：九个分类竖排在左栏，横向那两行就说再见了。
+            // 选中项前面加箭头、其余补空格，标签宽度一致，切换时不会左右跳。
+            int railX = panelLeft() + PAD;
+            int railY = contentTop();
+            for (int i = 0; i < TAB_NAMES.length; i++) {
+                final int index = i;
+                String label = (i == this.tab ? "▶" : "  ") + TAB_NAMES[i];
+                this.addRenderableWidget(Button.builder(Component.literal(label), b -> switchTab(index))
+                        .bounds(railX, railY + i * (TAB_H + 4), railW(), TAB_H).build());
+            }
+            return;
+        }
+        int tabArea = contentW();
         for (int i = 0; i < TAB_NAMES.length; i++) {
             // 第一行是自研引擎的五个调参页，第二行三个各管一套引擎/通用
             boolean firstRow = i < TAB_ROW1;
             int cols = firstRow ? TAB_ROW1 : TAB_NAMES.length - TAB_ROW1;
             int col = firstRow ? i : i - TAB_ROW1;
-            int tabW = contentW / cols;
+            int tabW = tabArea / cols;
             final int index = i;
             String label = (i == this.tab ? "▶" : "") + TAB_NAMES[i];
             this.addRenderableWidget(Button.builder(Component.literal(label), b -> switchTab(index))
-                    .bounds(left + PAD + col * tabW, top + (firstRow ? TAB_ROW1_Y : TAB_ROW2_Y),
+                    .bounds(contentLeft() + col * tabW, top + (firstRow ? TAB_ROW1_Y : TAB_ROW2_Y),
                             tabW - 2, TAB_H).build());
         }
     }
 
     private void buildFooter(int left, int top) {
-        int bw = (panelW() - PAD * 2 - 15) / 6;
+        int bw = (contentW() - 15) / 6;
         int by = top + panelH() - 24;
         // 只有造型页和库页有东西可铺；别的页面上这颗按钮变灰，免得点了一下什么也没发生
         boolean canSpawn = this.tab == TAB_SHAPE || this.tab == TAB_LIB;
         Button spawnButton = Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
-                .bounds(left + PAD, by, bw, 20).build();
+                .bounds(contentLeft(), by, bw, 20).build();
         spawnButton.active = canSpawn;
         this.addRenderableWidget(spawnButton);
         this.addRenderableWidget(Button.builder(Component.literal("清空本组"), b -> {
             int n = EngineParticles.clearGroup(this.group);
             ClientMessages.info("已清空组 " + this.group + "：" + n + " 颗（其他组不动）");
-        }).bounds(left + PAD + bw + 3, by, bw, 20).build());
+        }).bounds(contentLeft() + bw + 3, by, bw, 20).build());
         // 大窗 / 小窗：整屏调参，或者缩到右边一角边看粒子边调
         this.addRenderableWidget(Button.builder(Component.literal(this.large ? "小窗" : "大窗"), b -> {
             this.large = !this.large;
             this.scroll = 0;
             this.rebuildWidgets();
-        }).bounds(left + PAD + (bw + 3) * 2, by, bw, 20).build());
+        }).bounds(contentLeft() + (bw + 3) * 2, by, bw, 20).build());
         // 淡化：只改底色，不动布局，按一下就能透过面板看粒子
         this.addRenderableWidget(Button.builder(Component.literal("淡化"), b -> {
             this.panelAlpha = this.panelAlpha == 0x60 ? 0xA0 : (this.panelAlpha == 0xA0 ? 0xE0 : 0x60);
-        }).bounds(left + PAD + (bw + 3) * 3, by, bw, 20).build());
+        }).bounds(contentLeft() + (bw + 3) * 3, by, bw, 20).build());
         // 填数 / 滑杆：一刀切换掉所有滑杆，填数时不受量程限制
         this.addRenderableWidget(Button.builder(
                 Component.literal(this.customInput ? "滑杆" : "填数"), b -> {
@@ -493,11 +510,11 @@ public final class EditorScreen extends Screen {
                     this.customInput = !this.customInput;
                     this.scroll = 0;
                     this.rebuildWidgets();
-                }).bounds(left + PAD + (bw + 3) * 4, by, bw, 20).build());
+                }).bounds(contentLeft() + (bw + 3) * 4, by, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("关面板"), b -> {
             this.commitEdits();
             onClose();
-        }).bounds(left + PAD + (bw + 3) * 5, by, bw, 20).build());
+        }).bounds(contentLeft() + (bw + 3) * 5, by, bw, 20).build());
     }
 
     /** 把填数模式里所有输入框提交一遍。切页 / 关面板 / 切回滑杆前都要走一次。 */
@@ -550,8 +567,8 @@ public final class EditorScreen extends Screen {
     private void buildShapeTab(int left, int top, int x, int y, int w) {
         // 七种形状用一排芯片，不再用逐个点过去的 CycleButton —— 后者选形状要在同一格上
         // 点七次，而这里一眼就能看到全部并直接跳过去。
-        int chipX = left + PAD;
-        int chipW = panelW() - PAD * 2;
+        int chipX = contentLeft();
+        int chipW = contentW();
         y = chips(chipX, y, chipW, SHAPE_LABELS, this.shapeIndex, v -> {
             this.shapeIndex = v;
             this.rebuildWidgets();
@@ -667,13 +684,13 @@ public final class EditorScreen extends Screen {
             this.libIndex = 0;
         }
         ShapeLibrary.Shape shape = all.get(this.libIndex);
-        y = chips(left + PAD, y, panelW() - PAD * 2, libLabels(), this.libIndex, v -> {
+        y = chips(contentLeft(), y, contentW(), libLabels(), this.libIndex, v -> {
             this.libIndex = v;
             // 换形状就换成那个形状的默认运动：银河铺出来就该转，球面就该静
             this.libMotion = ShapeLibrary.defaultMotion(all.get(v).id());
             this.rebuildWidgets();
         });
-        this.line(left + PAD, y, shape.name() + " · " + shape.family() + " —— " + shape.note());
+        this.line(contentLeft(), y, shape.name() + " · " + shape.family() + " —— " + shape.note());
         y += 12;
 
         // 专属参数直接读 ShapeLibrary 的 Param：范围、默认值、步长与指令里完全同源，
@@ -706,7 +723,7 @@ public final class EditorScreen extends Screen {
         if (this.libMotion < 0) {
             this.libMotion = ShapeLibrary.defaultMotion(shape.id());
         }
-        y = chips(left + PAD, y, panelW() - PAD * 2, ShapeLibrary.MOTION_LABELS, this.libMotion, v -> {
+        y = chips(contentLeft(), y, contentW(), ShapeLibrary.MOTION_LABELS, this.libMotion, v -> {
             this.libMotion = v;
             this.rebuildWidgets();
         });
@@ -1037,7 +1054,7 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 表达式页
 
     private void buildExprTab(int left, int top, int x, int y, int w) {
-        this.exprBox = new EditBox(this.font, left + PAD, y, panelW() - PAD * 2, 18,
+        this.exprBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("表达式"));
         this.exprBox.setMaxLength(4096);
         this.exprBox.setValue(EngineParticles.expressionSource() == null
@@ -1054,16 +1071,16 @@ public final class EditorScreen extends Screen {
                 return;
             }
             EngineParticles.applyExpression(src, EngineParticles.expressionStep());
-        }).bounds(left + PAD, y, bw, 20).build());
+        }).bounds(contentLeft(), y, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("清除表达式"), b -> {
             EngineParticles.clearExpression();
             if (this.exprBox != null) {
                 this.exprBox.setValue("");
             }
-        }).bounds(left + PAD + bw + 6, y, bw, 20).build());
+        }).bounds(contentLeft() + bw + 6, y, bw, 20).build());
         y += 26;
 
-        y = chips(left + PAD, y, panelW() - PAD * 2, EXPR_MODE_LABELS,
+        y = chips(contentLeft(), y, contentW(), EXPR_MODE_LABELS,
                 EngineParticles.expressionMode(),
                 v -> {
                     EngineParticles.setExpressionMode(v);
@@ -1095,8 +1112,8 @@ public final class EditorScreen extends Screen {
      * 留在老通道页时一排芯片里一半出自研、一半出老通道，点哪个出什么只能靠记。
      */
     private void buildEffectTab(int left, int y) {
-        int chipX = left + PAD;
-        int chipW = panelW() - PAD * 2;
+        int chipX = contentLeft();
+        int chipW = contentW();
 
         line(chipX, y, "自研引擎（EG）的现成效果：点一下直接出一套");
         y += 12;
@@ -1119,8 +1136,8 @@ public final class EditorScreen extends Screen {
      * 又有自研引擎的配方，谁出什么看不出来。
      */
     private void buildTrackTab(int left, int x, int y, int w) {
-        int chipX = left + PAD;
-        int chipW = panelW() - PAD * 2;
+        int chipX = contentLeft();
+        int chipW = contentW();
 
         line(chipX, y, "老通道（SQ）：位置 = f(t)，与自研引擎各走各的");
         y += 12;
@@ -1152,12 +1169,12 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> {
             String cmd = this.oldBox == null ? "" : this.oldBox.getValue().trim();
             runCommand(cmd);
-        }).bounds(left + PAD, y, bw, 20).build());
+        }).bounds(contentLeft(), y, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> {
             if (this.oldBox != null) {
                 Minecraft.getInstance().keyboardHandler.setClipboard(this.oldBox.getValue());
             }
-        }).bounds(left + PAD + bw + 6, y, bw, 20).build());
+        }).bounds(contentLeft() + bw + 6, y, bw, 20).build());
         y += 26;
 
         line(chipX, y, "下面改任何一样都会重写上面那行；重写之后再手改也行。");
@@ -1266,8 +1283,8 @@ public final class EditorScreen extends Screen {
      * 是两套完全不同的东西，写在同一页里必然被当成同一个功能。
      */
     private void buildMediaTab(int left, int x, int y, int w) {
-        int chipX = left + PAD;
-        int chipW = panelW() - PAD * 2;
+        int chipX = contentLeft();
+        int chipW = contentW();
 
         line(chipX, y, "用自研引擎铺（EG）：图片 / 文字 / 视频点阵");
         y += 12;
@@ -1293,9 +1310,9 @@ public final class EditorScreen extends Screen {
 
         int mw = (w - 6) / 2;
         this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> runCommand(composeMedia()))
-                .bounds(left + PAD, y, mw, 20).build());
+                .bounds(contentLeft(), y, mw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> Minecraft.getInstance()
-                .keyboardHandler.setClipboard(composeMedia())).bounds(left + PAD + mw + 6, y, mw, 20).build());
+                .keyboardHandler.setClipboard(composeMedia())).bounds(contentLeft() + mw + 6, y, mw, 20).build());
         y += 26;
         line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
         y += 12;
@@ -1481,9 +1498,9 @@ public final class EditorScreen extends Screen {
 
     private void buildStoreTab(int left, int top, int x, int y, int w) {
         // 组名：面板铺出来的粒子落在这里，清空/重铺也只碰这一组
-        line(left + PAD, y, "组名：面板铺的粒子落这组，清空只清它，不碰命令方块的。");
+        line(contentLeft(), y, "组名：面板铺的粒子落这组，清空只清它，不碰命令方块的。");
         y += 11;
-        this.groupBox = new EditBox(this.font, left + PAD, y, panelW() - PAD * 2, 18,
+        this.groupBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("组名"));
         this.groupBox.setMaxLength(32);
         this.groupBox.setValue(this.group);
@@ -1499,7 +1516,7 @@ public final class EditorScreen extends Screen {
         // 它必须在该页最上面：底下会被底栏挤出可视区（见 pruneOutOfBand）。
         this.addRenderableWidget(Button.builder(
                 Component.literal(this.boundPos == null ? "应用到此方块（先右键生成器）" : "应用到此方块（自研引擎）"),
-                b -> ClientMessages.info(applyToBlock())).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
+                b -> ClientMessages.info(applyToBlock())).bounds(contentLeft(), y, contentW(), 18).build());
         y += 21;
 
         // 生成坐标：命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
@@ -1514,11 +1531,11 @@ public final class EditorScreen extends Screen {
             runCommand("particlex engine origin " + pos.getX() + " " + (pos.getY() + 1) + " " + pos.getZ());
             ClientMessages.info("原点钉在 " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
                     + "（中心取方块上方 1 格）");
-        }).bounds(left + PAD, y, obw, 18).build());
+        }).bounds(contentLeft(), y, obw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("原点=玩家"), b -> {
             runCommand("particlex engine origin off");
             ClientMessages.info("原点已交回玩家：按站位和朝向算，站哪铺哪。");
-        }).bounds(left + PAD + obw + 6, y, obw, 18).build());
+        }).bounds(contentLeft() + obw + 6, y, obw, 18).build());
         y += 20;
 
         // 两个出口放在最上面。这一页真正要拿走的是这两条指令，其余是调参与备份；
@@ -1534,7 +1551,7 @@ public final class EditorScreen extends Screen {
             if (this.storeBox != null) {
                 this.storeBox.setValue(cmd);
             }
-        }).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
+        }).bounds(contentLeft(), y, contentW(), 18).build());
         y += 21;
 
         // 循环方块用这条：不是「每 tick 重跑一遍」，而是「同一份内容只执行一次、其余时候只续期」。
@@ -1545,11 +1562,11 @@ public final class EditorScreen extends Screen {
             if (this.storeBox != null) {
                 this.storeBox.setValue(cmd);
             }
-        }).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
+        }).bounds(contentLeft(), y, contentW(), 18).build());
         y += 23;
 
         // 预设：名字 + 存/删，下面是现成预设的芯片
-        this.presetBox = new EditBox(this.font, left + PAD, y, panelW() - PAD * 2, 18,
+        this.presetBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("预设名"));
         this.presetBox.setMaxLength(32);
         this.presetBox.setHint(Component.literal("预设名，存/删都用它"));
@@ -1558,26 +1575,26 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(this.presetBox);
         y += ROW_H + 2;
 
-        int halfW = (panelW() - PAD * 2 - 6) / 2;
+        int halfW = (contentW() - 6) / 2;
         this.addRenderableWidget(Button.builder(Component.literal("存为预设"), b -> {
             String name = this.presetBox == null ? "" : this.presetBox.getValue().trim();
             ClientMessages.info(savePreset(name));
-        }).bounds(left + PAD, y, halfW, 20).build());
+        }).bounds(contentLeft(), y, halfW, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("删除预设"), b -> {
             String name = this.presetBox == null ? "" : this.presetBox.getValue().trim();
             ClientMessages.info(deletePreset(name));
-        }).bounds(left + PAD + halfW + 6, y, halfW, 20).build());
+        }).bounds(contentLeft() + halfW + 6, y, halfW, 20).build());
         y += 24;
 
         List<String> presets = PresetStore.names();
         if (presets.isEmpty()) {
-            line(left + PAD, y + 3, "还没有预设：上面输入名字，点「存为预设」");
+            line(contentLeft(), y + 3, "还没有预设：上面输入名字，点「存为预设」");
             y += 14;
         } else {
-            y = presetChips(left + PAD, y, panelW() - PAD * 2, presets);
+            y = presetChips(contentLeft(), y, contentW(), presets);
         }
 
-        this.storeBox = new EditBox(this.font, left + PAD, y, panelW() - PAD * 2, 18,
+        this.storeBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("参数"));
         this.storeBox.setMaxLength(8192);
         this.storeBox.setHint(Component.literal("键=值 一行，可直接粘给别人"));
@@ -1593,13 +1610,13 @@ public final class EditorScreen extends Screen {
             if (this.storeBox != null) {
                 this.storeBox.setValue(this.storeText);
             }
-        }).bounds(left + PAD, y, bw, 18).build());
+        }).bounds(contentLeft(), y, bw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("从框导入"), b -> {
             if (this.storeBox != null) {
                 importParams(this.storeBox.getValue());
                 this.rebuildWidgets();
             }
-        }).bounds(left + PAD + bw + 3, y, bw, 18).build());
+        }).bounds(contentLeft() + bw + 3, y, bw, 18).build());
         // 「复制」必须按当前参数现生成，不能抄框里的旧文本 —— 框里可能是上一次导出留下的，
         // 参数早改了。实测症状：改完形状点复制，粘出来还是原来的星环。
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> {
@@ -1608,17 +1625,17 @@ public final class EditorScreen extends Screen {
                 this.storeBox.setValue(this.storeText);
             }
             Minecraft.getInstance().keyboardHandler.setClipboard(this.storeText);
-        }).bounds(left + PAD + (bw + 3) * 2, y, bw, 18).build());
+        }).bounds(contentLeft() + (bw + 3) * 2, y, bw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
             String text = Minecraft.getInstance().keyboardHandler.getClipboard();
             this.storeText = text;
             if (this.storeBox != null) {
                 this.storeBox.setValue(text);
             }
-        }).bounds(left + PAD + (bw + 3) * 3, y, bw, 18).build());
+        }).bounds(contentLeft() + (bw + 3) * 3, y, bw, 18).build());
         y += 24;
 
-        line(left + PAD, y, "脉冲 = 触发一次；循环+保持开启 = 一直动。别混用。");
+        line(contentLeft(), y, "脉冲 = 触发一次；循环+保持开启 = 一直动。别混用。");
     }
 
     /**
@@ -2316,7 +2333,21 @@ public final class EditorScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         int left = panelLeft();
         int top = panelTop();
-        g.fill(left, top, left + panelW(), top + panelH(), (this.panelAlpha << 24) | 0x101418);
+        int bg = (this.panelAlpha << 24) | 0x101418;
+        if (this.large) {
+            // 三块分开画、中间那块不画 —— 空出来的就是「中间预览」：面板钉在屏幕右边，
+            // 透过这条缝能直接看见粒子，不用为了看一眼先把面板关掉。
+            int railRight = left + railW() + PAD * 2;
+            int colX = contentLeft() - PAD / 2;
+            g.fill(left, top, left + panelW(), top + 30, bg);
+            g.fill(left, top + 30, railRight, top + panelH(), bg);
+            g.fill(colX, top + 30, left + panelW(), top + panelH(), bg);
+            // 两条竖线把缝的边界标出来，否则淡化到头时看不出面板到哪为止
+            g.fill(railRight, top + 30, railRight + 1, top + panelH(), 0x40FFCC66);
+            g.fill(colX, top + 30, colX + 1, top + panelH(), 0x40FFCC66);
+        } else {
+            g.fill(left, top, left + panelW(), top + panelH(), bg);
+        }
         g.outline(left, top, left + panelW(), top + panelH(), 0x60FFCC66);
         // 颜色必须写满 8 位：0xFFCC66 是 0x00FFCC66，alpha=0 等于什么都不画
         g.text(this.font, "粒子面板", left + PAD, top + 6, 0xFFFFCC66);
@@ -2325,7 +2356,8 @@ public final class EditorScreen extends Screen {
                 left + PAD + 62, top + 6, 0xFFA0A6B0);
         // 这一行回答「我现在调的到底是哪套引擎」：两行页签分开了控件，颗数还得当面写出来，
         // 否则老通道那页混着两套计数时，看到的世界里多出来的粒子说不清是谁生的。
-        g.text(this.font, engineCaption(), left + PAD, top + 50, 0xFF8A929E);
+        g.text(this.font, engineCaption(), this.large ? contentLeft() : left + PAD,
+                this.large ? top + 18 : top + 50, 0xFF8A929E);
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
 
@@ -2424,8 +2456,38 @@ public final class EditorScreen extends Screen {
         if (!this.large) {
             return PANEL_W;
         }
-        // 上限 400：再宽下去滑杆的标签与数值离得太远，视线要来回跑
-        return Math.max(PANEL_W, Math.min(this.width - LARGE_MARGIN * 2, 400));
+        // 大窗铺满可用宽度：左边分类、中间留一条能看见世界的缝、右边参数列。
+        // 不能按「三栏最窄需要多宽」去撑 —— GUI 缩放 3 时逻辑宽度只有四百出头，
+        // 撑到六百多会直接溢出屏幕（实测右侧整列被切掉）。所以这里只决定外框，
+        // 分类栏与参数列各自的宽度由 railW()/contentW() 按可用空间算。
+        return Math.min(this.width - LARGE_MARGIN * 2, 980);
+    }
+
+    /** 左侧分类栏宽度：屏幕够宽给 96，窄屏缩到 78，免得把参数列挤没。 */
+    private int railW() {
+        if (!this.large) {
+            return 0;
+        }
+        return this.width >= 700 ? RAIL_W : 78;
+    }
+
+    /** 参数列宽度：屏幕够宽给 COL_W，窄屏按剩余空间缩，下限 240（再窄滑杆标签放不下）。 */
+    private int colW() {
+        if (!this.large) {
+            return panelW() - PAD * 2;
+        }
+        int avail = panelW() - railW() - PAD * 3;
+        return Math.max(240, Math.min(COL_W, avail - 12));
+    }
+
+    /** 参数列的左边。大窗钉在面板右侧，小窗就是面板左边加内边距。 */
+    private int contentLeft() {
+        return this.large ? panelLeft() + panelW() - PAD - colW() : panelLeft() + PAD;
+    }
+
+    /** 参数列可用宽度。大窗固定 COL_W，小窗铺满整个面板。 */
+    private int contentW() {
+        return this.large ? colW() : panelW() - PAD * 2;
     }
 
     private int panelLeft() {
@@ -2456,7 +2518,8 @@ public final class EditorScreen extends Screen {
 
     /** 内容区顶部（两行页签与那行引擎说明下面）。 */
     private int contentTop() {
-        return panelTop() + 62;
+        // 小窗：标题(6) + 两行页签(17/33) + 一条引擎说明(50) = 62；大窗页签挪进左栏，说明挪到标题下
+        return panelTop() + (this.large ? 34 : 62);
     }
 
     /** 内容区可用高度：扣掉两行页签 + 引擎说明行与底部按钮那一行。 */
