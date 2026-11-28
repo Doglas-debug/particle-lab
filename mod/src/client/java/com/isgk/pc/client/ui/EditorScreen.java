@@ -927,8 +927,8 @@ public final class EditorScreen extends Screen {
         // 现成效果放在最上面：这一页内容长，放底下会被 contentBottom 截掉、点了也点不到。
         line(chipX, y, "现成效果：点一下直接出一套（engine recipe）");
         y += 12;
-        y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runCommand("engine recipe " + RECIPE_NAMES[i]));
-        y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1, i -> runCommand("engine reset"));
+        y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runRecipeNow(RECIPE_NAMES[i]));
+        y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1, i -> runCommand("particlex engine reset"));
         y += 2;
 
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
@@ -1117,15 +1117,24 @@ public final class EditorScreen extends Screen {
 
     private static final String[] MEDIA_KIND_LABELS = {"图片", "文字"};
 
-    /** 拼出这条铺图/铺字命令（不带前导斜杠，发送时 runCommand 会剥）。 */
+    /**
+     * 点一下现成效果芯片。**必须带 particlex 前缀**：{@code runCommand} 不走聊天栏那条
+     * 会补前缀的路径，直接把字符串交给指令派发器，少了前缀会被当成一个叫 engine 的顶层命令，
+     * 不存在 → 什么都不发生，连报错都没有（这是 2026-11-28 用户点了没反应的原因）。
+     */
+    public static void runRecipeNow(String name) {
+        runCommand("particlex engine recipe " + name);
+    }
+
+    /** 拼出这条铺图/铺字命令（带 particlex 前缀，复制出去能直接粘）。 */
     private String composeMedia() {
         String arg = this.mediaArg == null ? "" : this.mediaArg.trim();
         String tail = " " + trim(this.mediaScaling) + " " + trim(this.mediaDpb);
         if (this.mediaKind == 0) {
-            return "engine image " + arg + tail;
+            return "particlex engine image " + arg + tail;
         }
         // 文字里有空格就必须带引号，否则后半截会被当成缩放参数
-        return "engine text \"" + arg.replace("\"", "") + "\"" + tail;
+        return "particlex engine text \"" + arg.replace("\"", "") + "\"" + tail;
     }
 
     /**
@@ -1998,7 +2007,7 @@ public final class EditorScreen extends Screen {
     // ================================================================ 指令
 
     /** 执行一条玩家也能敲的命令。第三参 null = 跳过多人服确认窗（与命令方块那条路一致）。 */
-    private static void runCommand(String raw) {
+    static void runCommand(String raw) {
         String cmd = raw == null ? "" : raw.trim();
         while (cmd.startsWith("/")) {
             cmd = cmd.substring(1).trim();

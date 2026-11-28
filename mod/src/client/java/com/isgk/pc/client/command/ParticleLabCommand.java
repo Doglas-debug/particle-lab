@@ -411,6 +411,15 @@ public final class ParticleLabCommand {
                     ClientMessages.info(EditorScreen.widgetSummary());
                     return 1;
                 }))
+                .then(ClientCommands.literal("recipe")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "name");
+                                    EditorScreen.runRecipeNow(name);
+                                    ClientMessages.info("面板路径：已点「" + name
+                                            + "」那颗芯片（与真的点一下走同一条代码）。");
+                                    return 1;
+                                })))
                 .then(ClientCommands.literal("at")
                         .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
@@ -2381,9 +2390,17 @@ public final class ParticleLabCommand {
     private static LiteralArgumentBuilder<FabricClientCommandSource> engineMedia(String name) {
         boolean text = "text".equals(name);
         String source = text ? "content" : "path";
+        RequiredArgumentBuilder<FabricClientCommandSource, String> flipArg =
+                ClientCommands.argument("flip", StringArgumentType.word())
+                        .executes(ctx -> spawnEngineMedia(ctx, text));
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> rotateArg =
+                ClientCommands.argument("rotate", DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 0.0))
+                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .then(flipArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> dpbArg =
                 ClientCommands.argument("dpb", DefaultedArgumentType.DoubleArg.of(0.2, 64.0, 4.0))
-                        .executes(ctx -> spawnEngineMedia(ctx, text));
+                        .executes(ctx -> spawnEngineMedia(ctx, text))
+                        .then(rotateArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> scalingArg =
                 ClientCommands.argument("scaling", DefaultedArgumentType.DoubleArg.of(0.02, 8.0, 0.5))
                         .executes(ctx -> spawnEngineMedia(ctx, text))
@@ -2395,9 +2412,9 @@ public final class ParticleLabCommand {
         return ClientCommands.literal(name)
                 .executes(ctx -> {
                     ClientMessages.warn(text
-                            ? "用法：engine text \"文字\" [缩放] [每格几颗]，文字会先画成位图再铺点。"
-                            : "用法：engine image <文件名> [缩放] [每格几颗]，图片放 "
-                                    + ImageUtil.IMAGE_DIR.getPath() + " 下。");
+                            ? "用法：engine text \"文字\" [缩放] [每格几颗] [平面内转角] [翻转]，文字会先画成位图再铺点。"
+                            : "用法：engine image <文件名> [缩放] [每格几颗] [平面内转角] [翻转]，图片放 "
+                                    + ImageUtil.IMAGE_DIR.getPath() + " 下。翻转写 h 左右翻 / v 上下翻。");
                     return 0;
                 })
                 .then(sourceArg);
@@ -2408,11 +2425,14 @@ public final class ParticleLabCommand {
         String source = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, text ? "content" : "path");
         double scaling = DefaultedArgumentType.DoubleArg.get(ctx, "scaling", 0.5);
         double dpb = DefaultedArgumentType.DoubleArg.get(ctx, "dpb", 4.0);
+        double rotate = DefaultedArgumentType.DoubleArg.get(ctx, "rotate", 0.0);
+        int flip = flipCode(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "flip"));
         if (source == null || source.isEmpty()) {
             ClientMessages.warn(text ? "要铺什么字？engine text \"文字\"。" : "要给个图片文件名。");
             return 0;
         }
-        return text ? spawnEngineText(source, scaling, dpb) : spawnEngineImage(source, scaling, dpb);
+        return text ? spawnEngineText(source, scaling, dpb, rotate, flip)
+                : spawnEngineImage(source, scaling, dpb, rotate, flip);
     }
 
     /**
@@ -2422,7 +2442,7 @@ public final class ParticleLabCommand {
      * 成品在世界里多大：宽度 ≈ 图片宽 × 缩放 ÷ dpb 格。默认 0.5 / 4 对 16×16 的图标是 2 格宽，
      * 站在三五格外看得清；想要一面墙就调大缩放。
      */
-    private static int spawnEngineImage(String path, double scaling, double dpb) {
+    private static int spawnEngineImage(String path, double scaling, double dpb, double rotate, int flip) {
         BufferedImage source;
         try {
             source = ImageUtil.readImage(path, scaling, true);
@@ -2431,17 +2451,17 @@ public final class ParticleLabCommand {
                     + "（放到 " + ImageUtil.IMAGE_DIR.getPath() + " 下再试）");
             return 0;
         }
-        return spawnEngineBitmap(source, path, scaling, dpb);
+        return spawnEngineBitmap(source, path, scaling, dpb, rotate, flip);
     }
 
     /** {@code engine text}：先把文字画成位图，再走同一条铺点路径。 */
-    private static int spawnEngineText(String content, double scaling, double dpb) {
+    private static int spawnEngineText(String content, double scaling, double dpb, double rotate, int flip) {
         if (content == null || content.isEmpty()) {
             ClientMessages.warn("要铺什么字？engine text <文字>。");
             return 0;
         }
         BufferedImage source = TextRenderer.toImage(content, scaling);
-        return spawnEngineBitmap(source, content, scaling, dpb);
+        return spawnEngineBitmap(source, content, scaling, dpb, rotate, flip);
     }
 
     /**
@@ -2450,7 +2470,8 @@ public final class ParticleLabCommand {
      * <p>{@code spacing = 1/dpb}：dpb 是「每格几颗」，所以相邻像素间隔 1/dpb 格。
      * 与老通道的 {@code offset = (col,row)/dpb} 是同一个口径，参数互抄不会错位。
      */
-    private static int spawnEngineBitmap(BufferedImage source, String label, double scaling, double dpb) {
+    private static int spawnEngineBitmap(BufferedImage source, String label, double scaling, double dpb,
+                                         double rotate, int flip) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             ClientMessages.warn("不在世界里，没法生成。");
@@ -2463,7 +2484,7 @@ public final class ParticleLabCommand {
         Vec3 center = spawnCenter(mc, Math.max(1.0, 4.0 / dpb));
         double spacing = 1.0 / dpb;
         int spawned = EngineParticles.spawnImage(mc.level, center, source, spacing, 16384,
-                EngineParticles.MODE_BILLBOARD, 1.6, EngineParticle.LIGHT_FULL);
+                EngineParticles.MODE_BILLBOARD, 1.6, EngineParticle.LIGHT_FULL, rotate, flip);
         if (spawned == 0) {
             ClientMessages.warn(label + " 里没有不透明的像素，所以没有铺出任何粒子。");
             return 0;
@@ -2474,6 +2495,20 @@ public final class ParticleLabCommand {
             ClientMessages.warn("已经到 16384 颗上限，剩下的像素没有铺。把缩放调小或每格几颗调大。");
         }
         return spawned;
+    }
+
+    /** 翻转写法：h 左右翻、v 上下翻，其它（含没写）都不翻。 */
+    private static int flipCode(String name) {
+        if (name == null) {
+            return 0;
+        }
+        if ("h".equalsIgnoreCase(name) || "horizontally".equalsIgnoreCase(name)) {
+            return 1;
+        }
+        if ("v".equalsIgnoreCase(name) || "vertical".equalsIgnoreCase(name)) {
+            return 2;
+        }
+        return 0;
     }
 
     private static int spawnPrim(String kind, int count, double sizeScale) {

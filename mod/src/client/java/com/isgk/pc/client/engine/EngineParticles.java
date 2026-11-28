@@ -1538,6 +1538,16 @@ public final class EngineParticles {
      */
     public static int spawnImage(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
                                  double spacing, int maxCount, int mode, double sizeScale, int lightMode) {
+        return spawnImage(level, center, image, spacing, maxCount, mode, sizeScale, lightMode, 0.0, 0);
+    }
+
+    /**
+     * 铺一张图。{@code rotateDeg} 是在图所在平面里转（不是换平面，换平面用 orient）；
+     * {@code flip} 0 不翻 / 1 左右翻 / 2 上下翻 —— 与老通道 image 的 flip 同义。
+     */
+    public static int spawnImage(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
+                                 double spacing, int maxCount, int mode, double sizeScale, int lightMode,
+                                 double rotateDeg, int flip) {
         if (image == null) {
             return 0;
         }
@@ -1562,6 +1572,20 @@ public final class EngineParticles {
                 double u = (col - halfW) * spacing;
                 // 图像 row 向下增长、世界 Y 向上，不减这一下整张图是倒的
                 double v = -(row - halfH) * spacing;
+                if (flip == 1) {
+                    u = -u;
+                } else if (flip == 2) {
+                    v = -v;
+                }
+                if (rotateDeg != 0.0) {
+                    double r = Math.toRadians(rotateDeg);
+                    double cs = Math.cos(r);
+                    double sn = Math.sin(r);
+                    double ru = u * cs - v * sn;
+                    double rv = u * sn + v * cs;
+                    u = ru;
+                    v = rv;
+                }
                 double wx = center.x + basis[0] * u + basis[3] * v;
                 double wy = center.y + basis[1] * u + basis[4] * v;
                 double wz = center.z + basis[2] * u + basis[5] * v;
