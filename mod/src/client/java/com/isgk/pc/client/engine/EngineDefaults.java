@@ -46,6 +46,51 @@ public final class EngineDefaults {
     }
 
     /**
+     * 反过来：把引擎当前的默认值抄回面板。
+     *
+     * <p>给「现成效果」用 —— 一条配方发出去的是 {@code engine} 子命令，改的是引擎的默认值，
+     * 面板那份 {@link EngineParams} 并不知道。不抄回来的话，点完效果滑杆还停在旧位置，
+     * 看着像「效果和滑杆对不上」。抄完再重建控件，滑杆显示的就是场上跑的那一份。
+     *
+     * <p>只抄面板有的那些键（渲染外观里的 sprite / atten / trail / collide 不在面板参数里，
+     * 由「外观」页另管）。
+     */
+    public static void pull(EngineParams p) {
+        EngineParticles.Defaults d = EngineParticles.captureDefaults();
+        p.breathe = d.breatheAmplitude();
+        p.pulse = d.pulseAmplitude();
+        p.pulseSpeed = d.pulseSpeed();
+        // spin 在面板里是「度/秒」，引擎里是「弧度/tick」：setSpinSpeed 那一侧是 /20，这里乘回来
+        p.spin = Math.toDegrees(d.spinSpeed() * 20.0);
+        p.axisX = d.spinAxisX();
+        p.axisY = d.spinAxisY();
+        p.axisZ = d.spinAxisZ();
+        p.orientFixed = d.orientFixed();
+        p.orientX = d.orientX();
+        p.orientY = d.orientY();
+        p.orientZ = d.orientZ();
+        p.lifeTicks = d.defLifeTicks();
+        p.lifeFadeIn = d.defLifeFadeIn();
+        p.lifeFadeOut = d.defLifeFadeOut();
+        p.lifeStart = d.defLifeStart();
+        p.lifeEnd = d.defLifeEnd();
+        p.gravity = d.defGravity();
+        p.drag = d.defDrag();
+        p.waveAccel = d.defWaveAccel();
+        p.waveSpeed = d.defWaveSpeed();
+        p.vortexStrength = d.defVortexStrength();
+        p.vortexRadius = d.defVortexRadius();
+        p.attract = d.defAttractStrength();
+        p.capture = d.attractorCapture();
+        p.expression = d.expressionSource() == null ? "" : d.expressionSource();
+        p.expressionMode = d.expressionMode();
+        p.expressionStep = d.expressionStep();
+        p.luminance = d.targetLuminance();
+        p.hue = d.tintHue();
+        p.sat = d.tintSat();
+    }
+
+    /**
      * 把一份参数写进引擎：默认值（之后生成的继承）和当前组里在场的粒子各写一遍。
      * 要在 {@link #scope} 里调，当前组要先设好。
      *

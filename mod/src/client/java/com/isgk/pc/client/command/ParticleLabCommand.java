@@ -1721,6 +1721,8 @@ public final class ParticleLabCommand {
         }
         ClientMessages.info("效果 " + name + "：依次发出 " + ran + "/" + (recipe.length - 2)
                 + " 条，若其中有报错会在上面单独显示。");
+        // 配方改的是引擎默认值，面板那份参数还停在旧位置 —— 抄回来，滑杆显示的才是场上跑的
+        EditorScreen.adoptEngineDefaults();
         return ran;
     }
 

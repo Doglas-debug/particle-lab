@@ -2314,7 +2314,13 @@ public final class EditorScreen extends Screen {
     private void syncParams() {
         // 哪一页就盯哪一套：老通道页的参数行在 exportParams() 里看不到（那是自研引擎那一行），
         // 只比它的话，在「轨迹」「库」页拖滑杆永远不算「改过」，绑着的 ColorBlock 方块一动不动。
-        String now = this.onOldEngine() ? "sq|" + this.blockCommandFor(true) : this.exportParams();
+        // 没绑方块时没有写回目标，签名只用来判断「改过没有」：用不带坐标的那份，别去读 boundPos
+        String now;
+        if (this.onOldEngine()) {
+            now = "sq|" + (this.boundPos != null ? this.blockCommandFor(true) : this.composeOld());
+        } else {
+            now = this.exportParams();
+        }
         if (!now.equals(this.syncedParams)) {
             this.syncedParams = now;
             this.dirtySince = System.currentTimeMillis();
@@ -2757,6 +2763,25 @@ public final class EditorScreen extends Screen {
      * 都看不到这次改动。以前滑杆是直接写引擎默认值的，于是关掉面板重开、换一份预设，
      * 改的都是同一个世界变量。
      */
+    /**
+     * 面板开着时被 {@code /particlex engine recipe …} 改了引擎默认值：把那份抄回面板。
+     *
+     * <p>没有面板就什么都不做 —— 配方在聊天栏里直接敲的时候，本来也没有滑杆要同步。
+     */
+    public static void adoptEngineDefaults() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui.screen() instanceof EditorScreen screen) {
+            screen.pullEngineDefaults();
+        }
+    }
+
+    /** 抄回之后重建控件，让滑杆的初值就是新值（滑杆只在建的时候读一次字段）。 */
+    private void pullEngineDefaults() {
+        EngineDefaults.pull(this.params);
+        this.rebuildWidgets();
+        ClientMessages.info("面板参数已同步为这条效果的状态（滑杆显示的就是场上跑的那份）");
+    }
+
     private void touchEngine() {
         if (this.minecraft == null || this.minecraft.level == null) {
             return;
