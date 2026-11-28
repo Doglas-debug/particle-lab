@@ -759,7 +759,7 @@ public final class EditorScreen extends Screen {
      * 「库」页：网页编辑器那十八种形状，每种带自己的参数。
      *
      * <p>它发的是<b>老通道</b>的 {@code particlex parameter} 指令（ColorBlock 引擎），
-     * 不是自研引擎的 {@code engine shape}：网页那边能调出来什么，这里就该铺出什么。
+     * 不是自研引擎那套七种几何：网页那边能调出来什么，这里就该铺出什么。
      * 一条 {@code parameter} 指令按 t 采样出一整片静态形状，所以铺一次是一帧成形，不吃每帧开销。
      */
     private void buildLibTab(int left, int x, int y, int w) {
