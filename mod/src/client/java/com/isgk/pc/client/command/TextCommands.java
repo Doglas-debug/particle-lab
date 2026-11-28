@@ -88,7 +88,7 @@ final class TextCommands {
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
+        spec.group = ParticleRunner.pickGroup(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group"));
         ParticleRunner.run(spec, "text");
         return 1;
     }

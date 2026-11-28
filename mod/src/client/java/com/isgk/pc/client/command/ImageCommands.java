@@ -176,7 +176,7 @@ final class ImageCommands {
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
+        spec.group = ParticleRunner.pickGroup(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group"));
 
         if (has(ctx, "attr")) {
             spec.attrExpression = StringArgumentType.getString(ctx, "attr");

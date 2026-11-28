@@ -1,5 +1,6 @@
 package com.isgk.pc.client;
 
+import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.engine.EngineParticles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -114,7 +115,9 @@ public final class LeaseRegistry {
         }
 
         // 新租约 / 内容变了 / 红石又触发了一次：整组重铺。
+        // 老通道那批不是引擎粒子，清组对它是空操作，得单独按组删一次。
         EngineParticles.clearGroup(group);
+        ParticleRunner.removeGroup(group, null, null);
         runIn(group, command);
         LEASES.put(id, new Lease(command, version, hasLife(command), now + TTL_TICKS));
     }
@@ -143,6 +146,7 @@ public final class LeaseRegistry {
         for (String id : expired) {
             LEASES.remove(id);
             EngineParticles.clearGroup(groupOf(id));
+            ParticleRunner.removeGroup(groupOf(id), null, null);
             expiredCount++;
         }
         // 带生命周期的效果会自己死光：死了要能再长一轮，否则「一次性」的配置摆在那里
@@ -214,6 +218,7 @@ public final class LeaseRegistry {
         int groups = 0;
         for (String id : new ArrayList<>(LEASES.keySet())) {
             EngineParticles.clearGroup(groupOf(id));
+            ParticleRunner.removeGroup(groupOf(id), null, null);
             groups++;
         }
         LEASES.clear();
@@ -242,11 +247,14 @@ public final class LeaseRegistry {
      */
     private static void runIn(String group, String command) {
         String previous = EngineParticles.currentGroup();
+        String previousOld = ParticleRunner.activeGroup();
         EngineParticles.setCurrentGroup(group);
+        ParticleRunner.setActiveGroup(group);
         try {
             CommandBridgeClient.execute(command);
         } finally {
             EngineParticles.setCurrentGroup(previous);
+            ParticleRunner.setActiveGroup(previousOld);
         }
     }
 }

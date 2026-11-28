@@ -45,6 +45,15 @@ public final class ParticleRunner {
     /** 分组名 → 粒子。与原版 GroupUtil 同构。 */
     private static final Map<String, List<Particle>> GROUPS = new HashMap<>();
 
+    /**
+     * 当前正在为哪个租约铺点 —— 由 {@link com.isgk.pc.client.LeaseRegistry} 在执行租约指令前设。
+     *
+     * <p>只在「命令没自己写组名」时兜底：有 {@code group} 参数的照旧用玩家的。
+     * 这样生成器方块写进来的老通道命令不用改一个字符就能被自己的租约组管住，
+     * 拆方块 / 红石重触发时清得掉，也不会波及别的方块。
+     */
+    private static String activeGroup;
+
     private ParticleRunner() {
     }
 
@@ -534,8 +543,33 @@ public final class ParticleRunner {
 
     // ------------------------------------------------------------------ 分组与清理
 
+    /** 当前租约组（没有租约在执行时是 {@code null}）。 */
+    public static String activeGroup() {
+        return activeGroup;
+    }
+
+    /** 只给 {@link com.isgk.pc.client.LeaseRegistry} 用：设当前租约组。 */
+    public static void setActiveGroup(String group) {
+        activeGroup = group;
+    }
+
+    /**
+     * 定组名：命令写了就用命令的，没写就退回当前租约组。
+     *
+     * <p>异步铺点（图像/文字/视频首帧是在后续 tick 才 spawn 的）必须在<b>解析指令那一刻</b>
+     * 就把组名记进 {@code ParticleSpec}，否则等到真铺点时「当前租约」早还原了，
+     * 这一批就永远不在任何组里 —— 表现是拆掉方块粒子还在。
+     */
+    public static String pickGroup(String group) {
+        if (group == null || group.equals("null") || group.isBlank()) {
+            return activeGroup;
+        }
+        return group;
+    }
+
     /** 按 {@code |} 拆分成多个组名。原版用 {@code group.split("|")}（正则，会把空串也切开）。 */
     private static void addToGroup(String group, Particle particle) {
+        group = pickGroup(group);
         if (group == null || group.equals("null")) {
             return;
         }

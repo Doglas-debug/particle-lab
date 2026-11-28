@@ -230,7 +230,7 @@ public final class ParticleLabCommand {
         spec.cpt = DefaultedArgumentType.IntArg.get(ctx, "cpt", tick ? 10 : 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = group;
+        spec.group = ParticleRunner.pickGroup(group);
         ParticleRunner.run(spec, "custom-parameter");
         return 1;
     }
@@ -288,7 +288,7 @@ public final class ParticleLabCommand {
         spec.count = DefaultedArgumentType.IntArg.get(ctx, "count", 1);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = group;
+        spec.group = ParticleRunner.pickGroup(group);
         ParticleRunner.run(spec, "custom-normal");
         return 1;
     }
@@ -350,7 +350,7 @@ public final class ParticleLabCommand {
         spec.step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 0.1);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = group;
+        spec.group = ParticleRunner.pickGroup(group);
         ParticleRunner.run(spec, "custom-conditional");
         return 1;
     }
@@ -2899,7 +2899,7 @@ public final class ParticleLabCommand {
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
+        spec.group = ParticleRunner.pickGroup(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group"));
         ParticleRunner.run(spec, "normal");
         return 1;
     }
@@ -2970,7 +2970,7 @@ public final class ParticleLabCommand {
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
+        spec.group = ParticleRunner.pickGroup(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group"));
         ParticleRunner.run(spec, "conditional");
         return 1;
     }
@@ -3072,7 +3072,7 @@ public final class ParticleLabCommand {
         spec.age = DefaultedArgumentType.IntArg.get(ctx, "age", 0);
         spec.speedExpression = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "speedExpression");
         spec.speedStep = DefaultedArgumentType.DoubleArg.get(ctx, "speedStep", 1.0);
-        spec.group = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group");
+        spec.group = ParticleRunner.pickGroup(DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "group"));
         ParticleRunner.run(spec, "parameter");
         return 1;
     }
