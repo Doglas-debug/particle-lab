@@ -2312,7 +2312,9 @@ public final class EditorScreen extends Screen {
     }
 
     private void syncParams() {
-        String now = this.exportParams();
+        // 哪一页就盯哪一套：老通道页的参数行在 exportParams() 里看不到（那是自研引擎那一行），
+        // 只比它的话，在「轨迹」「库」页拖滑杆永远不算「改过」，绑着的 ColorBlock 方块一动不动。
+        String now = this.onOldEngine() ? "sq|" + this.blockCommandFor(true) : this.exportParams();
         if (!now.equals(this.syncedParams)) {
             this.syncedParams = now;
             this.dirtySince = System.currentTimeMillis();
@@ -2339,8 +2341,9 @@ public final class EditorScreen extends Screen {
      */
     private void flushParams(String params) {
         if (this.boundPos == null) {
-            this.lastPanel = params;
-            PresetStore.saveLastPanel(params);
+            // 落盘的永远是自研引擎那一行：老通道的指令带坐标，换地方就过期，存了也没法回放
+            this.lastPanel = this.exportParams();
+            PresetStore.saveLastPanel(this.lastPanel);
             return;
         }
         boolean old = this.onOldEngine();
@@ -3676,6 +3679,9 @@ public final class EditorScreen extends Screen {
         if (name == null || name.isBlank()) {
             return "先在上面填个预设名。";
         }
+        if (screen.onOldEngine()) {
+            return "「轨迹」「库」页是老通道，没有参数预设；用「复制」取指令，或切到自研页再存。";
+        }
         boolean existed = PresetStore.save(name, screen.exportParams());
         return (existed ? "已覆盖预设 " : "已存预设 ") + name + "（" + PresetStore.names().size() + " 个）";
     }
@@ -3696,6 +3702,9 @@ public final class EditorScreen extends Screen {
         EditorScreen screen = open();
         if (screen == null) {
             return "面板没开（先 /particlex panel）。";
+        }
+        if (screen.onOldEngine()) {
+            return "「轨迹」「库」页是老通道，读不了参数预设；切到自研页再取。";
         }
         String params = PresetStore.load().get(name);
         if (params == null) {
