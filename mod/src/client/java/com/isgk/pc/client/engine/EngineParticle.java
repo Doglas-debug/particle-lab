@@ -94,6 +94,14 @@ public class EngineParticle extends Particle {
     /** 色相旋转（度，-180..180）与饱和度倍率（0..2），由 {@code /particlex engine color} 设置。 */
     private float tintHue = 0.0f;
     private float tintSat = 1.0f;
+    /**
+     * 表达式按哪种方式用（0 速度增量 / 1 位置偏移 / 2 绝对位置）。每颗粒子自己存一份。
+     *
+     * <p>以前每帧去读引擎的全局开关，两头都不对：面板给一份效果切到「位置偏移」，场上别的效果的
+     * 表达式也跟着变；而 {@code EngineDefaults.scope} 出来时把全局值还原，这份效果自己又失效了。
+     * 全局值现在只管「之后新生成的继承什么」。
+     */
+    private int exprMode = 0;
 
     /** 图集上的 UV 矩形。原版每颗 quad 都是同一个 sprite，我们保留逐颗独立。 */
     private float u0 = 0.0f;
@@ -123,6 +131,7 @@ public class EngineParticle extends Particle {
         // 色调同理：构造器里继承全局设置，后面 setColor 会按它重算一次。
         this.tintHue = EngineParticles.tintHue();
         this.tintSat = EngineParticles.tintSaturation();
+        this.exprMode = EngineParticles.expressionMode();
         this.mode = mode;
         this.size = 0.06f;
         // 无限寿命：验证要给粒子稳定停在视野里，`Particle.tick` 里 age>=lifetime 会 remove()
@@ -471,7 +480,7 @@ public class EngineParticle extends Particle {
         if (data.friction != this.dragNow()) {
             this.exprFriction = Math.max(0.0, Math.min(1.0, data.friction));
         }
-        int exprMode = EngineParticles.expressionMode();
+        int exprMode = this.exprMode;
         if (exprMode != 0) {
             // 必须先比种子：只写 vx 的表达式不会碰 x/y/z，那时它们还是种子值，
             // 当成位置用就等于把 off 再加一遍（粒子每 tick 越跑越远）。
@@ -546,6 +555,15 @@ public class EngineParticle extends Particle {
             this.clearExprOffset();
             this.clearExprPhysics();
         }
+    }
+
+    /** 换表达式的用法。由 {@code EngineParticles.setExpressionMode} 逐颗调，只动当前组的粒子。 */
+    public void setExprMode(int mode) {
+        this.exprMode = mode;
+    }
+
+    public int exprMode() {
+        return this.exprMode;
     }
 
     /** 清掉位置函数留下的位移（换模式、摘表达式时用，否则粒子会停在上一条轨迹的终点）。 */

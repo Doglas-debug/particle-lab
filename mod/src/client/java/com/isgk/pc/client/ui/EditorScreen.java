@@ -3,8 +3,10 @@ package com.isgk.pc.client.ui;
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
+import com.isgk.pc.client.engine.EngineDefaults;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
+import com.isgk.pc.client.engine.EngineParams;
 import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.engine.ShapeLibrary;
 import com.isgk.pc.client.engine.EngineSprite;
@@ -241,6 +243,10 @@ public final class EditorScreen extends Screen {
     private double sizeScale = 3.0;
     private int modeIndex = EngineParticles.MODE_BILLBOARD;
     private int lightIndex = EngineParticle.LIGHT_FULL;
+    /** 面板自己的引擎参数。滑杆读写这里，不再直接读写引擎的世界默认值。 */
+    private final EngineParams params = new EngineParams();
+    /** 上一次自研预览铺在哪。引力和涡流以它为心，不用再去动玩家的视角。 */
+    private Vec3 previewCenter;
 
     // ---------------------------------------------------------------- 控件引用
 
@@ -489,10 +495,9 @@ public final class EditorScreen extends Screen {
                 .bounds(contentLeft(), by, bw, 20).build();
         spawnButton.active = canSpawn;
         this.addRenderableWidget(spawnButton);
-        this.addRenderableWidget(Button.builder(Component.literal("清空本组"), b -> {
-            int n = EngineParticles.clearGroup(this.group);
-            ClientMessages.info("已清空组 " + this.group + "：" + n + " 颗（其他组不动）");
-        }).bounds(contentLeft() + bw + 3, by, bw, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("清空本组"), b ->
+                        ClientMessages.info(clearOwnGroup()))
+                .bounds(contentLeft() + bw + 3, by, bw, 20).build());
         // 大窗 / 小窗：整屏调参，或者缩到右边一角边看粒子边调
         this.addRenderableWidget(Button.builder(Component.literal(this.large ? "小窗" : "大窗"), b -> {
             this.large = !this.large;
@@ -606,15 +611,24 @@ public final class EditorScreen extends Screen {
         y = this.lightRow(x, y, w);
 
         y = startGrid(x, y, w);
-        y = slider(x, y, w, "breathe", "呼吸", 0.0, 0.5, EngineParticles.breatheAmplitude(),
+        y = slider(x, y, w, "breathe", "呼吸", 0.0, 0.5, this.params.breathe,
                 v -> String.format("%.3f", v),
-                v -> EngineParticles.applyBreatheAmplitude((float) v));
-        y = slider(x, y, w, "pulse", "脉动", 0.0, 0.60, EngineParticles.pulseAmplitude(),
+                v -> {
+                    this.params.breathe = (float) v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "pulse", "脉动", 0.0, 0.60, this.params.pulse,
                 v -> String.format("%.3f", v),
-                v -> EngineParticles.applyPulse((float) v, EngineParticles.pulseSpeed()));
-        y = slider(x, y, w, "spin", "自转", -3000, 3000, Math.toDegrees(EngineParticles.spinSpeed()) * 20,
+                v -> {
+                    this.params.pulse = (float) v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "spin", "自转", -3000, 3000, this.params.spin,
                 v -> String.format("%.0f°/s", v),
-                v -> EngineParticles.applySpinSpeed(Math.toRadians(v) / 20.0));
+                v -> {
+                    this.params.spin = v;
+                    this.touchEngine();
+                });
         // 必须接返回值：endGrid() 返回的是「网格之后的第一行」。不接的话 y 还停在
         // 自转那一行的行首，紧跟着的轴芯片会精确地画在自转滑杆上面 —— 滑杆被盖住，
         // 点也点不到（控件还在，只是被压着）。
@@ -624,20 +638,28 @@ public final class EditorScreen extends Screen {
         // 自带「朝镜头」的基，不受这里影响 —— 它们本来就该正对视野。
         y = chips(chipX, y, chipW, AXIS_LABELS, axisIndex(), v -> {
             double[] a = AXIS_PRESETS[v];
-            EngineParticles.setSpinAxis(a[0], a[1], a[2]);
+            this.params.axisX = a[0];
+            this.params.axisY = a[1];
+            this.params.axisZ = a[2];
+            this.touchEngine();
             this.rebuildWidgets();
         });
 
         // 朝向：平面图形（环带/心形/三角/心3d…）贴在哪个平面上。
         // 自转轴管「绕自己转」，朝向管「立在哪儿」—— 想让环带像传送门那样立着不动，
         // 用这里的「竖 Z」；「跟视线」是默认，永远正对玩家。
-        // 和引擎里的 orient 一样，只影响之后生成的形状（位置在生成时就定了）。
+        // 朝向只在生成时起作用：点完芯片要再「铺 / 重铺」才看得到。
         y = chips(chipX, y, chipW, ORIENT_LABELS, orientIndex(), v -> {
             double[] o = ORIENT_PRESETS[v];
-            EngineParticles.setOrient(o[0], o[1], o[2]);
+            this.params.orientFixed = Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) > 1.0e-9;
+            this.params.orientX = o[0];
+            this.params.orientY = o[1];
+            this.params.orientZ = this.params.orientFixed ? o[2] : 1.0;
+            this.touchEngine();
             this.rebuildWidgets();
         });
 
+        // 四维转速是全世界的设置（所有四维形体共用一组转角），不进面板参数，直接读写引擎。
         y = startGrid(x, y, w);
         y = slider(x, y, w, "rot4d", "四维转速", 0.0, 300.0, EngineParticles.rot4dSpeedMul() * 100.0,
                 v -> String.format("%.0f%%", v),
@@ -781,10 +803,10 @@ public final class EditorScreen extends Screen {
     private static final String[] AXIS_LABELS = {"Y 轴", "X 轴", "Z 轴", "斜轴"};
 
     /** 当前轴落在哪个预设上（点积 > 0.999）；不在任何一个上返回 -1，四个芯片就都不带 ▶。 */
-    private static int axisIndex() {
-        double ax = EngineParticles.spinAxisX();
-        double ay = EngineParticles.spinAxisY();
-        double az = EngineParticles.spinAxisZ();
+    private int axisIndex() {
+        double ax = this.params.axisX;
+        double ay = this.params.axisY;
+        double az = this.params.axisZ;
         for (int i = 0; i < AXIS_PRESETS.length; i++) {
             double[] a = AXIS_PRESETS[i];
             double len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
@@ -800,11 +822,11 @@ public final class EditorScreen extends Screen {
     private static final String[] ORIENT_LABELS = {"跟视线", "竖 Z", "竖 X", "平躺"};
 
     /** 当前朝向落在哪个预设上；跟随视线返回 0，钉了别的方向返回 -1。 */
-    private static int orientIndex() {
-        if (!EngineParticles.orientFixed()) {
+    private int orientIndex() {
+        if (!this.params.orientFixed) {
             return 0;
         }
-        double[] o = EngineParticles.orientAxis();
+        double[] o = {this.params.orientX, this.params.orientY, this.params.orientZ};
         for (int i = 1; i < ORIENT_PRESETS.length; i++) {
             double[] p = ORIENT_PRESETS[i];
             double len = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
@@ -817,12 +839,11 @@ public final class EditorScreen extends Screen {
 
     /** 面板上「生命周期」滑杆的当前值（秒）；不朽时显示 0。 */
     private double lifeSeconds() {
-        int ticks = EngineParticles.defaultLifeTicks();
-        return ticks <= 0 ? 0.0 : ticks / 20.0;
+        return this.params.lifeTicks <= 0 ? 0.0 : this.params.lifeTicks / 20.0;
     }
 
     /**
-     * 把「生命周期（秒）」翻译成引擎参数并立刻生效。
+     * 把「生命周期（秒）」翻译成寿命参数并推给预览。
      *
      * <p>淡入 / 淡出按比例派生（前 10% 淡入、后 20% 淡出、尺寸 1.0 → 0.35），
      * 面板只放一根滑杆 —— 四个独立量塞进两列网格会挤掉自转那一行，而
@@ -830,13 +851,19 @@ public final class EditorScreen extends Screen {
      */
     private void applyLifeSeconds(double seconds) {
         if (seconds <= 0.0) {
-            EngineParticles.applyLife(-1, 0.0f, 0.0f, 1.0f, 1.0f,
-                    com.isgk.pc.client.engine.EngineParticle.CURVE_LINEAR);
+            this.params.lifeTicks = -1;
+            this.params.lifeFadeIn = 0.0f;
+            this.params.lifeFadeOut = 0.0f;
+            this.params.lifeStart = 1.0f;
+            this.params.lifeEnd = 1.0f;
             return;
         }
         int ticks = (int) Math.round(seconds * 20.0);
-        EngineParticles.applyLife(ticks, ticks * 0.10f, ticks * 0.20f, 1.0f, 0.35f,
-                com.isgk.pc.client.engine.EngineParticle.CURVE_LINEAR);
+        this.params.lifeTicks = ticks;
+        this.params.lifeFadeIn = ticks * 0.10f;
+        this.params.lifeFadeOut = ticks * 0.20f;
+        this.params.lifeStart = 1.0f;
+        this.params.lifeEnd = 0.35f;
     }
 
     /**
@@ -922,46 +949,62 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 力场页
 
     private void buildForceTab(int x, int y, int w) {
-        // 这一页调的是「默认力场」：立刻打到场上粒子，之后每一次铺也带着它。
-        // 滑杆初值取实际默认值，否则重开面板会显示 0 而场上的粒子还在被拉。
-        line(x, y, "对之后铺的也生效；点「清力场」退回无力场");
+        // 这几根滑杆改的是面板自己的参数：拖一下立刻打到预览组的粒子上，之后每一次铺也带着它。
+        line(x, y, "拖动即作用到预览，之后铺的也带着；点「清力场」退回无力场");
         y += 12;
         y = startGrid(x, y, w);
-        y = slider(x, y, w, "gravity", "重力", -2.0, 2.0, EngineParticles.defaultGravity(),
-                v -> String.format("%.3f", v), EngineParticles::applyGravity);
-        y = slider(x, y, w, "drag", "阻力", 0.0, 1.0, EngineParticles.defaultDrag(),
-                v -> String.format("%.3f", v), EngineParticles::applyDrag);
-        y = slider(x, y, w, "wave", "波动", -2.0, 2.0, EngineParticles.defaultWaveAccel(),
-                v -> String.format("%.3f", v), v -> EngineParticles.applyWave(v, 0.15));
-        y = slider(x, y, w, "vortex", "涡流", -3.0, 3.0, EngineParticles.defaultVortexStrength(),
-                v -> String.format("%.3f", v),
-                v -> EngineParticles.applyVortex(new Vec3(0, 1, 0), v, 0.6));
+        EngineParams p = this.params;
+        y = slider(x, y, w, "gravity", "重力", -2.0, 2.0, p.gravity,
+                v -> String.format("%.3f", v), v -> {
+                    p.gravity = v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "drag", "阻力", 0.0, 1.0, p.drag,
+                v -> String.format("%.3f", v), v -> {
+                    p.drag = v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "wave", "波动", -2.0, 2.0, p.waveAccel,
+                v -> String.format("%.3f", v), v -> {
+                    p.waveAccel = v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "vortex", "涡流", -3.0, 3.0, p.vortexStrength,
+                v -> String.format("%.3f", v), v -> {
+                    p.vortexStrength = v;
+                    this.touchEngine();
+                });
         // 引力吸向「形状中心」而不是玩家脚下：玩家一走开，吸向脚下就变成"重力大了一点"，
-        // 看不出是个中心。指令层的 attract 在有 origin 时也是吸向那个点，两边语义一致。
-        y = slider(x, y, w, "attract", "引力(吸向中心)", -3.0, 3.0,
-                EngineParticles.defaultAttractStrength(),
-                v -> String.format("%.3f", v),
-                v -> EngineParticles.applyAttractToCenter(
-                        ParticleLabCommand.panelCenter(this.radius), v));
-        y = slider(x, y, w, "capture", "捕获半径", 0.0, 32.0, EngineParticles.attractorCapture(),
-                v -> String.format("%.1f", v), EngineParticles::setAttractorCapture);
+        // 看不出是个中心。中心取上一次铺的位置；还没铺过时只记参数，等铺的时候再落到粒子上。
+        y = slider(x, y, w, "attract", "引力(吸向中心)", -3.0, 3.0, p.attract,
+                v -> String.format("%.3f", v), v -> {
+                    p.attract = v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, w, "capture", "捕获半径", 0.0, 32.0, p.capture,
+                v -> String.format("%.1f", v), v -> {
+                    p.capture = v;
+                    this.touchEngine();
+                });
         y = endGrid();
         this.addRenderableWidget(Button.builder(Component.literal("清力场"), b -> clearForces())
                 .bounds(x, y, w, 15).build());
     }
 
     /**
-     * 把力场清回零。
+     * 把力场清回零：面板参数归零，再推给预览。
      *
-     * <p>先打场上粒子、再清默认值：apply 会顺手把默认值记成刚给的值，所以顺序反了会留下旧值。
+     * <p>以前这里是直接调引擎的 {@code apply*}，顺手把世界的默认值也改了；
+     * 现在只动面板自己的参数，预览组的粒子经 {@link #touchEngine} 跟着变。
      */
     private void clearForces() {
-        EngineParticles.applyGravity(0.0);
-        EngineParticles.applyDrag(1.0);
-        EngineParticles.applyWave(0.0, 0.15);
-        EngineParticles.applyVortex(new Vec3(0, 1, 0), 0.0, 0.6);
-        EngineParticles.applyAttractToCenter(ParticleLabCommand.panelCenter(this.radius), 0.0);
-        EngineParticles.clearFieldDefaults();
+        this.params.gravity = 0.0;
+        this.params.drag = 1.0;
+        this.params.waveAccel = 0.0;
+        this.params.vortexStrength = 0.0;
+        this.params.attract = 0.0;
+        this.params.capture = 0.0;
+        this.touchEngine();
         this.scroll = 0.0;
         this.rebuildWidgets();
     }
@@ -976,14 +1019,25 @@ public final class EditorScreen extends Screen {
         int x2 = x + colW + GRID_GAP;
         int y2 = y;
 
-        y = slider(x, y, colW, "lum", "亮度", 0.05, 4.0, EngineParticles.targetLuminance(),
-                v -> String.format("%.2f", v), v -> EngineParticles.setTargetLuminance((float) v));
-        y = slider(x, y, colW, "hue", "色调", 0.0, 360.0, EngineParticles.tintHue(),
+        // 亮度、色调、饱和是这一份效果自己的参数；下面尺寸以下那些是全世界的渲染设置，直接读写引擎。
+        EngineParams p = this.params;
+        y = slider(x, y, colW, "lum", "亮度", 0.05, 4.0, p.luminance,
+                v -> String.format("%.2f", v), v -> {
+                    p.luminance = (float) v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, colW, "hue", "色调", 0.0, 360.0, p.hue,
                 v -> String.format("%.0f\u00b0", v),
-                v -> EngineParticles.applyTint((float) v, EngineParticles.tintSaturation()));
-        y = slider(x, y, colW, "sat", "饱和", 0.0, 4.0, EngineParticles.tintSaturation(),
+                v -> {
+                    p.hue = (float) v;
+                    this.touchEngine();
+                });
+        y = slider(x, y, colW, "sat", "饱和", 0.0, 4.0, p.sat,
                 v -> String.format("%.2f", v),
-                v -> EngineParticles.applyTint(EngineParticles.tintHue(), (float) v));
+                v -> {
+                    p.sat = (float) v;
+                    this.touchEngine();
+                });
         y = slider(x, y, colW, "sizeMul", twoCol ? "尺寸" : "尺寸倍率", 0.1, 4.0,
                 EngineParticleRenderState.lookSizeMul(),
                 v -> String.format("%.2f", v),
@@ -1034,20 +1088,22 @@ public final class EditorScreen extends Screen {
         // 标签统一四个字：两列时列宽只有约 110 像素，「全强度距离 24 格」会顶到数值上
         String lRange = "显示距离";
         String lFar = "挂起距离";
-        cy = slider(cx, cy, colW, "range", lRange, 0.0, 512.0,
-                EngineParticles.rangeNearOf(this.group),
-                v -> v <= 0 ? "不限" : String.format("%.0f 格", v),
-                v -> EngineParticles.applyRangeFor(this.group, v,
-                        EngineParticles.rangeFarOf(this.group)));
-        // 远端专门调 0 才关掉：只把近端拖到 0 会被 applyRange 当成"没设"，
-        // 但那时远端还是旧值，会退化成硬切 —— 两个都归零才算真的关闭。
-        slider(cx, cy, colW, "rangefar", lFar, 0.0, 512.0,
-                EngineParticles.rangeFarOf(this.group),
+        cy = slider(cx, cy, colW, "range", lRange, 0.0, 512.0, p.rangeNear,
                 v -> v <= 0 ? "不限" : String.format("%.0f 格", v),
                 v -> {
-                    double near = EngineParticles.rangeNearOf(this.group);
-                    // 近端为 0 而远端给了值：当成"从多远开始淡出"，近端补 0（近处全强度）
-                    EngineParticles.applyRangeFor(this.group, v > 0.0 ? near : 0.0, v);
+                    p.rangeNear = v;
+                    this.touchEngine();
+                });
+        // 远端专门调 0 才关掉：远端归零等于整条距离限制不要了，近端一起归零，
+        // 否则滑杆上近端还留着 24、实际已经不限了。
+        slider(cx, cy, colW, "rangefar", lFar, 0.0, 512.0, p.rangeFar,
+                v -> v <= 0 ? "不限" : String.format("%.0f 格", v),
+                v -> {
+                    p.rangeFar = v;
+                    if (v <= 0.0) {
+                        p.rangeNear = 0.0;
+                    }
+                    this.touchEngine();
                 });
     }
 
@@ -1057,8 +1113,7 @@ public final class EditorScreen extends Screen {
         this.exprBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("表达式"));
         this.exprBox.setMaxLength(4096);
-        this.exprBox.setValue(EngineParticles.expressionSource() == null
-                ? "" : EngineParticles.expressionSource());
+        this.exprBox.setValue(this.params.expression == null ? "" : this.params.expression);
         this.exprBox.setHint(Component.literal("vx=0.35  或  y=sin(t*0.1)*3"));
         this.addRenderableWidget(this.exprBox);
         y += ROW_H + 4;
@@ -1067,13 +1122,21 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("应用表达式"), b -> {
             String src = this.exprBox == null ? "" : this.exprBox.getValue().trim();
             if (src.isEmpty()) {
-                EngineParticles.clearExpression();
+                this.params.expression = "";
+                this.touchEngine();
                 return;
             }
-            EngineParticles.applyExpression(src, EngineParticles.expressionStep());
+            // 先验后存：写错的表达式不进参数，否则之后每推一次参数都要在按钮回调里炸一次
+            if (!EngineDefaults.compiles(src)) {
+                ClientMessages.warn("表达式编译失败，没有记下：" + src);
+                return;
+            }
+            this.params.expression = src;
+            this.touchEngine();
         }).bounds(contentLeft(), y, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("清除表达式"), b -> {
-            EngineParticles.clearExpression();
+            this.params.expression = "";
+            this.touchEngine();
             if (this.exprBox != null) {
                 this.exprBox.setValue("");
             }
@@ -1081,25 +1144,20 @@ public final class EditorScreen extends Screen {
         y += 26;
 
         y = chips(contentLeft(), y, contentW(), EXPR_MODE_LABELS,
-                EngineParticles.expressionMode(),
+                this.params.expressionMode,
                 v -> {
-                    EngineParticles.setExpressionMode(v);
-                    // 换模式只是清了旧位移，表达式要在新语义下重挂一次才算真的换了
-                    String src = EngineParticles.expressionSource();
-                    if (src != null && !src.isEmpty() && !"(无)".equals(src)) {
-                        EngineParticles.applyExpression(src, EngineParticles.expressionStep());
-                    }
+                    this.params.expressionMode = v;
+                    // 推参数时会把表达式在新模式下重挂一次
+                    this.touchEngine();
                     rebuildWidgets();
                 });
 
-        slider(x, y, w, "step", "步长", 0.001, 1.0, EngineParticles.expressionStep(),
+        slider(x, y, w, "step", "步长", 0.001, 1.0, this.params.expressionStep,
                 v -> String.format("%.4f", v),
                 v -> {
                     // setExpression 的频率由 step 决定，改它要带着表达式重设一次
-                    String src = EngineParticles.expressionSource();
-                    if (src != null && !src.isEmpty()) {
-                        EngineParticles.applyExpression(src, v);
-                    }
+                    this.params.expressionStep = v;
+                    this.touchEngine();
                 });
     }
 
@@ -1117,13 +1175,36 @@ public final class EditorScreen extends Screen {
 
         line(chipX, y, "自研引擎（EG）的现成效果：点一下直接出一套");
         y += 12;
-        y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runRecipeNow(RECIPE_NAMES[i]));
+        y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runRecipe(RECIPE_NAMES[i]));
         y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1,
-                i -> runCommand("particlex engine reset"));
+                i -> runInOwnGroup("particlex engine reset"));
         y += 2;
-        line(chipX, y, "「(静)」那种不会动；换效果前先点重置，上一条的重力会拖走这一条。");
+        line(chipX, y, "每套都先清预览组再铺，上一套的力场不会带进这一套。");
         y += 11;
         line(chipX, y, "九套都在自研引擎里，与「轨迹」页的老通道无关。");
+    }
+
+    /**
+     * 在面板的预览组里跑一套配方。
+     *
+     * <p>进默认值作用域、把当前组设成预览组、先清这一组再发指令：配方的重置和力场只落在这一组，
+     * 出来时世界的默认值原样还回去。以前它是裸跑的 —— 重置清掉的是世界默认值，
+     * 配方里的重力留在那儿，下一份形状一铺就被拖走。
+     */
+    private void runRecipe(String name) {
+        runInOwnGroup("particlex engine recipe " + name);
+    }
+
+    /** 在默认值作用域里、对着预览组执行一条自研引擎的指令（配方、重置、铺图铺字）。 */
+    private void runInOwnGroup(String command) {
+        String group = this.group;
+        EngineDefaults.scope(() -> {
+            EngineParticles.setCurrentGroup(group);
+            EngineParticles.clearGroup(group);
+            runCommand(command);
+            // 刚铺的那批可能还在待加队列里，取不到中心就先留着
+            this.previewCenter = EngineParticles.centerOf();
+        });
     }
 
     // ---------------------------------------------------------------- 轨迹页（老通道）
@@ -1168,7 +1249,7 @@ public final class EditorScreen extends Screen {
         int bw = (w - 6) / 2;
         this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> {
             String cmd = this.oldBox == null ? "" : this.oldBox.getValue().trim();
-            runCommand(cmd);
+            runOldPreview(cmd);
         }).bounds(contentLeft(), y, bw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> {
             if (this.oldBox != null) {
@@ -1309,7 +1390,7 @@ public final class EditorScreen extends Screen {
         y = endGrid();
 
         int mw = (w - 6) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> runCommand(composeMedia()))
+        this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> runInOwnGroup(composeMedia()))
                 .bounds(contentLeft(), y, mw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> Minecraft.getInstance()
                 .keyboardHandler.setClipboard(composeMedia())).bounds(contentLeft() + mw + 6, y, mw, 20).build());
@@ -1358,6 +1439,11 @@ public final class EditorScreen extends Screen {
      * 不存在 → 什么都不发生，连报错都没有（这是 2026-11-28 用户点了没反应的原因）。
      */
     public static void runRecipeNow(String name) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui != null && mc.gui.screen() instanceof EditorScreen screen) {
+            screen.runRecipe(name);
+            return;
+        }
         runCommand("particlex engine recipe " + name);
     }
 
@@ -1710,33 +1796,57 @@ public final class EditorScreen extends Screen {
      *
      * <p>返回回显文字而不是自己发消息：「点按钮」和「敲指令」两条路都要能用同一份逻辑，
      * 而指令那条路要的是字符串（无头环境靠它验收）。
-     */
-    /**
-     * 从「轨迹」页写进去就是老通道方块，从别的页写进去就是自研引擎方块。
+     *
+     * <p>从「轨迹」页写进去就是 ColorBlock 方块，从别的页写进去就是自研引擎方块。
      *
      * <p>为什么用「你从哪一页点」而不是再加一个下拉框选引擎：页签已经按引擎分好组了，
      * 再选一次等于让同一件事有两个开关，还多一处能对不上的状态。
+     *
+     * <p>判的是 {@link #onOldEngine()} 而不是 {@code tab == TAB_TRACK}：面板绑着 ColorBlock 方块时，
+     * 人在「存取」页点这颗按钮，写的仍然该是 ColorBlock 的指令 —— 那一块方块就是为它开的。
      */
     private String applyToBlock() {
         if (this.boundPos == null) {
             return "这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。";
         }
-        boolean old = this.tab == TAB_TRACK;
-        String cmd = old ? composeOld(blockOldPoint()) : blockCommand();
-        String panel = exportParams();
+        boolean old = this.onOldEngine();
+        return this.writeBlock(this.blockCommandFor(old), old);
+    }
+
+    /** 这套引擎写进方块用的那条指令。两条引擎的坐标都是显式的，理由见 {@link #composeOld(String)}。 */
+    private String blockCommandFor(boolean old) {
+        return old ? this.composeOld(this.blockOldPoint()) : this.blockCommand();
+    }
+
+    /**
+     * 把一条指令连同面板参数写回绑定的方块。指令属于哪套引擎，这块方块之后就是哪套引擎的。
+     *
+     * <p>换引擎时租约会整组重铺，两套引擎在租约组里的旧粒子都会先清掉（见 {@code LeaseRegistry.keep}），
+     * 所以不会出现「老的还在、新的叠上来」。
+     *
+     * @return 回显文字，由调用方决定说不说
+     */
+    private String writeBlock(String cmd, boolean old) {
+        String panel = this.exportParams();
         int engine = old ? 1 : 0;
+        // 服务端的回包到过（blockSynced）才知道这块方块原来是什么引擎；没到过就不下「换了」的结论
+        boolean switched = this.blockSynced && this.boundEngine != engine;
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
                 new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, panel, cmd, engine));
         this.syncedParams = panel;
         this.dirtySince = 0L;
         this.boundEngine = engine;
+        this.boundCommand = cmd;
         this.storeText = cmd;
         if (this.storeBox != null) {
             this.storeBox.setValue(cmd);
         }
-        return "已写回方块 " + this.boundPos.getX() + " " + this.boundPos.getY() + " "
-                + this.boundPos.getZ() + "（" + cmd.length() + " 字符，"
-                + (old ? "老通道" : "自研引擎") + "），1 秒后生效。";
+        String name = old ? "ColorBlock 引擎" : "自研引擎";
+        String at = this.boundPos.getX() + " " + this.boundPos.getY() + " " + this.boundPos.getZ();
+        if (switched) {
+            return "已把方块 " + at + " 换成" + name + "并写回（" + cmd.length() + " 字符），1 秒后生效。";
+        }
+        return "已写回方块 " + at + "（" + name + "，" + cmd.length() + " 字符），1 秒后生效。";
     }
 
     /**
@@ -1857,26 +1967,28 @@ public final class EditorScreen extends Screen {
         this.flushParams(now);
     }
 
-    /** 真正落库：绑了方块走 C2S，没绑就写本地文件。 */
+    /**
+     * 真正落库：绑了方块走 C2S，没绑就写本地文件。
+     *
+     * <p>绑了方块时，指令和引擎种类按{@link #onOldEngine()} 定 —— 在哪一页改参数，方块就跟着换成哪套引擎。
+     * 以前只给自研引擎写，绑着 ColorBlock 方块时直接早退：于是从那块方块打开面板、切到造型页拖滑杆，
+     * 预览换了形状，方块纹丝不动，两边看起来像「各改各的」。
+     *
+     * <p>ColorBlock 这边每拖一下滑杆重发一次也不会越叠越多：方块走的是租约，指令一变整组先清再重铺。
+     */
     private void flushParams(String params) {
-        if (this.boundPos != null) {
-            if (this.boundEngine == 1) {
-                // 老通道方块不跟着滑杆自动写：老通道没有分组、清不掉自己那一批粒子，
-                // 每拖一下滑杆就重发一次等于往场上不断叠新的。出口只有「轨迹」页那颗按钮。
-                return;
-            }
-            String cmd = this.blockCommand();
-            net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                    new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, params, cmd, 0));
-            this.boundCommand = cmd;
-            this.storeText = cmd;
-            if (this.storeBox != null) {
-                this.storeBox.setValue(cmd);
-            }
+        if (this.boundPos == null) {
+            this.lastPanel = params;
+            PresetStore.saveLastPanel(params);
             return;
         }
-        lastPanel = params;
-        PresetStore.saveLastPanel(params);
+        boolean old = this.onOldEngine();
+        int before = this.boundEngine;
+        String message = this.writeBlock(this.blockCommandFor(old), old);
+        // 自动写回平时不说话；换引擎例外 —— 方块上的效果会整个变样，不说一声没人知道为什么
+        if (this.blockSynced && before != this.boundEngine) {
+            ClientMessages.info(message);
+        }
     }
 
     /**
@@ -1958,45 +2070,45 @@ public final class EditorScreen extends Screen {
         // 力场必须排在铺点之前。create() 让新粒子继承默认值，排在后面就只能打到「已经在场」的粒子；
         // 而 batch 里刚铺的那批还躺在待加队列里（粒子组是惰性构造的），apply 一颗都碰不到 ——
         // 表现就是「导出的力场看起来完全没生效」。
-        double forceGravity = EngineParticles.defaultGravity();
+        double forceGravity = this.params.gravity;
         if (Math.abs(forceGravity) > 1e-6) {
             parts.add("gravity " + trim(forceGravity));
         }
-        double forceDrag = EngineParticles.defaultDrag();
+        double forceDrag = this.params.drag;
         if (Math.abs(forceDrag - 1.0) > 1e-6) {
             parts.add("drag " + trim(forceDrag));
         }
-        double forceWave = EngineParticles.defaultWaveAccel();
+        double forceWave = this.params.waveAccel;
         if (Math.abs(forceWave) > 1e-6) {
-            parts.add("wave " + trim(forceWave) + " 0.15");
+            parts.add("wave " + trim(forceWave) + " " + trim(this.params.waveSpeed));
         }
-        double forceVortex = EngineParticles.defaultVortexStrength();
+        double forceVortex = this.params.vortexStrength;
         if (Math.abs(forceVortex) > 1e-6) {
-            parts.add("vortex " + trim(forceVortex) + " 0.6");
+            parts.add("vortex " + trim(forceVortex) + " " + trim(this.params.vortexRadius));
         }
-        double forceAttract = EngineParticles.defaultAttractStrength();
+        double forceAttract = this.params.attract;
         if (Math.abs(forceAttract) > 1e-6) {
             // 指令层的 attract 在有 origin 时吸向那个固定点，也就等于形状中心
-            parts.add("attract " + trim(forceAttract));
+            parts.add("attract " + trim(forceAttract)
+                    + (this.params.capture > 0.0 ? " " + trim(this.params.capture) : ""));
         }
-        float breathe = EngineParticles.breatheAmplitude();
+        float breathe = this.params.breathe;
         if (breathe > 0.0f) {
             parts.add("breathe " + Math.round(breathe * 100.0f));
         }
-        float pulse = EngineParticles.pulseAmplitude();
+        float pulse = this.params.pulse;
         if (pulse > 0.0f) {
             parts.add("pulse " + Math.round(pulse * 100.0f) + " "
-                    + Math.round(EngineParticles.pulseSpeed() * 100.0f));
+                    + Math.round(this.params.pulseSpeed * 100.0f));
         }
-        double spin = Math.toDegrees(EngineParticles.spinSpeed()) * 20.0;
+        double spin = this.params.spin;
         if (Math.abs(spin) > 1e-6) {
             parts.add("spin " + Math.round(spin));
         }
-        if (EngineParticles.spinAxisX() != 0.0 || EngineParticles.spinAxisY() != 1.0
-                || EngineParticles.spinAxisZ() != 0.0) {
-            parts.add("axis " + trim(EngineParticles.spinAxisX())
-                    + " " + trim(EngineParticles.spinAxisY())
-                    + " " + trim(EngineParticles.spinAxisZ()));
+        if (this.params.axisX != 0.0 || this.params.axisY != 1.0 || this.params.axisZ != 0.0) {
+            parts.add("axis " + trim(this.params.axisX)
+                    + " " + trim(this.params.axisY)
+                    + " " + trim(this.params.axisZ));
         }
         if (Math.abs(EngineParticles.rot4dSpeedMul() - 1.0) > 1e-6) {
             parts.add("rot4d " + Math.round(EngineParticles.rot4dSpeedMul() * 100.0));
@@ -2004,36 +2116,34 @@ public final class EditorScreen extends Screen {
         // 朝向也是「只对之后生成的生效」，必须排在铺点之前 —— 和 range 同一条理由。
         // 表达式本身也要带走：它是这一组的状态，新粒子在 create() 里继承，
         // 所以必须排在铺点之前（与 range/orient 同一条理由）。
-        String exprSource = EngineParticles.expressionSource();
+        String exprSource = this.params.expression;
         if (exprSource != null && !exprSource.isEmpty() && !"(无)".equals(exprSource)) {
-            parts.add("expr " + trim(EngineParticles.expressionStep()) + " " + exprSource);
+            parts.add("expr " + trim(this.params.expressionStep) + " " + exprSource);
         }
-        if (EngineParticles.expressionMode() != 0) {
-            // 表达式模式是客户端全局状态，不写进去的话同一条 batch 在方块里会按速度增量跑
-            parts.add("expr mode " + (EngineParticles.expressionMode() == 2 ? "world" : "offset"));
+        if (this.params.expressionMode != 0) {
+            // 模式要在铺点之前定下来：新生成的粒子在构造时继承它
+            parts.add("expr mode " + (this.params.expressionMode == 2 ? "world" : "offset"));
         }
-        if (EngineParticles.orientFixed()) {
-            double[] o = EngineParticles.orientAxis();
-            parts.add("orient " + trim(o[0]) + " " + trim(o[1]) + " " + trim(o[2]));
+        if (this.params.orientFixed) {
+            parts.add("orient " + trim(this.params.orientX) + " " + trim(this.params.orientY)
+                    + " " + trim(this.params.orientZ));
         }
         // 生命周期同样要一起带走，否则面板上设了「6 秒后消失」，
         // 送进命令方块的那批粒子却是永生的。
-        int lifeTicks = EngineParticles.defaultLifeTicks();
+        int lifeTicks = this.params.lifeTicks;
         if (lifeTicks > 0) {
             parts.add("life " + lifeTicks + " " + Math.round(lifeTicks * 0.10f)
                     + " " + Math.round(lifeTicks * 0.20f) + " 0.35");
         }
-        parts.add("lum " + Math.round(EngineParticles.targetLuminance() * 100.0f));
-        if (Math.abs(EngineParticles.tintHue()) > 1e-6
-                || Math.abs(EngineParticles.tintSaturation() - 1.0f) > 1e-6) {
-            parts.add("color " + trim(EngineParticles.tintHue()) + " "
-                    + trim(EngineParticles.tintSaturation() * 100.0));
+        parts.add("lum " + Math.round(this.params.luminance * 100.0f));
+        if (Math.abs(this.params.hue) > 1e-6 || Math.abs(this.params.sat - 1.0f) > 1e-6) {
+            parts.add("color " + trim(this.params.hue) + " " + trim(this.params.sat * 100.0));
         }
 
         // 显示距离也是"只对之后生成的生效"的一条，必须排在铺点之前：
         // 排后面的话，batch 里刚铺的那批还在待加队列里，一条都碰不到。
-        double rangeNear = EngineParticles.rangeNearOf(this.group);
-        double rangeFar = EngineParticles.rangeFarOf(this.group);
+        double rangeNear = this.params.rangeNear;
+        double rangeFar = this.params.rangeFar;
         if (rangeFar > 0.0) {
             parts.add("range " + trim(rangeNear) + " " + trim(rangeFar));
         }
@@ -2051,8 +2161,14 @@ public final class EditorScreen extends Screen {
 
     // ================================================================ 参数序列化（紧凑 键=值）
 
-    /** 导出成一整行 {@code 键=值}。只放「决定长什么样」的量，不放颜色这种每帧在变的。 */
+    /**
+     * 导出成一整行 {@code 键=值}：面板自己的参数，加两套引擎各自的表单状态。
+     *
+     * <p>渲染外观（尺寸倍率 / 透明 / 白度 / 像素上限 / 距离衰减 / 拖影 / 贴图）和四维转速不在这里 ——
+     * 它们是全世界的设置，放进参数行的话，重开面板、读预设都会顺手改掉全世界的样子。
+     */
     private String exportParams() {
+        EngineParams p = this.params;
         return String.join(";",
                 "shape=" + SHAPES[this.shapeIndex],
                 "prim=" + PRIMS[this.primIndex],
@@ -2061,31 +2177,23 @@ public final class EditorScreen extends Screen {
                 "psize=" + trim(this.sizeScale),
                 "mode=" + this.modeIndex,
                 "light=" + this.lightIndex,
-                "breathe=" + trim(EngineParticles.breatheAmplitude()),
-                "pulse=" + trim(EngineParticles.pulseAmplitude()),
-                "spin=" + trim(Math.toDegrees(EngineParticles.spinSpeed()) * 20),
-                "lum=" + trim(EngineParticles.targetLuminance()),
-                "hue=" + trim(EngineParticles.tintHue()),
-                "sat=" + trim(EngineParticles.tintSaturation()),
-                "sizeMul=" + trim(EngineParticleRenderState.lookSizeMul()),
-                "alpha=" + trim(EngineParticleRenderState.lookAlpha()),
-                "whiten=" + trim(EngineParticleRenderState.lookWhiten()),
-                "maxpx=" + trim(EngineParticleRenderState.maxPixelSize()),
-                "atten=" + trim(EngineParticleRenderState.depthAttenRef()),
-                "trail=" + EngineParticleRenderState.trailCount(),
-                "sprite=" + EngineSprite.profile(),
+                "breathe=" + trim(p.breathe),
+                "pulse=" + trim(p.pulse),
+                "pspeed=" + trim(p.pulseSpeed),
+                "spin=" + trim(p.spin),
+                "lum=" + trim(p.luminance),
+                "hue=" + trim(p.hue),
+                "sat=" + trim(p.sat),
                 "group=" + this.group,
-                "axis=" + trim(EngineParticles.spinAxisX()) + ","
-                        + trim(EngineParticles.spinAxisY()) + ","
-                        + trim(EngineParticles.spinAxisZ()),
-                "exprmode=" + EngineParticles.expressionMode(),
-                "orient=" + (EngineParticles.orientFixed()
-                        ? trim(EngineParticles.orientAxis()[0]) + ","
-                                + trim(EngineParticles.orientAxis()[1]) + ","
-                                + trim(EngineParticles.orientAxis()[2])
+                "axis=" + trim(p.axisX) + "," + trim(p.axisY) + "," + trim(p.axisZ),
+                "exprmode=" + p.expressionMode,
+                // 表达式天生带分号和等号，和下面老通道的表达式一样要转义
+                "expr=" + esc(p.expression),
+                "exprstep=" + trim(p.expressionStep),
+                "orient=" + (p.orientFixed
+                        ? trim(p.orientX) + "," + trim(p.orientY) + "," + trim(p.orientZ)
                         : "0,0,0"),
                 "input=" + (this.customInput ? 1 : 0),
-                "rot4d=" + trim(EngineParticles.rot4dSpeedMul() * 100.0),
                 "life=" + trim(this.lifeSeconds()),
                 // 老通道表单：值里的 ; , = 都要转义，表达式天生带分号
                 "oldmode=" + this.oldFamily,
@@ -2107,26 +2215,33 @@ public final class EditorScreen extends Screen {
                 "mediaarg=" + esc(this.mediaArg == null ? "" : this.mediaArg),
                 "mediascale=" + trim(this.mediaScaling),
                 "mediadpb=" + trim(this.mediaDpb),
-                // 力场放最后：导入时 radius 已经恢复，引力的中心才算得对
-                "gravity=" + trim(EngineParticles.defaultGravity()),
-                "drag=" + trim(EngineParticles.defaultDrag()),
-                "wave=" + trim(EngineParticles.defaultWaveAccel()),
-                "vortex=" + trim(EngineParticles.defaultVortexStrength()),
-                "attract=" + trim(EngineParticles.defaultAttractStrength()),
-                "range=" + trim(EngineParticles.rangeNearOf(this.group)),
-                "rangefar=" + trim(EngineParticles.rangeFarOf(this.group)));
+                "gravity=" + trim(p.gravity),
+                "drag=" + trim(p.drag),
+                "wave=" + trim(p.waveAccel),
+                "wspeed=" + trim(p.waveSpeed),
+                "vortex=" + trim(p.vortexStrength),
+                "vradius=" + trim(p.vortexRadius),
+                "attract=" + trim(p.attract),
+                "capture=" + trim(p.capture),
+                "range=" + trim(p.rangeNear),
+                "rangefar=" + trim(p.rangeFar));
     }
 
     /**
-     * 从 {@code 键=值} 恢复。
+     * 从 {@code 键=值} 恢复。只填面板自己的字段，不碰引擎。
+     *
+     * <p>以前这里逐项调引擎的 {@code apply*}：每读一次参数行，力场、自转、显示距离就被写进
+     * 世界共用的默认值，引力那一项还要去算中心、顺手把玩家的俯仰角拉平。
+     * 重开面板、读预设，不该动世界上的任何东西；参数要落到粒子上，等用户拖滑杆或点「铺」。
      *
      * <p>认不出的键直接忽略、坏数字跳过 —— 这行字是要在人之间传的，两个人装的版本不一样时
-     * 多一个键是很正常的事，不该整行作废。
+     * 多一个键是很正常的事，不该整行作废。旧参数行里的渲染外观和四维转速也是这样被忽略的。
      */
     private void importParams(String line) {
         if (line == null) {
             return;
         }
+        EngineParams p = this.params;
         for (String piece : line.split("[;,\\n]")) {
             int eq = piece.indexOf('=');
             if (eq <= 0) {
@@ -2158,32 +2273,41 @@ public final class EditorScreen extends Screen {
                     case "radius" -> this.radius = Double.parseDouble(value);
                     case "mode" -> this.modeIndex = (int) Math.round(Double.parseDouble(value));
                     case "light" -> this.lightIndex = (int) Math.round(Double.parseDouble(value));
-                    case "breathe" -> EngineParticles.applyBreatheAmplitude((float) Double.parseDouble(value));
-                    case "pulse" -> EngineParticles.applyPulse((float) Double.parseDouble(value),
-                            EngineParticles.pulseSpeed());
-                    case "spin" -> EngineParticles.applySpinSpeed(
-                            Math.toRadians(Double.parseDouble(value)) / 20.0);
-                    case "exprmode" -> EngineParticles.setExpressionMode(
-                            (int) Math.round(Double.parseDouble(value)));
+                    case "breathe" -> p.breathe = (float) Double.parseDouble(value);
+                    case "pulse" -> p.pulse = (float) Double.parseDouble(value);
+                    case "pspeed" -> p.pulseSpeed = (float) Double.parseDouble(value);
+                    case "spin" -> p.spin = Double.parseDouble(value);
+                    case "exprmode" -> p.expressionMode =
+                            (int) Math.round(Double.parseDouble(value));
+                    case "expr" -> {
+                        // 参数行是人手可以改的：写错的表达式不收，保留原来那条
+                        String source = unesc(value);
+                        if (source.isEmpty() || EngineDefaults.compiles(source)) {
+                            p.expression = source;
+                        }
+                    }
+                    case "exprstep" -> p.expressionStep = Double.parseDouble(value);
                     case "orient" -> {
                         String[] xyz = value.split(",");
                         if (xyz.length == 3) {
-                            EngineParticles.setOrient(Double.parseDouble(xyz[0].trim()),
-                                    Double.parseDouble(xyz[1].trim()),
-                                    Double.parseDouble(xyz[2].trim()));
+                            double ox = Double.parseDouble(xyz[0].trim());
+                            double oy = Double.parseDouble(xyz[1].trim());
+                            double oz = Double.parseDouble(xyz[2].trim());
+                            p.orientFixed = Math.abs(ox) + Math.abs(oy) + Math.abs(oz) > 1.0e-9;
+                            p.orientX = ox;
+                            p.orientY = oy;
+                            p.orientZ = p.orientFixed ? oz : 1.0;
                         }
                     }
                     case "axis" -> {
                         String[] xyz = value.split(",");
                         if (xyz.length == 3) {
-                            EngineParticles.setSpinAxis(Double.parseDouble(xyz[0].trim()),
-                                    Double.parseDouble(xyz[1].trim()),
-                                    Double.parseDouble(xyz[2].trim()));
+                            p.axisX = Double.parseDouble(xyz[0].trim());
+                            p.axisY = Double.parseDouble(xyz[1].trim());
+                            p.axisZ = Double.parseDouble(xyz[2].trim());
                         }
                     }
                     case "input" -> this.customInput = Double.parseDouble(value) > 0.5;
-                    case "rot4d" -> EngineParticles.setRot4dSpeedMul(
-                            Double.parseDouble(value) / 100.0);
                     case "life" -> this.applyLifeSeconds(Double.parseDouble(value));
                     case "oldmode" -> this.oldFamily = (int) Math.round(Double.parseDouble(value));
                     case "oldmedia" -> this.oldMedia = (int) Math.round(Double.parseDouble(value));
@@ -2203,44 +2327,21 @@ public final class EditorScreen extends Screen {
                     case "mediaarg" -> this.mediaArg = unesc(value);
                     case "mediascale" -> this.mediaScaling = Double.parseDouble(value);
                     case "mediadpb" -> this.mediaDpb = Double.parseDouble(value);
-                    case "lum" -> EngineParticles.setTargetLuminance((float) Double.parseDouble(value));
-                    case "hue" -> EngineParticles.applyTint((float) Double.parseDouble(value),
-                            EngineParticles.tintSaturation());
-                    case "sat" -> EngineParticles.applyTint(EngineParticles.tintHue(),
-                            (float) Double.parseDouble(value));
-                    case "sizeMul" -> EngineParticleRenderState.setLook(
-                            (float) Double.parseDouble(value),
-                            EngineParticleRenderState.lookAlpha(),
-                            EngineParticleRenderState.lookWhiten());
-                    case "alpha" -> EngineParticleRenderState.setLook(
-                            EngineParticleRenderState.lookSizeMul(),
-                            (float) Double.parseDouble(value),
-                            EngineParticleRenderState.lookWhiten());
-                    case "whiten" -> EngineParticleRenderState.setLook(
-                            EngineParticleRenderState.lookSizeMul(),
-                            EngineParticleRenderState.lookAlpha(),
-                            (float) Double.parseDouble(value));
-                    case "maxpx" -> EngineParticleRenderState.setMaxPixelSize(
-                            (float) Double.parseDouble(value));
-                    case "atten" -> EngineParticleRenderState.setDepthAtten(
-                            (float) Double.parseDouble(value));
-                    case "trail" -> EngineParticleRenderState.setTrailCount(
-                            (int) Math.round(Double.parseDouble(value)));
-                    case "sprite" -> EngineSprite.setProfile((int) Math.round(Double.parseDouble(value)));
-                    // 力场：apply 会立刻打到场上粒子，同时记成默认值供下次铺用
-                    case "gravity" -> EngineParticles.applyGravity(Double.parseDouble(value));
-                    case "drag" -> EngineParticles.applyDrag(Double.parseDouble(value));
-                    case "wave" -> EngineParticles.applyWave(Double.parseDouble(value), 0.15);
-                    case "vortex" -> EngineParticles.applyVortex(new Vec3(0, 1, 0),
-                            Double.parseDouble(value), 0.6);
-                    case "attract" -> EngineParticles.applyAttractToCenter(
-                            ParticleLabCommand.panelCenter(this.radius), Double.parseDouble(value));
-                    // 显示距离要先近后远：applyRange 会按"远端不大于近端"补一条淡出带，
-                    // 先设远端再设近端的话，那条带是按还没恢复的旧近端算的。
-                    case "range" -> EngineParticles.applyRangeFor(this.group,
-                            Double.parseDouble(value), EngineParticles.rangeFarOf(this.group));
-                    case "rangefar" -> EngineParticles.applyRangeFor(this.group,
-                            EngineParticles.rangeNearOf(this.group), Double.parseDouble(value));
+                    case "lum" -> p.luminance = (float) Double.parseDouble(value);
+                    case "hue" -> p.hue = (float) Double.parseDouble(value);
+                    case "sat" -> p.sat = (float) Double.parseDouble(value);
+                    // sizeMul / alpha / whiten / maxpx / atten / trail / sprite：旧参数行里的渲染外观，
+                    // 是全世界的设置，不跟着一份参数走 —— 落到 default 被忽略
+                    case "gravity" -> p.gravity = Double.parseDouble(value);
+                    case "drag" -> p.drag = Double.parseDouble(value);
+                    case "wave" -> p.waveAccel = Double.parseDouble(value);
+                    case "wspeed" -> p.waveSpeed = Double.parseDouble(value);
+                    case "vortex" -> p.vortexStrength = Double.parseDouble(value);
+                    case "vradius" -> p.vortexRadius = Double.parseDouble(value);
+                    case "attract" -> p.attract = Double.parseDouble(value);
+                    case "capture" -> p.capture = Double.parseDouble(value);
+                    case "range" -> p.rangeNear = Double.parseDouble(value);
+                    case "rangefar" -> p.rangeFar = Double.parseDouble(value);
                     default -> { }
                 }
             } catch (NumberFormatException ignored) {
@@ -2257,19 +2358,105 @@ public final class EditorScreen extends Screen {
         return s;
     }
 
+    // ================================================================ 两套引擎各管各的
+
+    /** 未绑定时老通道（ColorBlock 引擎）的预览组。自研那套的预览组是 {@link #group}，默认 {@code panel}。 */
+    private static final String OLD_PREVIEW_GROUP = "panel-cb";
+
+    /**
+     * 当前页属于哪套引擎：库、轨迹两页是老通道，其余是自研引擎。
+     * 方块写回哪套、清空清哪套，都看这里。
+     */
+    private boolean onOldEngine() {
+        return this.tab == TAB_TRACK || this.tab == TAB_LIB;
+    }
+
+    /**
+     * 老通道这一侧的组。绑了方块就是那块方块的租约组 —— 两套引擎共用它，
+     * 方块换引擎时租约整组重铺，不会留下一批旧引擎的粒子。
+     */
+    private String oldGroup() {
+        return this.boundPos != null ? this.group : OLD_PREVIEW_GROUP;
+    }
+
+    /**
+     * 把面板参数推给自研引擎：预览组里在场的粒子立刻变，之后铺的也按这一份来。
+     *
+     * <p>整个过程在默认值作用域里：出来时世界的默认值原样还回去，别的生成器、聊天指令
+     * 都看不到这次改动。以前滑杆是直接写引擎默认值的，于是关掉面板重开、换一份预设，
+     * 改的都是同一个世界变量。
+     */
+    private void touchEngine() {
+        if (this.minecraft == null || this.minecraft.level == null) {
+            return;
+        }
+        String group = this.group;
+        EngineDefaults.scope(() -> {
+            EngineParticles.setCurrentGroup(group);
+            EngineDefaults.push(this.params, this.previewCenter);
+        });
+    }
+
+    /**
+     * 清掉当前页这套引擎的预览组，另一套的粒子不动。
+     *
+     * <p>以前它只清自研引擎的 {@code panel} 组：在库页、轨迹页点下去，清的是别的东西，
+     * 看起来就是「清空失效」。
+     */
+    private String clearOwnGroup() {
+        boolean old = this.onOldEngine();
+        String group = old ? this.oldGroup() : this.group;
+        int n;
+        if (old) {
+            n = 0;
+            for (net.minecraft.client.particle.Particle particle : ParticleRunner.getGroup(group)) {
+                if (particle.isAlive()) {
+                    n++;
+                }
+            }
+            ParticleRunner.removeGroup(group, null, null);
+        } else {
+            n = EngineParticles.clearGroup(group);
+            this.previewCenter = null;
+        }
+        return "已清空组 " + group + "：" + n + " 颗（"
+                + (old ? "ColorBlock 引擎" : "自研引擎") + "，其他组不动）";
+    }
+
+    /**
+     * 在老通道这一侧的预览组里发一条指令：先清这一组（重发不叠），把老通道的当前组设成它，发完还原。
+     *
+     * <p>老通道的指令不带组名时落在「当前租约组」，所以不用改指令文本。
+     * 以前是裸发：粒子落进老通道当时所在的组，和别的效果混在一起，清空按钮也清不到。
+     */
+    private void runOldPreview(String command) {
+        String group = this.oldGroup();
+        String previous = ParticleRunner.activeGroup();
+        ParticleRunner.removeGroup(group, null, null);
+        ParticleRunner.setActiveGroup(group);
+        try {
+            runCommand(command);
+        } finally {
+            ParticleRunner.setActiveGroup(previous);
+        }
+    }
+
     // ================================================================ 生成
 
-    /** 按当前参数铺一批。半径套与 {@code engine ring/shell/...} 完全相同的式子。 */
     /**
      * 底部的「铺 / 重铺」：**当前页干什么就干什么**。
      *
      * <p>以前库页里另有一颗「铺一份」，底部还留着这颗 —— 两颗按钮做同一件事，
      * 名字又只差一个字，很容易点错（用户反馈「容易按错，因为同时有铺和铺一次」）。
      * 现在全面板只有这一个入口：造型页重铺七种造型，库页铺当前形状。
+     *
+     * <p>整个过程在作用域里做：先清面板这一组并把它设为当前组，再把面板的参数记成默认值
+     * （新粒子生成那一刻继承它们），最后铺。作用域出来时世界的默认值和原点原样还回去，
+     * 所以重铺不会再去动别的方块、别的效果。
      */
     private void respawn() {
         if (this.tab == TAB_LIB) {
-            runCommand(composeLib());
+            runInOwnGroup(composeLib());
             return;
         }
         Minecraft mc = this.minecraft;
@@ -2278,31 +2465,43 @@ public final class EditorScreen extends Screen {
         }
         // 面板的半径是显式给的，不再从 sizeScale 反推 —— 那边一改，形状和每颗大小会一起变。
         double radius = this.radius;
-        Vec3 center = ParticleLabCommand.panelCenter(radius);
+        Vec3 center;
+        if (this.boundPos != null) {
+            // 绑了方块：预览铺在方块上，和写进方块的指令（见 batchParts）用同一个原点。
+            // 租约设的原点在它自己的作用域里已经还原了，不能再指望「上一次重铺留下的原点」。
+            center = new Vec3(this.boundPos.getX() + 0.5, this.boundPos.getY() + 1, this.boundPos.getZ() + 0.5);
+        } else {
+            center = ParticleLabCommand.panelCenter(radius);
+        }
         if (center == null) {
             return;
         }
-        // 只清面板这一组，并把它设为当前组 —— 之后力场/色调那些 apply* 也只作用在这组
-        EngineParticles.setCurrentGroup(this.group);
-        EngineParticles.clearGroup(this.group);
-        String shape = SHAPES[this.shapeIndex];
-        int n = this.count;
-        switch (shape) {
-            case "shell" -> EngineParticles.spawnShell(mc.level, center, radius, n,
-                    this.modeIndex, this.sizeScale, this.lightIndex);
-            case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, n,
-                    this.modeIndex, this.sizeScale, this.lightIndex, EngineParticles.spinSpeed());
-            case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, n, 3, 5,
-                    this.modeIndex, this.sizeScale, this.lightIndex, EngineParticles.spinSpeed());
-            case "nebula" -> EngineParticles.spawnNebula(mc.level, center, radius, n,
-                    this.modeIndex, this.sizeScale, this.lightIndex, EngineParticles.spinSpeed());
-            case "heart" -> EngineParticles.spawnHeart(mc.level, center, radius, n,
-                    this.modeIndex, this.sizeScale, this.lightIndex, EngineParticles.spinSpeed());
-            case "star" -> EngineParticles.spawnStar(mc.level, center, radius, n, 5,
-                    this.modeIndex, this.sizeScale, this.lightIndex, EngineParticles.spinSpeed());
-            default -> EngineParticles.spawnPrim(mc.level, center, radius, n, PRIMS[this.primIndex],
-                    this.modeIndex, this.sizeScale, this.lightIndex);
-        }
+        String group = this.group;
+        double spin = this.params.spinRadPerTick();
+        EngineDefaults.scope(() -> {
+            EngineParticles.setCurrentGroup(group);
+            EngineParticles.clearGroup(group);
+            EngineDefaults.push(this.params, center);
+            String shape = SHAPES[this.shapeIndex];
+            int n = this.count;
+            switch (shape) {
+                case "shell" -> EngineParticles.spawnShell(mc.level, center, radius, n,
+                        this.modeIndex, this.sizeScale, this.lightIndex);
+                case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, n,
+                        this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, n, 3, 5,
+                        this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                case "nebula" -> EngineParticles.spawnNebula(mc.level, center, radius, n,
+                        this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                case "heart" -> EngineParticles.spawnHeart(mc.level, center, radius, n,
+                        this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                case "star" -> EngineParticles.spawnStar(mc.level, center, radius, n, 5,
+                        this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                default -> EngineParticles.spawnPrim(mc.level, center, radius, n, PRIMS[this.primIndex],
+                        this.modeIndex, this.sizeScale, this.lightIndex);
+            }
+        });
+        this.previewCenter = center;
     }
 
     // ================================================================ 指令
@@ -2532,20 +2731,24 @@ public final class EditorScreen extends Screen {
     }
 
     /**
-     * 页首那行小字：这一页调的是哪套引擎、场上有多少颗。
+     * 页首那行小字：这一页动的是哪套引擎的哪一组，以及场上各有多少颗。
      *
      * <p>两个计数必须分开看：{@code EngineParticles.countManaged()} 是自研引擎（EG），
-     * {@code ParticleRunner.countManaged()} 是老通道（SQ）。标题栏原来只有一个 EG 总数，
-     * 老通道粒子在 /stats 里叫 SQ，界面上却一个数字都没有。
+     * {@code ParticleRunner.countManaged()} 是 ColorBlock 引擎（老通道，/stats 里叫 SQ）。
+     *
+     * <p>组名写出来是为了让人一眼对上「清空本组」清的是哪一组。以前这行写的是
+     * 「只受轨迹页命令影响」这类结论，而实际上当时两套引擎在共用默认值，那句话并不成立。
      */
     private String engineCaption() {
-        int eg = EngineParticles.countManaged();
-        int sq = ParticleRunner.countManaged();
         return switch (this.tab) {
-            case TAB_TRACK -> "老通道（SQ）" + sq + " 颗 · 只受「轨迹」页命令影响";
-            case TAB_STORE -> "自研引擎 " + eg + " 颗 · 老通道 " + sq + " 颗";
-            case TAB_MEDIA -> "自研引擎（EG）铺图 / 铺字 · 当前 " + eg + " 颗";
-            default -> "自研引擎（EG）" + eg + " 颗 · 组 " + EngineParticles.currentGroup();
+            case TAB_TRACK -> "ColorBlock 引擎 " + ParticleRunner.countManaged()
+                    + " 颗 · 本页只动预览组 " + this.oldGroup();
+            case TAB_STORE -> "自研引擎 " + EngineParticles.countManaged()
+                    + " 颗 · ColorBlock " + ParticleRunner.countManaged() + " 颗";
+            case TAB_MEDIA -> "自研引擎（EG）铺图 / 铺字 " + EngineParticles.countManaged()
+                    + " 颗 · 只动预览组 " + this.group;
+            default -> "自研引擎（EG）" + EngineParticles.countManaged()
+                    + " 颗 · 只动预览组 " + this.group;
         };
     }
 

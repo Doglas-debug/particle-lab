@@ -1,6 +1,7 @@
 package com.isgk.pc.client;
 
 import com.isgk.pc.client.command.ParticleRunner;
+import com.isgk.pc.client.engine.EngineDefaults;
 import com.isgk.pc.client.engine.EngineParticles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -239,22 +240,24 @@ public final class LeaseRegistry {
     }
 
     /**
-     * 在指定组里执行一次指令。
+     * 在一个「默认值作用域」里执行租约的指令：当前组设成租约组，引擎默认值、生成原点跑完还原。
      *
-     * <p>执行完必须把「当前组」还回去：它是客户端的全局静态量，玩家在聊天栏敲
-     * {@code particlex engine ring ...} 时若被留在了 {@code lease-xxx}，那批粒子会被
-     * 下一次租约超时一起清掉，且玩家看不出任何原因。
+     * <p>方块的指令里有 {@code origin x y z} 和一堆力场 / 自转，不还原的话它们会留在世界的默认值里 ——
+     * 未绑定的面板再铺、别的生成器重铺，都被最后重铺的那块方块带着走。
+     *
+     * <p>老通道的当前组也要还原：它是客户端的全局静态量，玩家在聊天栏敲 {@code particlex ...} 时
+     * 若被留在了 {@code lease-xxx}，那批粒子会被下一次租约超时一起清掉，且玩家看不出任何原因。
      */
     private static void runIn(String group, String command) {
-        String previous = EngineParticles.currentGroup();
         String previousOld = ParticleRunner.activeGroup();
-        EngineParticles.setCurrentGroup(group);
-        ParticleRunner.setActiveGroup(group);
-        try {
-            CommandBridgeClient.execute(command);
-        } finally {
-            EngineParticles.setCurrentGroup(previous);
-            ParticleRunner.setActiveGroup(previousOld);
-        }
+        EngineDefaults.scope(() -> {
+            EngineParticles.setCurrentGroup(group);
+            ParticleRunner.setActiveGroup(group);
+            try {
+                CommandBridgeClient.execute(command);
+            } finally {
+                ParticleRunner.setActiveGroup(previousOld);
+            }
+        });
     }
 }

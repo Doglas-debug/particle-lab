@@ -627,6 +627,111 @@ public final class EngineParticles {
     }
 
     /**
+     * 一份「默认值」的快照：{@link EngineDefaults#scope} 进去时抄一份，出来时还回去。
+     *
+     * <p>为什么写在这个类里、挨着字段：这些量散在三个段落（运动 / 力场 / 寿命 / 表达式 / 朝向 / 亮度），
+     * 新加一个默认值而忘了登记，干扰就会悄悄回来 —— 面板关掉重开、别的生成器重铺，都会改到它。
+     * {@code test/check_engine_scope.mjs} 把可变静态字段和这里逐个比对，多一个就报错。
+     *
+     * <p>不抄的只有运行期的东西：四维转角与它的缓存、取景缓存、贴图缓存、{@code lastCreated}；
+     * 另有两项每帧被全场读、还原了效果就没了的开关也不抄 —— {@code rot4dSpeedMul}（四维形体共用一组全局转角）
+     * 和 {@code pulseWave}。它们是全世界的设置，不在一份效果里。
+     */
+    public record Defaults(
+            float breatheAmplitude,
+            float pulseAmplitude, float pulseSpeed,
+            double attractorCapture,
+            boolean zoneOn, double zoneX, double zoneY, double zoneZ, double zoneRadius, double zoneSoft,
+            float tintHue, float tintSat,
+            double spinSpeed,
+            double spinAxisX, double spinAxisY, double spinAxisZ,
+            double defGravity, double defDrag, double defWaveAccel, double defWaveSpeed,
+            double defVortexStrength, double defVortexRadius,
+            double defVortexAxisX, double defVortexAxisY, double defVortexAxisZ,
+            double defAttractStrength,
+            double spawnCenterX, double spawnCenterY, double spawnCenterZ,
+            int defLifeTicks, float defLifeFadeIn, float defLifeFadeOut,
+            float defLifeStart, float defLifeEnd, int defLifeCurve,
+            String expressionSource, com.isgk.pc.expr.IExecutable expressionCompiled,
+            int expressionMode, double expressionStep,
+            boolean orientFixed, double orientX, double orientY, double orientZ,
+            String currentGroup,
+            float targetLuminance) {
+    }
+
+    /** 抄下全部默认值与当前组。与 {@link #restoreDefaults} 成对，只由 {@code EngineDefaults.scope} 调。 */
+    public static Defaults captureDefaults() {
+        return new Defaults(breatheAmplitude,
+                pulseAmplitude, pulseSpeed,
+                attractorCapture,
+                zoneOn, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft,
+                tintHue, tintSat,
+                spinSpeed,
+                spinAxisX, spinAxisY, spinAxisZ,
+                defGravity, defDrag, defWaveAccel, defWaveSpeed,
+                defVortexStrength, defVortexRadius,
+                defVortexAxisX, defVortexAxisY, defVortexAxisZ,
+                defAttractStrength,
+                spawnCenterX, spawnCenterY, spawnCenterZ,
+                defLifeTicks, defLifeFadeIn, defLifeFadeOut,
+                defLifeStart, defLifeEnd, defLifeCurve,
+                expressionSource, expressionCompiled,
+                expressionMode, expressionStep,
+                orientFixed, orientX, orientY, orientZ,
+                currentGroup,
+                targetLuminance);
+    }
+
+    /** 把 {@link #captureDefaults} 抄的那份还回去。直接写字段而不走各个 setter：setter 会顺带推给在场粒子。 */
+    public static void restoreDefaults(Defaults d) {
+        breatheAmplitude = d.breatheAmplitude();
+        pulseAmplitude = d.pulseAmplitude();
+        pulseSpeed = d.pulseSpeed();
+        attractorCapture = d.attractorCapture();
+        zoneOn = d.zoneOn();
+        zoneX = d.zoneX();
+        zoneY = d.zoneY();
+        zoneZ = d.zoneZ();
+        zoneRadius = d.zoneRadius();
+        zoneSoft = d.zoneSoft();
+        tintHue = d.tintHue();
+        tintSat = d.tintSat();
+        spinSpeed = d.spinSpeed();
+        spinAxisX = d.spinAxisX();
+        spinAxisY = d.spinAxisY();
+        spinAxisZ = d.spinAxisZ();
+        defGravity = d.defGravity();
+        defDrag = d.defDrag();
+        defWaveAccel = d.defWaveAccel();
+        defWaveSpeed = d.defWaveSpeed();
+        defVortexStrength = d.defVortexStrength();
+        defVortexRadius = d.defVortexRadius();
+        defVortexAxisX = d.defVortexAxisX();
+        defVortexAxisY = d.defVortexAxisY();
+        defVortexAxisZ = d.defVortexAxisZ();
+        defAttractStrength = d.defAttractStrength();
+        spawnCenterX = d.spawnCenterX();
+        spawnCenterY = d.spawnCenterY();
+        spawnCenterZ = d.spawnCenterZ();
+        defLifeTicks = d.defLifeTicks();
+        defLifeFadeIn = d.defLifeFadeIn();
+        defLifeFadeOut = d.defLifeFadeOut();
+        defLifeStart = d.defLifeStart();
+        defLifeEnd = d.defLifeEnd();
+        defLifeCurve = d.defLifeCurve();
+        expressionSource = d.expressionSource();
+        expressionCompiled = d.expressionCompiled();
+        expressionMode = d.expressionMode();
+        expressionStep = d.expressionStep();
+        orientFixed = d.orientFixed();
+        orientX = d.orientX();
+        orientY = d.orientY();
+        orientZ = d.orientZ();
+        currentGroup = d.currentGroup();
+        targetLuminance = d.targetLuminance();
+    }
+
+    /**
      * 让场上粒子和之后新铺的粒子都吸向 center。
      *
      * <p>这个名字里的「中心」是形状中心，不是世界原点：给它的是这一批粒子的生成中心，
@@ -804,14 +909,23 @@ public final class EngineParticles {
         return expressionMode != 0;
     }
 
+    /**
+     * 设表达式的用法。全局值是给之后新生成的继承的；当前组里在场的粒子逐颗改过去。
+     *
+     * <p>不再「全局值没变就返回」：作用域出来时会把全局值还原，面板每推一次参数，全局值都可能是
+     * 还原前的旧值 —— 只比较全局值的话，面板切了模式、场上那批却一动不动。
+     */
     public static void setExpressionMode(int mode) {
         int clamped = Math.max(0, Math.min(2, mode));
-        if (expressionMode == clamped) {
-            return;
-        }
+        boolean changed = expressionMode != clamped;
         expressionMode = clamped;
         // 换模式时清掉上一条轨迹留下的位移，否则粒子会停在旧终点上等新表达式接管
-        forEachCurrent(p -> p.clearExprOffset());
+        forEachCurrent(p -> {
+            if (changed || p.exprMode() != clamped) {
+                p.clearExprOffset();
+            }
+            p.setExprMode(clamped);
+        });
     }
 
     public static void setExpressionOffsetMode(boolean offset) {
@@ -822,10 +936,6 @@ public final class EngineParticles {
         if (source == null || source.isEmpty() || "null".equals(source)) {
             return 0;
         }
-        EngineParticleGroup group = EngineParticleGroup.current();
-        if (group == null) {
-            return 0;
-        }
         // 只编译一次，所有粒子共享同一个隐藏类（ClassExpression 内部按表达式原文缓存）
         com.isgk.pc.expr.IExecutable compiled = com.isgk.pc.expr.ExpressionUtil.parse(source);
         if (compiled == null) {
@@ -833,12 +943,17 @@ public final class EngineParticles {
             // 后者要记（模板型效果就是把表达式排在铺点之前）。
             return -1;
         }
-        final double finalStep = step;
-        int n = forEachCurrent(p -> p.setExpression(compiled, finalStep));
+        // 先记默认值、再看场上有没有组：进世界后的第一批粒子生成之前组还不存在，
+        // 先判组的话这批粒子一颗都带不上表达式。
         expressionSource = source;
         expressionStep = step;
         expressionCompiled = compiled;
-        return n;
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            return 0;
+        }
+        final double finalStep = step;
+        return forEachCurrent(p -> p.setExpression(compiled, finalStep));
     }
 
     public static int clearExpression() {

@@ -2260,6 +2260,10 @@ public final class ParticleLabCommand {
      */
     private static Vec3 spawnOrigin;
 
+    /** 生成原点的快照：位置，以及它属于哪个世界。给 {@code EngineDefaults.scope} 抄走用。 */
+    public record OriginState(Vec3 pos, ClientLevel level) {
+    }
+
     /**
      * 设原点时所在的那个 {@code ClientLevel} 实例。
      *
@@ -2298,6 +2302,19 @@ public final class ParticleLabCommand {
     /** 由 {@code ParticleRunner.onStartTick()} 每 tick 调一次：切世界的当场就清掉原点，不用等下一次生成。 */
     public static void checkOriginWorld() {
         originNow();
+    }
+
+    /**
+     * 抄下生成原点。生成器方块的指令第一句是 {@code origin x y z}；作用域出来时不还原的话，
+     * 原点会留在最后重铺的那块方块上，未绑定的面板再铺，形状就出现在那块方块的位置。
+     */
+    public static OriginState captureOrigin() {
+        return new OriginState(spawnOrigin, spawnOriginLevel);
+    }
+
+    public static void restoreOrigin(OriginState state) {
+        spawnOrigin = state.pos();
+        spawnOriginLevel = state.level();
     }
 
     private static int setOrigin(Vec3 pos) {
