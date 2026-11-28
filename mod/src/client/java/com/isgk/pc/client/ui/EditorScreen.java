@@ -2364,11 +2364,15 @@ public final class EditorScreen extends Screen {
     private static final String OLD_PREVIEW_GROUP = "panel-cb";
 
     /**
-     * 当前页属于哪套引擎：库、轨迹两页是老通道，其余是自研引擎。
+     * 当前页属于哪套引擎：轨迹页是老通道，其余是自研引擎。
      * 方块写回哪套、清空清哪套，都看这里。
+     *
+     * <p>库页暂时算在自研这一侧 —— 它铺点还走 {@code engine shape}（落 {@code panel} 组），
+     * 清空和写方块要跟着铺点走，否则三处对不上（见交接清单第 17 项）。
+     * 库页改成发 {@code parameter} 指令之后，这里要把 {@link #TAB_LIB} 加回来。
      */
     private boolean onOldEngine() {
-        return this.tab == TAB_TRACK || this.tab == TAB_LIB;
+        return this.tab == TAB_TRACK;
     }
 
     /**
