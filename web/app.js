@@ -1027,9 +1027,10 @@ $('tl-export-mc').onclick = () => {
     addNotice('场景里还没有图层。', true);
     return;
   }
-  // 多个图层就多个文件；只有一个时直接给一个文件
+  // 多个图层就多个文件；外加一份 playback.mcfunction（按 tick 自动回放）
   for (const f of files) download(f.name, f.body, 'text/plain');
-  addNotice(`已导出 ${files.length} 个 mcfunction（放在 datapacks/<包>/data/<命名空间>/functions/ 下）`, false);
+  addNotice(`已导出 ${files.length} 个 mcfunction（放到 datapacks/<包>/data/<命名空间>/function/ 下）；`
+    + '真正按 tick 回放的是 playback.mcfunction，把它挂进 tick.json 即可', false);
 };
 
 $('tl-clear').onclick = () => {

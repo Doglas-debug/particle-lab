@@ -198,6 +198,87 @@ export function toMcfunctions(scene) {
   return files;
 }
 
+/**
+ * 导出「每 tick 自动调度」的回放函数。
+ *
+ * <p>为什么单独一个文件：{@link toMcfunctions} 出来的每个图层文件只是按顺序排的指令，
+ * 挂进数据包后所有指令同一 tick 触发 —— 时间轴等于没起作用。真正能回放的是这一份：
+ * 整段场景压进一个函数，用记分板帧计数选帧，挂进 `tick.json` 每 tick 调一次即可。
+ *
+ * <p>为什么帧计数放在记分板上而不是用 `schedule`：`schedule` 只能按固定间隔重复，
+ * 想「第 0 帧、第 20 帧各做一件事」得生成一堆互相调用的函数文件；记分板方案只需要
+ * 一个文件，且能一眼看出每帧做了什么。
+ *
+ * <p><b>相对坐标要注意</b>：`~ ~ ~` 在函数里是相对「执行位置」的。tick.json 调用时
+ * 没有实体，执行位置是世界出生点；想让效果出现在玩家身上，用
+ * `execute as @a at @s run function <命名空间>:playback` 去调，而不是直接挂 tick.json。
+ *
+ * @param {object} scene
+ * @param {{loop?: boolean, objective?: string, holder?: string}} [options]
+ *   `loop` 默认 true（放完回到第 0 帧）；`objective`/`holder` 是记分板名字，同一世界里
+ *   放两段场景就换一个 objective，免得互相打断。
+ * @returns {{name: string, body: string}}
+ */
+export function toPlaybackFunction(scene, options = {}) {
+  const loop = options.loop !== false;
+  const objective = options.objective || 'pl_scene';
+  const holder = options.holder || '#frame';
+  const target = options.target || '@a';
+
+  /** tick → 指令（按图层顺序、同层内按事件顺序，就是「同一帧的执行顺序」）。 */
+  const frames = new Map();
+  for (const layer of scene.layers) {
+    // 静音层在预览里不出现（ScenePlayer 同样 continue），导出必须跟着静音，
+    // 否则「预览少一层、进游戏多一层」这种不一致最难查。
+    if (layer.muted) continue;
+    for (const e of layer.events) {
+      const tick = Math.max(0, Math.trunc(Number(e.tick) || 0));
+      const command = String(e.command || '').replace(/^\/+/, '').trim();
+      if (!command) continue;
+      if (!frames.has(tick)) frames.set(tick, []);
+      frames.get(tick).push(command);
+    }
+  }
+  const ticks = [...frames.keys()].sort((a, b) => a - b);
+  const last = ticks.length ? ticks[ticks.length - 1] : 0;
+
+  const lines = [
+    '# 场景回放：整段场景压进一个函数，每 tick 调一次，由记分板帧计数决定跑哪几帧',
+    loop ? '# 循环：放完最后一帧回到第 0 帧' : '# 只播一次：放完就停在最后一帧',
+    '# 静音的图层不导出（与预览一致）',
+    `# 帧计数在记分板 ${objective} 的 ${holder} 上；换一段场景就换一个 objective 名`,
+    `# 每条都过 particlexs 桥（目标 ${target}）：particlex 是客户端指令，`,
+    '# 数据包函数跑在服务端，直接写 particlex 会「未知指令」；桥转到每个客户端后，',
+    '# `~ ~ ~` 按各自的玩家位置算，所以谁看都在自己身边。',
+    '',
+    `scoreboard objectives add ${objective} dummy`,
+    `scoreboard players add ${holder} ${objective} 0`,
+  ];
+
+  for (const tick of ticks) {
+    lines.push('', `# tick ${tick}`);
+    for (const command of frames.get(tick)) {
+      lines.push(`execute if score ${holder} ${objective} matches ${tick} run particlexs run ${target} ${command}`);
+    }
+  }
+
+  lines.push('', '# 推进一帧');
+  if (loop) {
+    lines.push(`scoreboard players add ${holder} ${objective} 1`);
+    lines.push(`# 放完回到第 0 帧；不想循环就删掉这一行`);
+    lines.push(`execute if score ${holder} ${objective} matches ${last + 1}.. run`
+      + ` scoreboard players set ${holder} ${objective} 0`);
+  } else {
+    // 走到最后一帧后计数变成 last+1，之后没有任何 `matches <tick>` 命中它，
+    // 于是「停下来」是自然结果 —— 不需要另设一个开关变量。
+    lines.push(`# 走到第 ${last} 帧之后计数停住（变成 ${last + 1}，不再命中任何一帧）`);
+    lines.push(`execute if score ${holder} ${objective} matches ..${last} run`
+      + ` scoreboard players add ${holder} ${objective} 1`);
+  }
+
+  return { name: 'playback.mcfunction', body: lines.join('\n') + '\n' };
+}
+
 function safeFileName(name, fallback) {
   const base = String(name).replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '');
   return `${base || fallback}.mcfunction`;

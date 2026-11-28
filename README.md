@@ -290,7 +290,7 @@ particlexs run  <目标玩家>  <客户端指令...>
 做成数据包函数也行，注意**函数文件里不能有前导斜杠**：
 
 ```mcfunction
-# data/<命名空间>/functions/effect.mcfunction
+# data/<命名空间>/function/effect.mcfunction
 particlexs run @p particlex engine clear
 particlexs run @p particlex engine prim heart3d 900 4
 particlexs run @p particlex engine spin 10

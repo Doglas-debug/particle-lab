@@ -10,7 +10,7 @@
 
 import {
   addLayer, removeLayer, addEvent, removeEvent,
-  sceneDuration, sceneStats, toMcfunctions, sceneToJSON, sceneFromJSON,
+  sceneDuration, sceneStats, toMcfunctions, toPlaybackFunction, sceneToJSON, sceneFromJSON,
   LAYER_COLORS,
 } from '../src/scene/scene.js';
 
@@ -182,8 +182,12 @@ export class SceneUI {
     this.onChange();
   }
 
-  exportMcfunctions() {
-    return toMcfunctions(this.scene);
+  /**
+   * 导出 mcfunction：每个图层一份（给人读、看分段），外加一份能真正按 tick 回放的
+   * `playback.mcfunction`（挂进 tick.json 就能跑，见 `toPlaybackFunction`）。
+   */
+  exportMcfunctions(options = {}) {
+    return [...toMcfunctions(this.scene), toPlaybackFunction(this.scene, options)];
   }
 
   // -------------------------------------------------------------------------

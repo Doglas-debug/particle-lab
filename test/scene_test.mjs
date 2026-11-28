@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 import {
   emptyScene, addLayer, addEvent, normalizeScene, validateScene,
-  sceneDuration, sceneStats, toMcfunctions, sceneToJSON, sceneFromJSON,
+  sceneDuration, sceneStats, toMcfunctions, toPlaybackFunction, sceneToJSON, sceneFromJSON,
 } from '../src/scene/scene.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 
@@ -246,4 +246,61 @@ test('场景里编译失败的表达式不会让播放器抛异常', () => {
   const player = new ScenePlayer(scene);
   assert.doesNotThrow(() => player.step());
   assert.ok(player.errors.length > 0 || player.running.length === 1);
+});
+
+test('toPlaybackFunction 按帧守卫，同帧按图层顺序执行', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: 'A' });
+  const b = addLayer(scene, { name: 'B' });
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(b, 0, '/particlex pop minecraft:end_rod ~ ~3 ~ 10');
+  addEvent(a, 20, CMD_BALL);
+  const { name, body } = toPlaybackFunction(scene);
+  assert.equal(name, 'playback.mcfunction');
+  // 每条指令都带守卫，且帧号对得上
+  assert.ok(body.includes('execute if score #frame pl_scene matches 0 run particlexs run @a particlex normal'));
+  assert.ok(body.includes('execute if score #frame pl_scene matches 20 run particlexs run @a particlex parameter'));
+  // 客户端指令必须过 particlexs 桥，否则挂进 tick.json 在服务端是「未知指令」
+  assert.equal((body.match(/run particlex /g) || []).length, 0, '不能裸调 particlex');
+  assert.ok(toPlaybackFunction(scene, { target: '@p' }).body.includes('particlexs run @p particlex'));
+  // 同帧顺序 = 图层顺序（A 在 B 前面），且前导斜杠被去掉
+  const zero = body.split('# tick 0')[1].split('# tick 20')[0];
+  assert.ok(zero.indexOf('particlex normal') < zero.indexOf('particlex pop'));
+  assert.equal((body.match(/^\//gm) || []).length, 0, 'mcfunction 行首不能有斜杠');
+  // 循环：放完最后一帧复位到 0
+  assert.ok(body.includes('scoreboard objectives add pl_scene dummy'));
+  assert.ok(body.includes('execute if score #frame pl_scene matches 21.. run scoreboard players set #frame pl_scene 0'));
+});
+
+test('toPlaybackFunction 只播一次时走到最后一帧后停住', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene);
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(a, 20, CMD_BALL);
+  const body = toPlaybackFunction(scene, { loop: false }).body;
+  assert.equal(body.includes('matches 21..'), false, '只播一次不能有循环复位');
+  // 计数器在 20 之后加一变成 21，不再命中任何 `matches <tick>`，于是自然停住
+  assert.ok(body.includes('matches ..20 run scoreboard players add #frame pl_scene 1'));
+});
+
+test('toPlaybackFunction 跳过静音图层，与预览一致', () => {
+  const scene = emptyScene();
+  const a = addLayer(scene, { name: '响的' });
+  const b = addLayer(scene, { name: '静音的' });
+  addEvent(a, 0, CMD_NORMAL);
+  addEvent(b, 0, CMD_BALL);
+  b.muted = true;
+  const body = toPlaybackFunction(scene).body;
+  assert.ok(body.includes('particlex normal'));
+  assert.equal(body.includes('particlex parameter'), false, '静音层的指令不该进回放');
+});
+
+test('toPlaybackFunction 对空场景与自定义 objective 宽容', () => {
+  const scene = emptyScene();
+  const body = toPlaybackFunction(scene, { objective: 'pl_act2', holder: '#t' }).body;
+  assert.ok(body.includes('scoreboard objectives add pl_act2 dummy'));
+  assert.ok(body.includes('scoreboard players add #t pl_act2 0'));
+  assert.equal((body.match(/# tick /g) || []).length, 0, '没有事件就没有帧');
+  assert.equal((body.match(/run particlex/g) || []).length, 0);
+  assert.equal((body.match(/^\/+/gm) || []).length, 0);
 });
