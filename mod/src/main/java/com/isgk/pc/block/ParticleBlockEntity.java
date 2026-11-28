@@ -31,6 +31,15 @@ public class ParticleBlockEntity extends BlockEntity {
     private String leaseId = "";
 
     /**
+     * 这个方块发哪一套引擎的命令：0 = 自研引擎（{@code engine batch}），1 = 老通道（{@code parameter} / {@code image} …）。
+     *
+     * <p>为什么要存下来而不是每次从指令里猜：两套命令都以 {@code particlex } 开头，
+     * 猜错就是「老通道的内容被当成 engine batch 执行」或者反过来。存一个整数比在 ticker 里
+     * 解析字符串便宜，也给以后再加一套引擎留了位置。
+     */
+    private int engine;
+
+    /**
      * 红石脉冲计数：每来一个上升沿 +1，跟着租约发下去。
      *
      * <p>它是「指令没变但请再来一次」的唯一凭证 —— 见 {@code LeasePayload#version}。
@@ -133,11 +142,22 @@ public class ParticleBlockEntity extends BlockEntity {
         this.setChanged();
     }
 
+    /** 这个方块属于哪套引擎：0 = 自研引擎，1 = 老通道。 */
+    public int engine() {
+        return this.engine;
+    }
+
+    public void setEngine(int value) {
+        this.engine = value == 1 ? 1 : 0;
+        this.setChanged();
+    }
+
     @Override
     protected void loadAdditional(ValueInput input) {
         this.params = input.getStringOr("params", "");
         this.panel = input.getStringOr("panel", "");
         this.leaseId = input.getStringOr("lease", "");
+        this.engine = input.getIntOr("engine", 0);
         this.pulses = input.getIntOr("pulse", 0);
     }
 
@@ -146,6 +166,7 @@ public class ParticleBlockEntity extends BlockEntity {
         output.putString("params", this.params);
         output.putString("panel", this.panel);
         output.putString("lease", this.leaseId);
+        output.putInt("engine", this.engine);
         output.putInt("pulse", this.pulses);
     }
 }

@@ -76,6 +76,7 @@ public final class ParticleLabNet implements ModInitializer {
                 if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {
                     entity.setPanel(payload.panel);
                     entity.setParams(payload.command);
+                    entity.setEngine(payload.engine);
                     // 回一声：客户端拿它当「服务端确实存下了」的确认，也顺手把缓存刷成
                     // 服务端那一份（将来两个客户端改同一块时，以最后一次写入为准）。
                     echoBack(sender, entity);
@@ -102,6 +103,6 @@ public final class ParticleLabNet implements ModInitializer {
             return;
         }
         ServerPlayNetworking.send(player, new BlockParamsPayload(entity.getBlockPos(),
-                entity.panel(), entity.params()));
+                entity.panel(), entity.params(), entity.engine()));
     }
 }

@@ -80,7 +80,7 @@ public final class ParticleLabClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
                 com.isgk.pc.network.BlockParamsPayload.TYPE, (payload, context) ->
                         context.client().execute(() -> EditorScreen.acceptBlockParams(
-                                payload.pos, payload.panel, payload.command)));
+                                payload.pos, payload.panel, payload.command, payload.engine)));
         ParticleLabCommand.register();
         // 自研引擎 P2'：把自定义 ParticleRenderType 注册进 ParticleEngine.RENDER_ORDER。
         // 必须在指令注册之前也没关系，ParticleGroupRegistry 内部拿的是活引用。

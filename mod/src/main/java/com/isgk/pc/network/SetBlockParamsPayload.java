@@ -36,25 +36,37 @@ public final class SetBlockParamsPayload implements CustomPacketPayload {
     public final String command;
 
     /**
+     * 这份指令属于哪套引擎：0 = 自研引擎，1 = 老通道。
+     *
+     * <p>两边的前缀都是 {@code particlex }，只看指令分不出该交给谁处理 —— 现阶段执行端
+     * 只有一条路（客户端指令派发器），但方块要记住自己的类型，回显时也得把类型带回去，
+     * 否则重开面板无法知道这一块是老通道。
+     */
+    public final int engine;
+
+    /**
      * @param panel 面板参数行；重新打开面板时靠它把滑杆拨回去
      * @param command 方块 ticker 要执行的指令
      */
-    public SetBlockParamsPayload(BlockPos pos, String panel, String command) {
+    public SetBlockParamsPayload(BlockPos pos, String panel, String command, int engine) {
         this.pos = pos;
         this.panel = panel == null ? "" : panel;
         this.command = command == null ? "" : command;
+        this.engine = engine == 1 ? 1 : 0;
     }
 
     private SetBlockParamsPayload(RegistryFriendlyByteBuf buf) {
         this.pos = buf.readBlockPos();
         this.panel = buf.readUtf(CommandBridgePayload.MAX_CHARS);
         this.command = buf.readUtf(CommandBridgePayload.MAX_CHARS);
+        this.engine = buf.readVarInt();
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
         buf.writeBlockPos(this.pos);
         buf.writeUtf(this.panel, CommandBridgePayload.MAX_CHARS);
         buf.writeUtf(this.command, CommandBridgePayload.MAX_CHARS);
+        buf.writeVarInt(this.engine);
     }
 
     @Override

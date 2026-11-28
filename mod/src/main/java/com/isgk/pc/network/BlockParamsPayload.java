@@ -37,22 +37,28 @@ public final class BlockParamsPayload implements CustomPacketPayload {
     /** 方块要执行的指令，用于回显与对比。 */
     public final String command;
 
-    public BlockParamsPayload(BlockPos pos, String panel, String command) {
+    /** 方块属于哪套引擎：0 = 自研引擎，1 = 老通道。面板靠它决定要不要落到「轨迹」页。 */
+    public final int engine;
+
+    public BlockParamsPayload(BlockPos pos, String panel, String command, int engine) {
         this.pos = pos;
         this.panel = panel == null ? "" : panel;
         this.command = command == null ? "" : command;
+        this.engine = engine == 1 ? 1 : 0;
     }
 
     private BlockParamsPayload(RegistryFriendlyByteBuf buf) {
         this.pos = buf.readBlockPos();
         this.panel = buf.readUtf(CommandBridgePayload.MAX_CHARS);
         this.command = buf.readUtf(CommandBridgePayload.MAX_CHARS);
+        this.engine = buf.readVarInt();
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
         buf.writeBlockPos(this.pos);
         buf.writeUtf(this.panel, CommandBridgePayload.MAX_CHARS);
         buf.writeUtf(this.command, CommandBridgePayload.MAX_CHARS);
+        buf.writeVarInt(this.engine);
     }
 
     @Override

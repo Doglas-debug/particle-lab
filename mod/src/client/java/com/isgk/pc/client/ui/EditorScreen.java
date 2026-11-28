@@ -119,6 +119,12 @@ public final class EditorScreen extends Screen {
     /** 从哪个粒子生成器方块打开的；{@code null} 表示从指令打开的普通面板。 */
     private net.minecraft.core.BlockPos boundPos;
 
+    /** 绑定的方块属于哪套引擎：0 自研、1 老通道。来自服务端回包，打开时先按 0 画。 */
+    private int boundEngine;
+
+    /** 这一块的现状是否已经读回来过：只用来决定「第一次回包要不要把页签切过去」。 */
+    private boolean blockSynced;
+
     /**
      * 方块参数缓存：坐标 → 面板参数行。
      *
@@ -984,6 +990,18 @@ public final class EditorScreen extends Screen {
         line(chipX, y, "老通道（SQ）：位置 = f(t)，与自研引擎各走各的");
         y += 12;
 
+        // 出口放在最上面：这一页只有它会把内容写进存档，其余控件都只是往下面那个框里拼字。
+        this.addRenderableWidget(Button.builder(
+                Component.literal(this.boundPos == null
+                        ? "写进方块（先右键生成器）"
+                        : "写进方块（老通道 · 红石触发）"),
+                b -> ClientMessages.info(applyToBlock())).bounds(chipX, y, chipW, 18).build());
+        y += 21;
+        if (this.boundPos != null) {
+            line(chipX, y, "按表单重拼再写进去：坐标钉在方块上，不用框里手改的 ~。");
+            y += 11;
+        }
+
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
         this.oldBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal("老通道命令"));
         this.oldBox.setMaxLength(2048);
@@ -1212,8 +1230,17 @@ public final class EditorScreen extends Screen {
      * 省略不得；而这个默认值从命令行上完全看不出来，所以这里全部显式给。
      */
     private String composeOld() {
+        return composeOld("~ ~" + trim(this.oldPosY) + " ~");
+    }
+
+    /**
+     * 同 {@link #composeOld()}，但坐标显式给出。
+     *
+     * <p>写进方块时不能用 {@code ~}：那条命令是客户端按租约执行的，{@code ~} 会解析成
+     * <b>玩家</b>的位置 —— 方块挪一格、玩家走两步，效果就跟方块分家了。
+     */
+    private String composeOld(String pos) {
         String particle = OLD_PARTICLES[this.oldParticle];
-        String pos = "~ ~" + trim(this.oldPosY) + " ~";
         String content = this.oldContent;
         if (this.oldMedia == 1) {
             return "particlex image " + particle + " " + pos + " "
@@ -1332,7 +1359,7 @@ public final class EditorScreen extends Screen {
         // 从生成器方块进来时，这一颗是「把调好的参数写回方块」的唯一出口。
         // 它必须在该页最上面：底下会被底栏挤出可视区（见 pruneOutOfBand）。
         this.addRenderableWidget(Button.builder(
-                Component.literal(this.boundPos == null ? "应用到此方块（先右键生成器）" : "应用到此方块"),
+                Component.literal(this.boundPos == null ? "应用到此方块（先右键生成器）" : "应用到此方块（自研引擎）"),
                 b -> ClientMessages.info(applyToBlock())).bounds(left + PAD, y, panelW() - PAD * 2, 18).build());
         y += 21;
 
@@ -1498,6 +1525,16 @@ public final class EditorScreen extends Screen {
      *       看的，只发给最近的人会在人多时闪；而范围一卡，走远的人自然收不到、超时消失。</li>
      * </ul>
      */
+    /**
+     * 老通道命令写进方块时用的坐标：方块中心 + 顶面往上抬「离地」。
+     *
+     * <p>和自研引擎的 origin 对齐（方块上方 1 格），这样同一块方块换引擎时位置不跳。
+     */
+    private String blockOldPoint() {
+        return (this.boundPos.getX() + 0.5) + " " + (this.boundPos.getY() + 1 + this.oldPosY)
+                + " " + (this.boundPos.getZ() + 0.5);
+    }
+
     private String leaseCommand() {
         return wrapBatch("particlexs keep @a[distance=..64] " + leaseName() + " ", batchParts(false));
     }
@@ -1518,22 +1555,32 @@ public final class EditorScreen extends Screen {
      * <p>返回回显文字而不是自己发消息：「点按钮」和「敲指令」两条路都要能用同一份逻辑，
      * 而指令那条路要的是字符串（无头环境靠它验收）。
      */
+    /**
+     * 从「轨迹」页写进去就是老通道方块，从别的页写进去就是自研引擎方块。
+     *
+     * <p>为什么用「你从哪一页点」而不是再加一个下拉框选引擎：页签已经按引擎分好组了，
+     * 再选一次等于让同一件事有两个开关，还多一处能对不上的状态。
+     */
     private String applyToBlock() {
         if (this.boundPos == null) {
             return "这个面板不是从生成器打开的：先放一个粒子生成器，右键它再调。";
         }
-        String cmd = blockCommand();
+        boolean old = this.tab == TAB_TRACK;
+        String cmd = old ? composeOld(blockOldPoint()) : blockCommand();
         String panel = exportParams();
+        int engine = old ? 1 : 0;
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, panel, cmd));
+                new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, panel, cmd, engine));
         this.syncedParams = panel;
         this.dirtySince = 0L;
+        this.boundEngine = engine;
         this.storeText = cmd;
         if (this.storeBox != null) {
             this.storeBox.setValue(cmd);
         }
         return "已写回方块 " + this.boundPos.getX() + " " + this.boundPos.getY() + " "
-                + this.boundPos.getZ() + "（" + cmd.length() + " 字符），1 秒后生效。";
+                + this.boundPos.getZ() + "（" + cmd.length() + " 字符，"
+                + (old ? "老通道" : "自研引擎") + "），1 秒后生效。";
     }
 
     /**
@@ -1546,6 +1593,7 @@ public final class EditorScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         EditorScreen screen = new EditorScreen();
         screen.boundPos = pos;
+        screen.blockSynced = false;
         // 组名跟着方块走：一个方块一个组，拆掉的那块下次超时清的是它自己那组。
         screen.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(pos);
         // 问一次服务端。方块实体是服务端存档，客户端这份默认不同步；回包到了会覆盖，
@@ -1562,7 +1610,7 @@ public final class EditorScreen extends Screen {
      * 判断「是不是自己刚发出去那份」很重要 —— 自己写、服务端回声、再灌回界面，
      * 会在拖滑杆时来回打架。
      */
-    public static void acceptBlockParams(net.minecraft.core.BlockPos pos, String panel, String command) {
+    public static void acceptBlockParams(net.minecraft.core.BlockPos pos, String panel, String command, int engine) {
         if (pos == null) {
             return;
         }
@@ -1575,6 +1623,14 @@ public final class EditorScreen extends Screen {
             return;
         }
         screen.boundCommand = command == null ? "" : command;
+        boolean firstSync = !screen.blockSynced;
+        screen.blockSynced = true;
+        screen.boundEngine = engine == 1 ? 1 : 0;
+        // 从老通道方块打开：直接落在「轨迹」页。否则用户对着一整页自研引擎的控件，
+        // 找不到那个能把内容写回这一块方块的出口。
+        if (firstSync && screen.boundEngine == 1 && screen.tab == TAB_SHAPE) {
+            screen.switchTab(TAB_TRACK);
+        }
         if (screen.syncedParams.equals(panel)) {
             return;
         }
@@ -1648,9 +1704,14 @@ public final class EditorScreen extends Screen {
     /** 真正落库：绑了方块走 C2S，没绑就写本地文件。 */
     private void flushParams(String params) {
         if (this.boundPos != null) {
+            if (this.boundEngine == 1) {
+                // 老通道方块不跟着滑杆自动写：老通道没有分组、清不掉自己那一批粒子，
+                // 每拖一下滑杆就重发一次等于往场上不断叠新的。出口只有「轨迹」页那颗按钮。
+                return;
+            }
             String cmd = this.blockCommand();
             net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                    new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, params, cmd));
+                    new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, params, cmd, 0));
             this.boundCommand = cmd;
             this.storeText = cmd;
             if (this.storeBox != null) {
