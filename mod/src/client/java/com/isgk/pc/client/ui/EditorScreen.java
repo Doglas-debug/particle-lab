@@ -6,6 +6,7 @@ import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParticles;
+import com.isgk.pc.client.engine.ShapeLibrary;
 import com.isgk.pc.client.engine.EngineSprite;
 import com.isgk.pc.client.engine.ShapeSketch;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -169,6 +170,7 @@ public final class EditorScreen extends Screen {
     private static final int TAB_TRACK = 5;
     private static final int TAB_MEDIA = 6;
     private static final int TAB_STORE = 7;
+    private static final int TAB_LIB = 8;
 
     /**
      * 页签分两行：前 {@link #TAB_ROW1} 个是自研引擎的调参页，其余各占一行——
@@ -186,7 +188,7 @@ public final class EditorScreen extends Screen {
     private static final int TAB_ROW2_Y = 33;
 
     private static final String[] TAB_NAMES = {
-            "造型", "力场", "外观", "表达式", "效果", "轨迹", "媒体", "存取"};
+            "造型", "力场", "外观", "表达式", "效果", "轨迹", "媒体", "存取", "库"};
 
     private int tab = TAB_SHAPE;
 
@@ -398,6 +400,7 @@ public final class EditorScreen extends Screen {
             case TAB_TRACK -> buildTrackTab(left, x, y, w);
             case TAB_MEDIA -> buildMediaTab(left, x, y, w);
             case TAB_STORE -> buildStoreTab(left, top, x, y, w);
+            case TAB_LIB -> buildLibTab(left, x, y, w);
             default -> { }
         }
 
@@ -622,6 +625,105 @@ public final class EditorScreen extends Screen {
                 v -> v <= 0.0 ? "不朽" : String.format("%.1f 秒", v),
                 v -> this.applyLifeSeconds(v));
         y = endGrid();
+    }
+
+    // ---------------------------------------------------------------- 造型库
+
+    /** 造型库里选中第几个形状。 */
+    private int libIndex = 0;
+
+    /** 每个形状各自的参数值，key 是 {@code 形状id.参数key} —— 换形状再换回来，值还在。 */
+    private final java.util.Map<String, Double> libOverrides = new java.util.HashMap<>();
+
+    private static String[] libLabels() {
+        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
+        String[] out = new String[all.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = all.get(i).name();
+        }
+        return out;
+    }
+
+    /**
+     * 「库」页：造型库十八种几何，每种带自己的参数。
+     *
+     * <p>为什么单独占一页，而不是塞进「造型」：那一页已经有七个定制造型 + 十几个全局滑杆，
+     * 贴着高度上限；十八种形状还各自有两三个专属参数，挤进去只能砍参数 ——
+     * 砍完这页就退化成「换个形状名」，正是用户抱怨的「填数可以，但根本没懂这一块在干什么」。
+     */
+    private void buildLibTab(int left, int x, int y, int w) {
+        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
+        if (this.libIndex < 0 || this.libIndex >= all.size()) {
+            this.libIndex = 0;
+        }
+        ShapeLibrary.Shape shape = all.get(this.libIndex);
+        y = chips(left + PAD, y, panelW() - PAD * 2, libLabels(), this.libIndex, v -> {
+            this.libIndex = v;
+            this.rebuildWidgets();
+        });
+        this.line(left + PAD, y, shape.name() + " · " + shape.family() + " —— " + shape.note());
+        y += 12;
+
+        // 专属参数直接读 ShapeLibrary 的 Param：范围、默认值、步长与指令里完全同源，
+        // 所以面板上拖出来的数可以原样抄进聊天栏。
+        ShapeLibrary.Param[] params = shape.params();
+        if (params.length > 0) {
+            y = startGrid(x, y, w);
+            for (ShapeLibrary.Param p : params) {
+                String key = shape.id() + "." + p.key();
+                double cur = this.libOverrides.getOrDefault(key, p.def());
+                y = slider(x, y, w, "lib_" + p.key(), p.label(), p.min(), p.max(), cur,
+                        v -> String.format(java.util.Locale.ROOT, "%.2f", v),
+                        v -> this.libOverrides.put(key, v));
+            }
+            y = endGrid();
+        } else {
+            this.line(x, y, "（这个形状没有专属参数）");
+            y += 12;
+        }
+
+        y = startGrid(x, y, w);
+        y = slider(x, y, w, "count", "颗数", 20, 20000, this.count,
+                v -> String.valueOf((int) Math.round(v)),
+                v -> this.count = (int) Math.round(v));
+        y = slider(x, y, w, "psize", "粒子大小", 0.05, 12.0, this.sizeScale,
+                v -> String.format(java.util.Locale.ROOT, "%.2f", v), v -> this.sizeScale = v);
+        y = endGrid();
+
+        int bw = (w - 8) / 2;
+        this.addRenderableWidget(Button.builder(Component.literal("铺一份"), b -> runCommand(composeLib()))
+                .bounds(x, y, bw, 18).build());
+        this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
+            for (ShapeLibrary.Param p : shape.params()) {
+                this.libOverrides.remove(shape.id() + "." + p.key());
+            }
+            this.rebuildWidgets();
+        }).bounds(x + bw + 8, y, w - bw - 8, 18).build());
+        y += 21;
+        this.line(x, y, "指令：" + composeLib());
+        y += 12;
+    }
+
+    /** 把「库」页当前选择拼成一条完整指令（{@code runCommand} 不补 particlex 前缀）。 */
+    private String composeLib() {
+        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
+        ShapeLibrary.Shape shape = all.get(Math.max(0, Math.min(this.libIndex, all.size() - 1)));
+        StringBuilder sb = new StringBuilder("particlex engine shape ").append(shape.id())
+                .append(' ').append(this.count)
+                .append(' ').append(String.format(java.util.Locale.ROOT, "%.2f", this.sizeScale));
+        for (ShapeLibrary.Param p : shape.params()) {
+            Double v = this.libOverrides.get(shape.id() + "." + p.key());
+            if (v == null || Math.abs(v - p.def()) < 1.0E-9) {
+                continue;
+            }
+            sb.append(' ').append(p.key()).append('=');
+            if (Math.abs(v - Math.rint(v)) < 1.0E-9) {
+                sb.append((long) Math.rint(v));
+            } else {
+                sb.append(String.format(java.util.Locale.ROOT, "%.2f", v));
+            }
+        }
+        return sb.toString();
     }
 
     /** 自转轴的四个预设，与预览器里的「转轴预设」一致。 */
