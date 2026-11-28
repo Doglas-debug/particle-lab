@@ -2,6 +2,7 @@ package com.isgk.pc.client.ui;
 
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.ParticleLabCommand;
+import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParticles;
@@ -158,10 +159,28 @@ public final class EditorScreen extends Screen {
     private static final int TAB_FORCE = 1;
     private static final int TAB_LOOK = 2;
     private static final int TAB_EXPR = 3;
-    private static final int TAB_OLD = 4;
-    private static final int TAB_STORE = 5;
+    private static final int TAB_EFFECT = 4;
+    private static final int TAB_TRACK = 5;
+    private static final int TAB_MEDIA = 6;
+    private static final int TAB_STORE = 7;
 
-    private static final String[] TAB_NAMES = {"造型", "力场", "外观", "表达式", "老通道", "存取"};
+    /**
+     * 页签分两行：前 {@link #TAB_ROW1} 个是自研引擎的调参页，其余各占一行——
+     * 「轨迹」走老通道、「媒体」是自研引擎的铺图铺字、「存取」两边都用。
+     *
+     * <p>为什么不能挤成一行：小窗只有 268 像素宽，八个页签每格 31 像素，
+     * 「表达式」三个汉字就放不下；更要紧的是<b>两套引擎混在同一页</b>时
+     * 「点哪个出哪套」看不出来（用户反馈的原话：「两个引擎同时出」「点到另一个引擎的形状」）。
+     */
+    private static final int TAB_ROW1 = 5;
+
+    /** 两行页签的高度与起始偏移（相对面板顶）。第二行下面那行小字说当前页是哪套引擎。 */
+    private static final int TAB_H = 15;
+    private static final int TAB_ROW1_Y = 17;
+    private static final int TAB_ROW2_Y = 33;
+
+    private static final String[] TAB_NAMES = {
+            "造型", "力场", "外观", "表达式", "效果", "轨迹", "媒体", "存取"};
 
     private int tab = TAB_SHAPE;
 
@@ -369,7 +388,9 @@ public final class EditorScreen extends Screen {
             case TAB_FORCE -> buildForceTab(x, y, w);
             case TAB_LOOK -> buildLookTab(x, y, w);
             case TAB_EXPR -> buildExprTab(left, top, x, y, w);
-            case TAB_OLD -> buildOldTab(left, top, x, y, w);
+            case TAB_EFFECT -> buildEffectTab(left, y);
+            case TAB_TRACK -> buildTrackTab(left, x, y, w);
+            case TAB_MEDIA -> buildMediaTab(left, x, y, w);
             case TAB_STORE -> buildStoreTab(left, top, x, y, w);
             default -> { }
         }
@@ -418,12 +439,18 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildTabs(int left, int top) {
-        int tabW = (panelW() - PAD * 2) / TAB_NAMES.length;
+        int contentW = panelW() - PAD * 2;
         for (int i = 0; i < TAB_NAMES.length; i++) {
+            // 第一行是自研引擎的五个调参页，第二行三个各管一套引擎/通用
+            boolean firstRow = i < TAB_ROW1;
+            int cols = firstRow ? TAB_ROW1 : TAB_NAMES.length - TAB_ROW1;
+            int col = firstRow ? i : i - TAB_ROW1;
+            int tabW = contentW / cols;
             final int index = i;
             String label = (i == this.tab ? "▶" : "") + TAB_NAMES[i];
             this.addRenderableWidget(Button.builder(Component.literal(label), b -> switchTab(index))
-                    .bounds(left + PAD + i * tabW, top + 20, tabW - 2, 16).build());
+                    .bounds(left + PAD + col * tabW, top + (firstRow ? TAB_ROW1_Y : TAB_ROW2_Y),
+                            tabW - 2, TAB_H).build());
         }
     }
 
@@ -918,18 +945,44 @@ public final class EditorScreen extends Screen {
                 });
     }
 
-    // ---------------------------------------------------------------- 老通道页
+    // ---------------------------------------------------------------- 效果页（自研引擎）
 
-    private void buildOldTab(int left, int top, int x, int y, int w) {
+    /**
+     * 效果页：九个现成配方 + 重置。
+     *
+     * <p>从老通道页搬过来 —— 它们执行的是 {@code engine recipe}，出的是<b>自研引擎</b>粒子。
+     * 留在老通道页时一排芯片里一半出自研、一半出老通道，点哪个出什么只能靠记。
+     */
+    private void buildEffectTab(int left, int y) {
         int chipX = left + PAD;
         int chipW = panelW() - PAD * 2;
 
-        // 现成效果放在最上面：这一页内容长，放底下会被 contentBottom 截掉、点了也点不到。
-        line(chipX, y, "现成效果：点一下直接出一套（engine recipe）");
+        line(chipX, y, "自研引擎（EG）的现成效果：点一下直接出一套");
         y += 12;
         y = chips(chipX, y, chipW, RECIPE_LABELS, -1, i -> runRecipeNow(RECIPE_NAMES[i]));
-        y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1, i -> runCommand("particlex engine reset"));
+        y = chips(chipX, y, chipW, new String[]{"重置整组状态"}, -1,
+                i -> runCommand("particlex engine reset"));
         y += 2;
+        line(chipX, y, "「(静)」那种不会动；换效果前先点重置，上一条的重力会拖走这一条。");
+        y += 11;
+        line(chipX, y, "九套都在自研引擎里，与「轨迹」页的老通道无关。");
+    }
+
+    // ---------------------------------------------------------------- 轨迹页（老通道）
+
+    /**
+     * 轨迹页：老通道引擎的表单（位置 = f(t)）。
+     *
+     * <p>这一页<b>只</b>放老通道的控件：九个效果芯片去了「效果」页，铺图/铺字去了「媒体」页。
+     * 混在一页时用户看到的是「两个引擎同时出」—— 一排芯片里既有老通道的粒子类型，
+     * 又有自研引擎的配方，谁出什么看不出来。
+     */
+    private void buildTrackTab(int left, int x, int y, int w) {
+        int chipX = left + PAD;
+        int chipW = panelW() - PAD * 2;
+
+        line(chipX, y, "老通道（SQ）：位置 = f(t)，与自研引擎各走各的");
+        y += 12;
 
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
         this.oldBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal("老通道命令"));
@@ -1048,11 +1101,22 @@ public final class EditorScreen extends Screen {
 
         line(chipX, y, "老通道粒子不计入 engineParticles，看 /stats 的 SQ。");
         line(chipX, y + 11, "图片/视频放游戏目录下的 particleImages / particleVideos。");
-        y += 26;
+    }
 
-        // 自研引擎也能铺图铺字（engine image / engine text），但那是另一套引擎、另一条命令，
-        // 与上面的老通道命令互不相干 —— 所以单独一节，产出单独发，不写进上面那个框。
-        line(chipX, y, "自研引擎铺图 / 铺字（engine image · engine text）");
+    // ---------------------------------------------------------------- 媒体页（自研引擎铺图 / 铺字）
+
+    /**
+     * 媒体页：用自研引擎铺图片或文字点阵（{@code engine image} / {@code engine text}）。
+     *
+     * <p>从老通道页搬来、单独成页：它出的是自研引擎粒子（计入 {@code engineParticles}，
+     * 能接着用力场/表达式/生命周期），与「轨迹」页那条 {@code particlex image ...}
+     * 是两套完全不同的东西，写在同一页里必然被当成同一个功能。
+     */
+    private void buildMediaTab(int left, int x, int y, int w) {
+        int chipX = left + PAD;
+        int chipW = panelW() - PAD * 2;
+
+        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字点阵");
         y += 12;
         y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
             this.mediaKind = v;
@@ -1081,7 +1145,7 @@ public final class EditorScreen extends Screen {
         y += 26;
         line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
         y += 12;
-        line(chipX, y, "换效果前先点「重置」：上一条的重力会拖走这一条。");
+        line(chipX, y, "老通道的 image / text / video 在「轨迹」页，两套互不相干。");
     }
 
     /**
@@ -2039,6 +2103,9 @@ public final class EditorScreen extends Screen {
         g.text(this.font, "在场 " + EngineParticles.countManaged() + " 颗  /  组 "
                         + EngineParticles.currentGroup(),
                 left + PAD + 62, top + 6, 0xFFA0A6B0);
+        // 这一行回答「我现在调的到底是哪套引擎」：两行页签分开了控件，颗数还得当面写出来，
+        // 否则老通道那页混着两套计数时，看到的世界里多出来的粒子说不清是谁生的。
+        g.text(this.font, engineCaption(), left + PAD, top + 50, 0xFF8A929E);
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
 
@@ -2167,18 +2234,36 @@ public final class EditorScreen extends Screen {
         return Math.max(0, this.contentMaxY + (int) Math.round(this.scroll) - contentBottom());
     }
 
-    /** 内容区顶部（页签下面）。 */
+    /** 内容区顶部（两行页签与那行引擎说明下面）。 */
     private int contentTop() {
-        return panelTop() + 40;
+        return panelTop() + 62;
     }
 
-    /** 内容区可用高度：扣掉页签行与底部按钮那一行。 */
+    /** 内容区可用高度：扣掉两行页签 + 引擎说明行与底部按钮那一行。 */
     private int contentH() {
-        return panelH() - 40 - 28;
+        return panelH() - 62 - 28;
     }
 
     private int contentBottom() {
         return panelTop() + panelH() - 42;
+    }
+
+    /**
+     * 页首那行小字：这一页调的是哪套引擎、场上有多少颗。
+     *
+     * <p>两个计数必须分开看：{@code EngineParticles.countManaged()} 是自研引擎（EG），
+     * {@code ParticleRunner.countManaged()} 是老通道（SQ）。标题栏原来只有一个 EG 总数，
+     * 老通道粒子在 /stats 里叫 SQ，界面上却一个数字都没有。
+     */
+    private String engineCaption() {
+        int eg = EngineParticles.countManaged();
+        int sq = ParticleRunner.countManaged();
+        return switch (this.tab) {
+            case TAB_TRACK -> "老通道（SQ）" + sq + " 颗 · 只受「轨迹」页命令影响";
+            case TAB_STORE -> "自研引擎 " + eg + " 颗 · 老通道 " + sq + " 颗";
+            case TAB_MEDIA -> "自研引擎（EG）铺图 / 铺字 · 当前 " + eg + " 颗";
+            default -> "自研引擎（EG）" + eg + " 颗 · 组 " + EngineParticles.currentGroup();
+        };
     }
 
     // ================================================================ 控件
@@ -2590,7 +2675,7 @@ public final class EditorScreen extends Screen {
         return screen.count;
     }
 
-    /** 切页签。指令层用 index 0..5 对应 造型/力场/外观/表达式/老通道/存取。 */
+    /** 切页签。指令层用 index 0..7，顺序见 {@code TAB_NAMES}。 */
     public static void switchTabFromCommand(int index) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.screen() instanceof EditorScreen screen) {

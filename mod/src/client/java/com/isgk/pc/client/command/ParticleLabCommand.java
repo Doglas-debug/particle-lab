@@ -436,7 +436,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
                 .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
-                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 5, 0))
+                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 7, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
                 .then(ClientCommands.literal("preset")
