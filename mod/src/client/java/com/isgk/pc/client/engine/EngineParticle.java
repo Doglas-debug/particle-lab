@@ -1999,4 +1999,13 @@ public class EngineParticle extends Particle {
         double dz = this.z - point.z;
         return dx * dx + dy * dy + dz * dz;
     }
+    /** 临时排障：把这颗粒子的关键渲染参数打成一行，用 `engine lastp` 读出来。 */
+    public String debugSummary() {
+        return "size=" + size() + " alpha=" + alphaValue() + " lifeA=" + lifeAlpha()
+                + " lifeS=" + lifeScale() + " rgb=" + renderRed() + "," + renderGreen() + "," + renderBlue()
+                + " mode=" + mode + " light=" + lightMode() + " age=" + age + " life=" + lifetime
+                + " alive=" + isAlive() + " spin=" + spinning + " orbit=" + hasOrbit()
+                + " pos=" + x + "," + y + "," + z + " grp=" + getGroup();
+    }
+
 }

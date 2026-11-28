@@ -1470,6 +1470,43 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0), 5)))
                                 .executes(ctx -> spawnShape("star",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 5)));
+        // 造型库：网页编辑器那 18 种形状的原生版，参数走 key=value。
+        // 列出清单时不带参数，免得「engine shape」被当成「铺一个叫空的形状」。
+        LiteralArgumentBuilder<FabricClientCommandSource> shape =
+                ClientCommands.literal("shape")
+                        .executes(ctx -> listShapes())
+                        .then(ClientCommands.argument("id", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    for (com.isgk.pc.client.engine.ShapeLibrary.Shape sp
+                                            : com.isgk.pc.client.engine.ShapeLibrary.all()) {
+                                        builder.suggest(sp.id());
+                                    }
+                                    return builder.buildFuture();
+                                })
+                                .executes(ctx -> spawnLibrary(StringArgumentType.getString(ctx, "id"),
+                                        1200, 3.0, ""))
+                                .then(ClientCommands.argument("count",
+                                                DefaultedArgumentType.IntArg.of(1, 100000, 1200))
+                                        .then(ClientCommands.argument("size",
+                                                        DefaultedArgumentType.DoubleArg.of(0.2, 8.0, 3.0))
+                                                .executes(ctx -> spawnLibrary(
+                                                        StringArgumentType.getString(ctx, "id"),
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 1200),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                        ""))
+                                                .then(ClientCommands.argument("params",
+                                                                StringArgumentType.greedyString())
+                                                        .executes(ctx -> spawnLibrary(
+                                                                StringArgumentType.getString(ctx, "id"),
+                                                                DefaultedArgumentType.IntArg.get(ctx, "count", 1200),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                                StringArgumentType.getString(ctx, "params")))))));
+        LiteralArgumentBuilder<FabricClientCommandSource> lastp = ClientCommands.literal("lastp")
+                .executes(ctx -> {
+                    EngineParticle p = EngineParticles.lastCreated;
+                    ClientMessages.info(p == null ? "还没有 create() 过的粒子" : p.debugSummary());
+                    return 1;
+                });
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
                 ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
 
@@ -1560,7 +1597,7 @@ public final class ParticleLabCommand {
                 ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                         .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
                         .then(trail).then(bbox)
-                        .then(ring).then(spiral).then(nebula).then(heart).then(star).then(pulse).then(pulsewave)
+                        .then(ring).then(spiral).then(nebula).then(heart).then(star).then(shape).then(lastp).then(pulse).then(pulsewave)
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
                         .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
@@ -1728,6 +1765,7 @@ public final class ParticleLabCommand {
             {"nebula", "nebula <count> <size>  星云（三维高斯云）"},
             {"heart", "heart <count> <size>  心形"},
             {"star", "star <count> <size>  五角星"},
+            {"shape", "shape [id] [count] [size] [k=v ...]  造型库 18 种（不带参数列清单）"},
             {"pulse", "pulse <percent> <speed>  脉动（只推半径）"},
             {"pulsewave", "pulsewave <0|1>  脉动相位错开成波纹"},
             {"gravity", "gravity <accel>  重力（整组）"},
@@ -2588,6 +2626,116 @@ public final class ParticleLabCommand {
         };
     }
 
+    /** 造型库清单：一次性把 id、中文名、可用参数打出来。 */
+    private static int listShapes() {
+        java.util.List<com.isgk.pc.client.engine.ShapeLibrary.Shape> all =
+                com.isgk.pc.client.engine.ShapeLibrary.all();
+        ClientMessages.info("造型库 " + all.size() + " 种（engine shape <id> [count] [size] [key=value ...]）：");
+        for (com.isgk.pc.client.engine.ShapeLibrary.Shape sp : all) {
+            StringBuilder line = new StringBuilder("  §b" + sp.id() + "§r " + sp.name()
+                    + "§7[" + sp.family() + "]§r " + sp.note() + "\n    §7参数：§r");
+            if (sp.params().length == 0) {
+                line.append("（无）");
+            }
+            for (com.isgk.pc.client.engine.ShapeLibrary.Param pr : sp.params()) {
+                line.append(pr.key()).append('=').append(String.format("%.2f", pr.def()))
+                        .append("（").append(String.format("%.2f", pr.min())).append('~')
+                        .append(String.format("%.2f", pr.max())).append("） ");
+            }
+            ClientMessages.info(line.toString());
+        }
+        return all.size();
+    }
+
+    /**
+     * 按造型库铺一批。
+     *
+     * <p>半径与 {@code ring}/{@code star} 走同一个公式（颗数决定的壳半径 × 大小），
+     * 这样「换形状不换大小」时各种形状的观感尺寸是一致的，不会切到立方体就突然胀大一圈。
+     *
+     * <p>参数写错不静默吞掉：不认识的键会把该形状支持的键列出来 —— 手敲 {@code arms=4} 打成
+     * {@code arm=4} 时，若只是忽略，看到的就是「和默认一模一样」而不知道哪里错了。
+     */
+    private static int spawnLibrary(String id, int count, double sizeScale, String paramsText) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        com.isgk.pc.client.engine.ShapeLibrary.Shape shape =
+                com.isgk.pc.client.engine.ShapeLibrary.byId(id);
+        if (shape == null) {
+            ClientMessages.warn("没有这个形状：" + id + "；跑 engine shape 看清单。");
+            return 0;
+        }
+        java.util.Map<String, Double> overrides = new java.util.LinkedHashMap<>();
+        if (paramsText != null && !paramsText.isBlank()) {
+            for (String piece : paramsText.trim().split("[\\s,]+")) {
+                if (piece.isEmpty()) {
+                    continue;
+                }
+                int eq = piece.indexOf('=');
+                if (eq <= 0 || eq == piece.length() - 1) {
+                    ClientMessages.warn("参数要写成 key=value：" + piece);
+                    continue;
+                }
+                String key = piece.substring(0, eq).trim();
+                double value;
+                try {
+                    value = Double.parseDouble(piece.substring(eq + 1).trim());
+                } catch (NumberFormatException ex) {
+                    ClientMessages.warn("参数不是数字：" + piece);
+                    continue;
+                }
+                if (!hasParam(shape, key)) {
+                    ClientMessages.warn("「" + shape.name() + "」没有参数 " + key + "，可用的有："
+                            + paramKeys(shape));
+                    continue;
+                }
+                overrides.put(key, value);
+            }
+        }
+        double radius = EngineParticles.shellRadius(count) * Math.sqrt(sizeScale) * 1.6;
+        Vec3 center = spawnCenter(mc, radius);
+        int spawned = com.isgk.pc.client.engine.ShapeLibrary.spawn(mc.level, center, id, count, radius,
+                overrides, EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL,
+                EngineParticles.spinSpeed());
+        if (spawned < 0) {
+            ClientMessages.warn("没有这个形状：" + id);
+            return 0;
+        }
+        StringBuilder note = new StringBuilder();
+        for (com.isgk.pc.client.engine.ShapeLibrary.Param pr : shape.params()) {
+            Double given = overrides.get(pr.key());
+            note.append(pr.key()).append('=')
+                    .append(String.format("%.2f", given == null ? pr.def() : given)).append(' ');
+        }
+        ClientMessages.info("造型库 " + shape.name() + "（" + shape.id() + "）"
+                + centerNote(mc, center) + " " + spawned + " 颗，半径 "
+                + String.format("%.2f", radius) + "，" + note.toString().trim()
+                + "，图集 " + EngineParticles.spriteKey());
+        return spawned;
+    }
+
+    private static boolean hasParam(com.isgk.pc.client.engine.ShapeLibrary.Shape shape, String key) {
+        for (com.isgk.pc.client.engine.ShapeLibrary.Param pr : shape.params()) {
+            if (pr.key().equals(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String paramKeys(com.isgk.pc.client.engine.ShapeLibrary.Shape shape) {
+        StringBuilder sb = new StringBuilder();
+        for (com.isgk.pc.client.engine.ShapeLibrary.Param pr : shape.params()) {
+            if (sb.length() > 0) {
+                sb.append('、');
+            }
+            sb.append(pr.key());
+        }
+        return sb.toString();
+    }
     private static int spawnShape(String kind, int count, double sizeScale, int turns) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {

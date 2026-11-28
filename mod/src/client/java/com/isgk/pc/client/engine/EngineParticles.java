@@ -1026,9 +1026,13 @@ public final class EngineParticles {
     }
 
     /** 新粒子的公共初始化：朝向、尺寸、光照、UV、贴图自转。位置由调用方（或 setSpin）决定。 */
+    /** 临时排障：最近一次 create() 出来的粒子，`engine lastp` 读它。 */
+    public static EngineParticle lastCreated;
+
     private static EngineParticle create(ClientLevel level, double x, double y, double z, int mode,
                                          double sizeScale, int lightMode, int index) {
         EngineParticle p = new EngineParticle(level, x, y, z, mode);
+        lastCreated = p;
         // 新粒子继承当前分组：这样「先切组再生成」的粒子一定落在目标组里。
         p.setGroup(currentGroup);
         // 新粒子继承当前作用域：否则「先开作用域再生成」的那批粒子会不受限制。
@@ -1111,6 +1115,50 @@ public final class EngineParticles {
 
     public static double[] orientAxis() {
         return new double[]{orientX, orientY, orientZ};
+    }
+
+    // ------------------------------------------------------------------ 造型库入口
+
+    /**
+     * 造型库用：与内置形状走同一条创建路径（继承当前分组 / 作用域 / 力场 / 生命周期 / 亮度）。
+     *
+     * <p>造型库自己只管几何，不重复实现这十几行继承逻辑 —— 一份实现两处写，迟早有一处漏掉。
+     */
+    public static EngineParticle newShapeParticle(ClientLevel level, double x, double y, double z,
+                                                 int mode, double sizeScale, int lightMode, int index) {
+        return create(level, x, y, z, mode, sizeScale, lightMode, index);
+    }
+
+    /**
+     * 造型库用：把配好的粒子真正送进粒子引擎。
+     *
+     * <p>{@code create()} 只把对象建出来，不入场就不进分组、不参与更新与渲染 ——
+     * 造型库第一版漏了这一步，表现是「生成 1600 颗，engine info 却说在场 0 颗」。
+     */
+    public static void submitShapeParticle(EngineParticle p) {
+        net.minecraft.client.Minecraft.getInstance().particleEngine.add(p);
+    }
+    /** 造型库用：色带取色。十八种形状共用同一条色带，摆在一起不会一种一个调色板。 */
+    public static int shapeColor(double u) {
+        return rampColor((float) u, 0.95f, 0.10f);
+    }
+
+    /** 造型库用：呼吸 + 脉冲。相位留 0 —— 形状的相位语义各不相同，由形状自己安排。 */
+    public static void decorateShapeParticle(EngineParticle p) {
+        p.setBreathe(breatheAmplitude, BREATHE_SPEED);
+        p.setPulse(pulseAmplitude, pulseSpeed, 0.0f);
+    }
+
+    /** 造型库用：屏幕平面基（正对镜头 / 固定朝向都在里面算好了）。 */
+    public static double[] shapeFacingBasis() {
+        return facingBasis();
+    }
+
+    /** 造型库用：记下这一批的生成中心，默认引力以它为心（不是世界原点）。 */
+    public static void noteSpawnCenter(net.minecraft.world.phys.Vec3 center) {
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
     }
 
     private static double[] facingBasis() {
