@@ -1113,7 +1113,7 @@ public final class EditorScreen extends Screen {
             "text", "heartimg", "rain", "sweep"};
 
     private static final String[] RECIPE_LABELS = {"环绕", "银河", "喷泉", "呼吸", "隧道",
-            "文字", "图片墙", "下雨", "扫过"};
+            "文字(静)", "图片墙(静)", "下雨", "扫过"};
 
     private static final String[] MEDIA_KIND_LABELS = {"图片", "文字"};
 

@@ -1627,7 +1627,7 @@ public final class ParticleLabCommand {
 
     private static final String[][] RECIPES = {
             {"orbit", "环带绕着圈走（位置偏移模式）",
-                    "clear", "expr mode offset", "expr 0.05 x=cos(t*0.05)*4;z=sin(t*0.05)*4",
+                    "clear", "expr mode offset", "expr 0.05 x=cos(t*0.15)*4;z=sin(t*0.15)*4",
                     "ring 400 1.5", "spin 20"},
             {"galaxy", "星云自转 + 四维转速",
                     "clear", "expr clear", "nebula 1200 2", "spin 12", "rot4d 60", "color 0.6"},
@@ -1636,11 +1636,11 @@ public final class ParticleLabCommand {
             {"breathe", "球壳呼吸（三轴等比）",
                     "clear", "expr clear", "spawn 600 0 1.5", "breathe 25", "spin 18"},
             {"tunnel", "线框环面 + 沿 Z 摆动",
-                    "clear", "expr mode offset", "expr 0.05 z=sin(t*0.1)*1.5",
+                    "clear", "expr mode offset", "expr 0.05 z=sin(t*0.2)*1.5",
                     "prim torus 800 1.2", "spin 60"},
-            {"text", "把两个字铺成粒子并轻轻呼吸",
+            {"text", "（静态为主）把两个字铺成粒子并轻轻呼吸",
                     "clear", "expr clear", "text \"粒子\" 1 4", "breathe 12", "wave 0.05 0.1"},
-            {"heartimg", "把心形图立成一面墙再呼吸",
+            {"heartimg", "（静态）把心形图立成一面墙再呼吸",
                     "clear", "expr clear", "orient 0 0 1", "image heart16.png 1 2", "breathe 18"},
             {"rain", "粒子雨：下落 + 生命结束后自己再来一批",
                     "clear", "expr clear", "gravity 0.09", "life 100 10 30 0.4", "spawn 500 0 2"},
