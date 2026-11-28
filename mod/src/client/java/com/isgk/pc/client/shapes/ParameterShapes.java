@@ -127,9 +127,22 @@ public final class ParameterShapes {
     private static final Param P_FACING = num("facing", "朝向", -180, 180, 5, 0);
     private static final Param P_GLOW = num("glow", "流光", 0, 1, 0.05, 0);
     private static final Param P_GLOW_SPEED = num("glowSpeed", "流光速度", -0.5, 0.5, 0.01, 0.05);
+    // 着色：让每颗自己算颜色。选非单色会换子命令（parameter → rgba-parameter），
+    // 因为 rgba 家族的签名里没有 color 四个数字，颜色只能从表达式里的 cr/cg/cb 来。
+    private static final Param P_TINT = choice("tint", "着色", new String[] {"none", "gradient", "rainbow"},
+            new String[] {"单色（默认）", "双色渐变", "彩虹"}, 0);
+    private static final Param P_COLOR2 = choice("color2", "第二色", new String[] {
+        "#7fd0ff", "#ff7fd0", "#7fff9e", "#ffe27f", "#ff8f6b", "#c08bff", "#ff5f5f", "#ffffff", },
+        new String[] {
+            "天蓝（默认）", "粉", "绿", "黄", "橙", "紫", "红", "白", }, 1);
+    private static final Param P_TINT_SPREAD = num("tintSpread", "彩虹圈数", 0.5, 4, 0.5, 1);
+    private static final Param P_TINT_LOOP = choice("tintLoop", "渐变闭合", new String[] {"true", "false"},
+            new String[] {"首尾相接（默认）", "断开"}, 0);
+    private static final Param P_TINT_ANIM = num("tintAnim", "色带流动", -0.3, 0.3, 0.01, 0);
 
     private static final List<Param> COMMON = List.of(P_PARTICLE, P_COLOR, P_ALPHA, P_AGE, P_SPIN, P_SPIN_AXIS,
-            P_EDGE_LOCK, P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED);
+            P_EDGE_LOCK, P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED,
+            P_TINT, P_COLOR2, P_TINT_SPREAD, P_TINT_LOOP, P_TINT_ANIM);
 
     private static final Map<String, Double> COMMON_NUM = new HashMap<>();
     private static final Map<String, String> COMMON_STR = new HashMap<>();
@@ -460,6 +473,93 @@ public final class ParameterShapes {
         return new Param(key, label, 0, 0, 0, def, values, labels);
     }
 
+    // ---------------------------------------------------------------- 着色
+
+    /** 单色以外还要不要去算式子算颜色。 */
+    private static boolean tintActive(P p) {
+        String t = p.s("tint");
+        return "gradient".equals(t) || "rainbow".equals(t);
+    }
+
+    /** CSS 色相（0..1）：彩虹模式从当前颜色起步，而不是永远从红开始。 */
+    private static double hueOf(String hex) {
+        double[] c = ShapeText.rgb(hex);
+        double mx = Math.max(c[0], Math.max(c[1], c[2]));
+        double mn = Math.min(c[0], Math.min(c[1], c[2]));
+        double d = mx - mn;
+        if (d < 1e-6) {
+            return 0;
+        }
+        double h;
+        if (mx == c[0]) {
+            h = ((c[1] - c[2]) / d) % 6;
+        } else if (mx == c[1]) {
+            h = (c[2] - c[0]) / d + 2;
+        } else {
+            h = (c[0] - c[1]) / d + 4;
+        }
+        h /= 6;
+        return h < 0 ? h + 1 : h;
+    }
+
+    /** 起值 + 斜率 × 变量；斜率为 0 时整项省掉，为负时不写成 {@code 1+-0.8*t}。 */
+    private static String linearTerm(double base, double delta, String v) {
+        if (Math.abs(delta) < 1e-9) {
+            return fmt(base);
+        }
+        return delta > 0 ? fmt(base) + "+" + fmt(delta) + "*" + v : fmt(base) + fmt(delta) + "*" + v;
+    }
+
+    /**
+     * 着色那几句，接在生成表达式末尾。
+     *
+     * <p>必须最后写：它要读几何算好之后的 {@code t}（铺点进度），写在前面会被形状
+     * 自己的 {@code cr=} 覆盖。{@code alpha} 也要一起写 —— rgba 家族没有 color 参数，
+     * 不写就永远是 1，面板上的「透明度」会失效。
+     */
+    private static String tintLines(P p) {
+        if (!tintActive(p)) {
+            return "";
+        }
+        double[] c1 = ShapeText.rgb(p.s("color"));
+        if ("gradient".equals(p.s("tint"))) {
+            double[] c2 = ShapeText.rgb(p.s("color2"));
+            // 往返（默认）两端都是第一色，闭合形状上看不出接缝；断开则是从一色走到另一色
+            String mix = "false".equals(p.s("tintLoop")) ? "t" : "0.5-0.5*cos(t*6.283185)";
+            return "mix2=" + mix + ";"
+                    + "cr=" + linearTerm(c1[0], c2[0] - c1[0], "mix2") + ";"
+                    + "cg=" + linearTerm(c1[1], c2[1] - c1[1], "mix2") + ";"
+                    + "cb=" + linearTerm(c1[2], c2[2] - c1[2], "mix2") + ";"
+                    + "alpha=" + fmt(p.n("alpha"));
+        }
+        // 彩虹：色轮走整数圈，非整数圈首尾必断（视觉上多一道接缝）
+        int turns = (int) Math.max(1, Math.round(p.n("tintSpread") > 0 ? p.n("tintSpread") : 1));
+        double k = 6.283185 * turns;
+        return "ph=t*" + fmt(k) + "+" + fmt(hueOf(p.s("color")) * 6.283185) + ";"
+                + "cr=0.5+0.5*sin(ph);cg=0.5+0.5*sin(ph+2.0944);cb=0.5+0.5*sin(ph+4.1888);"
+                + "alpha=" + fmt(p.n("alpha"));
+    }
+
+    /**
+     * 把几何表达式与着色表达式接起来。
+     *
+     * <p>连续两个分号会让整条表达式失效（粒子一颗都不生成，也不报错），所以这里
+     * 统一丢掉空句并压掉重复分号 —— 倾斜那段自己以分号结尾，直接拼就会踩到。
+     */
+    private static String joinExpression(String expr, String tint) {
+        StringBuilder sb = new StringBuilder();
+        if (expr != null && !expr.isEmpty() && !expr.equals(";")) {
+            sb.append(expr);
+        }
+        if (tint != null && !tint.isEmpty() && !tint.equals(";")) {
+            if (sb.length() > 0) {
+                sb.append(';');
+            }
+            sb.append(tint);
+        }
+        return sb.toString().replaceAll(";;+", ";");
+    }
+
     // ---------------------------------------------------------------- 拼指令
     private static String cmd(P p, Body body, String pos, String group) {
         double[] rgb = ShapeText.rgb(p.s("color"));
@@ -519,8 +619,13 @@ public final class ParameterShapes {
             }
         }
         String expr = post.isEmpty() ? body.expr : body.expr + ";" + post;
-        return "particlex " + body.kind + " " + p.s("particle") + " " + pos + " " + color + " 0 0 0 0 1 \""
-                + expr + "\" " + fmt(body.step) + " " + ShapeText.num(p.n("age")) + " " + speed + " 1.0 "
+        // 着色不是加参数而是换子命令：rgba 家族的签名里没有 color 四个数字
+        boolean tint = tintActive(p);
+        String cmdKind = tint ? (polar ? "rgba-polar-parameter" : "rgba-parameter") : body.kind;
+        String colorLead = tint ? "" : color + " ";
+        String fullExpr = joinExpression(expr, tintLines(p));
+        return "particlex " + cmdKind + " " + p.s("particle") + " " + pos + " " + colorLead + "0 0 0 0 1 \""
+                + fullExpr + "\" " + fmt(body.step) + " " + ShapeText.num(p.n("age")) + " " + speed + " 1.0 "
                 + groupArg(group);
     }
 

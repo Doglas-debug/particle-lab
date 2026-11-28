@@ -159,7 +159,8 @@ public final class EditorScreen extends Screen {
      * 松手看一眼时数据已经落回去了。
      */
     private static final long SYNC_DELAY_MS = 400L;
-    private static final int ROW_H = 18;
+    /** 一行控件的高度。18 是按钮的默认高度，但对面板来说太占地方 —— 收到 16 只用得着留 2 像素呼吸。 */
+    private static final int ROW_H = 16;
     private static final int PAD = 8;
     /** 两列网格的列间距。8 像素只够分开两条滑杆，再多就是从左边一列看到右边一列要横跳。 */
     private static final int GRID_GAP = 8;
@@ -189,7 +190,7 @@ public final class EditorScreen extends Screen {
     private static final int TAB_ROW1 = 5;
 
     /** 两行页签的高度与起始偏移（相对面板顶）。第二行下面那行小字说当前页是哪套引擎。 */
-    private static final int TAB_H = 15;
+    private static final int TAB_H = 13;
     private static final int TAB_ROW1_Y = 17;
     private static final int TAB_ROW2_Y = 33;
 
@@ -352,6 +353,9 @@ public final class EditorScreen extends Screen {
 
     public EditorScreen() {
         super(Component.literal("粒子面板"));
+        // 上次关面板停在哪一页就回哪一页。命令行 panel tab 在这之后设置，仍然压得住它。
+        this.tab = loadRememberedTab();
+        this.restoreLibState();
     }
 
     @Override
@@ -419,6 +423,200 @@ public final class EditorScreen extends Screen {
 
         // 夹住滚动：内容比可视区短时不允许留白，长了不许滚过底
         this.scroll = Math.max(0, Math.min(this.scroll, overflowPixels()));
+        // 排完之后核对一遍：框压框、字压框都挑出来。它不参与布局，只负责喊
+        checkOverlaps(contentStart);
+    }
+
+    // ---------------------------------------------------------------- 面板的「记忆」与布局自检
+
+    /** 上一次关面板停在哪一页；-1 = 本进程还没读过文件。 */
+    private static int rememberedTab = -1;
+
+    /** 上次关面板时库页停在哪、参数各是多少 —— 重开面板原样回来。 */
+    private static int rememberedLibIndex = -1;
+    private static final java.util.Map<String, Double> rememberedLibNums = new java.util.HashMap<>();
+    private static final java.util.Map<String, String> rememberedLibStrs = new java.util.HashMap<>();
+
+    /** 面板自己的界面状态（页签 + 库页）。放 config 目录，跨世界、跨启动都记得。 */
+    private static java.nio.file.Path uiStatePath() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()
+                .resolve("particle-lab-ui.json");
+    }
+
+    private static int loadRememberedTab() {
+        if (rememberedTab >= 0) {
+            return rememberedTab;
+        }
+        int tab = TAB_SHAPE;
+        try {
+            java.nio.file.Path path = uiStatePath();
+            if (java.nio.file.Files.exists(path)) {
+                com.google.gson.JsonObject root = com.google.gson.JsonParser
+                        .parseString(java.nio.file.Files.readString(path)).getAsJsonObject();
+                if (root.has("tab")) {
+                    int parsed = root.get("tab").getAsInt();
+                    if (parsed >= 0 && parsed < TAB_NAMES.length) {
+                        tab = parsed;
+                    }
+                }
+                if (root.has("lib")) {
+                    com.google.gson.JsonObject lib = root.getAsJsonObject("lib");
+                    if (lib.has("index")) {
+                        rememberedLibIndex = lib.get("index").getAsInt();
+                    }
+                    if (lib.has("num")) {
+                        lib.getAsJsonObject("num").entrySet()
+                                .forEach(e -> rememberedLibNums.put(e.getKey(), e.getValue().getAsDouble()));
+                    }
+                    if (lib.has("str")) {
+                        lib.getAsJsonObject("str").entrySet()
+                                .forEach(e -> rememberedLibStrs.put(e.getKey(), e.getValue().getAsString()));
+                    }
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // 读不出就是没有：退回造型页、库页用默认值
+        }
+        rememberedTab = tab;
+        return tab;
+    }
+
+    /** 把上次存的库页状态搬进这一份面板。 */
+    private void restoreLibState() {
+        if (rememberedLibIndex >= 0 && rememberedLibIndex < ParameterShapes.COUNT) {
+            this.libIndex = rememberedLibIndex;
+        }
+        this.libNums.putAll(rememberedLibNums);
+        this.libStrs.putAll(rememberedLibStrs);
+    }
+
+    private void saveUiState() {
+        rememberedTab = this.tab;
+        try {
+            com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+            root.addProperty("tab", this.tab);
+            com.google.gson.JsonObject lib = new com.google.gson.JsonObject();
+            lib.addProperty("index", this.libIndex);
+            com.google.gson.JsonObject nums = new com.google.gson.JsonObject();
+            this.libNums.forEach(nums::addProperty);
+            lib.add("num", nums);
+            com.google.gson.JsonObject strs = new com.google.gson.JsonObject();
+            this.libStrs.forEach(strs::addProperty);
+            lib.add("str", strs);
+            root.add("lib", lib);
+            java.nio.file.Path path = uiStatePath();
+            java.nio.file.Files.createDirectories(path.getParent());
+            java.nio.file.Files.writeString(path, new com.google.gson.GsonBuilder().create().toJson(root) + "\n");
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // 存不下就只是下次回默认页，不值得打断关面板
+        }
+    }
+
+    /**
+     * 关掉未绑定的面板时清掉两套的预览组。
+     *
+     * <p>两套都清：人可能在造型页铺一颗、又去库页铺一片，两边都留了东西。
+     * 绑了方块的走不到这里 —— 那些粒子由方块负责。
+     */
+    private void clearPreviewGroups() {
+        int self = EngineParticles.clearGroup(this.group);
+        int old = 0;
+        for (net.minecraft.client.particle.Particle particle : ParticleRunner.getGroup(OLD_PREVIEW_GROUP)) {
+            if (particle.isAlive()) {
+                old++;
+            }
+        }
+        ParticleRunner.removeGroup(OLD_PREVIEW_GROUP, null, null);
+        this.previewCenter = null;
+        if (self + old > 0) {
+            ClientMessages.info("关面板：收走预览粒子 " + self + " + " + old + " 颗");
+        }
+    }
+
+    /** 已经报过的重叠组合（整份签名），滚动、拖滑杆会反复重建，不能每次都喊。 */
+    private static final java.util.Set<String> REPORTED_OVERLAPS = new java.util.HashSet<>();
+
+    /**
+     * 布局自检：框压框、字压框都挑出来喊一声。
+     *
+     * <p>为什么要有：Minecraft 的控件被盖住也照样吃点击，「看得见却点不到」和
+     * 「点得到却看不见」都是这么来的，光看截图不一定发现得了。它只核对、不改坐标 ——
+     * 真正的修法永远是挪位置，而不是靠提示兜着。
+     */
+    private void checkOverlaps(int from) {
+        if (this.minecraft == null || this.minecraft.player == null) {
+            return;
+        }
+        java.util.List<AbstractWidget> widgets = new java.util.ArrayList<>();
+        java.util.List<? extends GuiEventListener> all = this.children();
+        for (int i = Math.max(0, from); i < all.size(); i++) {
+            if (all.get(i) instanceof AbstractWidget widget) {
+                widgets.add(widget);
+            }
+        }
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        for (int i = 0; i < widgets.size(); i++) {
+            for (int j = i + 1; j < widgets.size(); j++) {
+                if (overlap(widgets.get(i), widgets.get(j))) {
+                    hits.add("框压框 " + widgetName(widgets.get(i)) + " × " + widgetName(widgets.get(j)));
+                }
+            }
+        }
+        for (Note note : this.notes) {
+            if (note.y() + 9 < contentTop() || note.y() > contentBottom()) {
+                continue;
+            }
+            int nw = this.font.width(note.text());
+            for (AbstractWidget widget : widgets) {
+                if (note.x() < widget.getX() + widget.getWidth() && widget.getX() < note.x() + nw
+                        && note.y() < widget.getY() + widget.getHeight()
+                        && widget.getY() < note.y() + 9) {
+                    hits.add("字压框 “" + note.text() + "” × " + widgetName(widget));
+                }
+            }
+        }
+        // 缩略图不是控件，但它同样会被人排上来的滑杆压住 —— 单独按矩形核一遍
+        int[] sketch = this.sketchBox;
+        if (sketch != null && sketch[1] + sketch[2] >= contentTop() && sketch[1] <= contentBottom()) {
+            int sx2 = sketch[0] + sketch[2];
+            int sy2 = sketch[1] + sketch[2];
+            for (AbstractWidget widget : widgets) {
+                if (sketch[0] < widget.getX() + widget.getWidth() && widget.getX() < sx2
+                        && sketch[1] < widget.getY() + widget.getHeight() && widget.getY() < sy2) {
+                    hits.add("图框压控件 " + widgetName(widget));
+                }
+            }
+        }
+        if (hits.isEmpty()) {
+            return;
+        }
+        java.util.List<String> sorted = new java.util.ArrayList<>(hits);
+        java.util.Collections.sort(sorted);
+        if (!REPORTED_OVERLAPS.add(String.join("|", sorted))) {
+            return;
+        }
+        if (REPORTED_OVERLAPS.size() > 200) {
+            REPORTED_OVERLAPS.clear();
+        }
+        StringBuilder detail = new StringBuilder();
+        for (int i = 0; i < sorted.size(); i++) {
+            detail.append(i == 0 ? "" : "；").append(sorted.get(i));
+        }
+        ClientMessages.warn("面板布局重叠 " + sorted.size() + " 处：" + detail);
+        System.out.println("[particle-lab] 布局重叠 " + sorted.size() + " 处：");
+        for (String hit : sorted) {
+            System.out.println("  " + hit);
+        }
+    }
+
+    private static boolean overlap(AbstractWidget a, AbstractWidget b) {
+        return a.getX() < b.getX() + b.getWidth() && b.getX() < a.getX() + a.getWidth()
+                && a.getY() < b.getY() + b.getHeight() && b.getY() < a.getY() + a.getHeight();
+    }
+
+    private static String widgetName(AbstractWidget widget) {
+        String text = widget.getMessage().getString();
+        return text.isEmpty() ? widget.getClass().getSimpleName() : "「" + text + "」";
     }
 
     /**
@@ -594,7 +792,8 @@ public final class EditorScreen extends Screen {
         this.line(chipX + SKETCH_SIZE + 6, y + 4, SHAPE_LABELS[this.shapeIndex]
                 + (ShapeSketch.isPrimShape(SHAPES[this.shapeIndex]) ? " · " + PRIM_LABELS[this.primIndex] : ""));
         this.line(chipX + SKETCH_SIZE + 6, y + 16, "缩略图示意，非实际大小");
-        y += SKETCH_SIZE + 4;
+        // 留 8 而不是 4：滑杆紧贴图框时，两者的边框会叠在一起，看起来像图被人切了一刀
+        y += SKETCH_SIZE + 8;
 
         // 滑杆走两列网格：单列时这一页在 253 逻辑像素高的窗口里必然溢出
         y = startGrid(x, y, w);
@@ -708,6 +907,43 @@ public final class EditorScreen extends Screen {
         return v != null ? v : ParameterShapes.commonDefault(this.libIndex, p.key());
     }
 
+    private static boolean isColorParam(ParameterShapes.Param p) {
+        return "color".equals(p.key()) || "color2".equals(p.key());
+    }
+
+    private static double[] hexRgb(String hex) {
+        String h = hex.startsWith("#") ? hex.substring(1) : hex;
+        if (h.length() != 6) {
+            return new double[] {1, 1, 1};
+        }
+        return new double[] {
+            Integer.parseInt(h.substring(0, 2), 16) / 255.0,
+            Integer.parseInt(h.substring(2, 4), 16) / 255.0,
+            Integer.parseInt(h.substring(4, 6), 16) / 255.0,
+        };
+    }
+
+    private static String hexOf(double r, double g, double b) {
+        return String.format(java.util.Locale.ROOT, "#%02x%02x%02x",
+                (int) Math.round(clamp01(r) * 255), (int) Math.round(clamp01(g) * 255),
+                (int) Math.round(clamp01(b) * 255));
+    }
+
+    private static double clamp01(double v) {
+        return v < 0 ? 0 : (v > 1 ? 1 : v);
+    }
+
+    /** 颜色参数当前值的三通道（没改过就用这个参数声明的默认色）。 */
+    private double[] libRgb(ParameterShapes.Param p) {
+        String hex = this.libStrs.get(libKey(p));
+        return hexRgb(hex != null ? hex : p.choiceValue((int) p.value()));
+    }
+
+    /** 把三通道重新拼成颜色参数，写回表里。 */
+    private void libSetRgb(ParameterShapes.Param p, double r, double g, double b) {
+        this.libStrs.put(libKey(p), hexOf(r, g, b));
+    }
+
     /** 选项参数（粒子种类 / 颜色 / 自转轴）的当前值。 */
     private String libChoice(ParameterShapes.Param p) {
         String v = this.libStrs.get(libKey(p));
@@ -723,14 +959,20 @@ public final class EditorScreen extends Screen {
     private ParameterShapes.Values libValues() {
         ParameterShapes.Values values = new ParameterShapes.Values();
         for (ParameterShapes.Param p : ParameterShapes.params(this.libIndex)) {
-            if (p.isChoice()) {
+            if (isColorParam(p)) {
+                double[] c = libRgb(p);
+                values.setStr(p.key(), hexOf(c[0], c[1], c[2]));
+            } else if (p.isChoice()) {
                 values.setStr(p.key(), libChoice(p));
             } else {
                 values.setNum(p.key(), libShapeNum(p));
             }
         }
         for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
-            if (p.isChoice()) {
+            if (isColorParam(p)) {
+                double[] c = libRgb(p);
+                values.setStr(p.key(), hexOf(c[0], c[1], c[2]));
+            } else if (p.isChoice()) {
                 values.setStr(p.key(), libChoice(p));
             } else {
                 values.setNum(p.key(), libCommonNum(p));
@@ -770,28 +1012,18 @@ public final class EditorScreen extends Screen {
             this.libIndex = v;
             this.rebuildWidgets();
         });
-        this.line(contentLeft(), y, ParameterShapes.name(this.libIndex) + " —— "
-                + ParameterShapes.note(this.libIndex));
-        y += 12;
-        this.line(contentLeft(), y, "老通道（ColorBlock 引擎）的 parameter 指令，铺出来的形状与网页编辑器一致。");
-        y += 12;
+        y = wrapLine(ParameterShapes.name(this.libIndex) + " —— " + ParameterShapes.note(this.libIndex), y);
+        y = wrapLine("老通道（ColorBlock 引擎）的 parameter 指令，铺出来的形状与网页编辑器一致。", y);
+        y += 2;
 
         java.util.List<ParameterShapes.Param> own = ParameterShapes.params(this.libIndex);
         if (!own.isEmpty()) {
-            y = startGrid(x, y, w);
-            for (ParameterShapes.Param p : own) {
-                y = libControl(x, y, w, p, false);
-            }
-            y = endGrid();
+            y = libParams(x, y, w, own, false);
         }
 
         this.line(contentLeft(), y, "通用");
-        y += 12;
-        y = startGrid(x, y, w);
-        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
-            y = libControl(x, y, w, p, true);
-        }
-        y = endGrid();
+        y += 11;
+        y = libParams(x, y, w, ParameterShapes.commonParams(), true);
 
         this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
             for (ParameterShapes.Param p : own) {
@@ -809,29 +1041,119 @@ public final class EditorScreen extends Screen {
         y += 12;
     }
 
-    /** 一个参数控件：选项走芯片，数值走滑杆。 */
-    private int libControl(int x, int y, int w, ParameterShapes.Param p, boolean common) {
-        if (p.isChoice()) {
-            String cur = libChoice(p);
-            int selected = 0;
-            for (int i = 0; i < p.choices().length; i++) {
-                if (p.choices()[i].equals(cur)) {
-                    selected = i;
-                }
+    /**
+     * 一组参数：数值两列网格、选项整行一篇。
+     *
+     * <p>不能把两者混在同一个网格里 —— 芯片按半列宽排，「螺旋（有接缝）」这种长标签会
+     * 换行到下一行，正好压在同排右边那根滑杆上（截图里「圈数」被压住就是这么来的）。
+     * 所以碰到选项先把网格收掉，排完再重新开一份。
+     */
+    /**
+     * 颜色：上面八个预设，下面三根 R/G/B 滑杆。
+     *
+     * <p>预设与滑杆写的是同一个键 —— 点预设等于把三通道一次拨到位，拖滑杆等于自己调一个色，
+     * 之后芯片不再高亮（当前色不在预设里）。没有弹出式取色器：面板本来就窄，
+     * 三根滑杆一直看得见，调渐变两端时不用来回开关。
+     */
+    private int libColor(int x, int y, int w, ParameterShapes.Param p) {
+        // 两行颜色挨着排时，没有标题就分不清哪排是「颜色」、哪排是「第二色」
+        this.line(contentLeft(), y, p.label());
+        y += 11;
+        double[] rgb = libRgb(p);
+        int selected = -1;
+        for (int i = 0; i < p.choices().length; i++) {
+            double[] c = hexRgb(p.choiceValue(i));
+            if (Math.abs(c[0] - rgb[0]) < 0.004 && Math.abs(c[1] - rgb[1]) < 0.004
+                    && Math.abs(c[2] - rgb[2]) < 0.004) {
+                selected = i;
             }
-            final ParameterShapes.Param param = p;
-            return chips(x, y, w, p.choiceLabels(), selected, v -> {
-                this.libStrs.put(libKey(param), param.choiceValue(v));
-                this.rebuildWidgets();
-            });
         }
-        double cur = common ? libCommonNum(p) : libShapeNum(p);
         final ParameterShapes.Param param = p;
-        return slider(x, y, w, "lib_" + p.key(), p.label(), p.min(), p.max(), cur,
-                v -> String.format(java.util.Locale.ROOT, "%.2f", v),
-                v -> this.libNums.put(libKey(param), v));
+        y = chips(contentLeft(), y, contentW(), p.choiceLabels(), selected, v -> {
+            double[] c = hexRgb(param.choiceValue(v));
+            libSetRgb(param, c[0], c[1], c[2]);
+            this.rebuildWidgets();
+        });
+        String[] names = {"红", "绿", "蓝"};
+        for (int i = 0; i < 3; i++) {
+            final int channel = i;
+            final ParameterShapes.Param target = p;
+            y = slider(x, y, w, "lib_" + p.key() + "_" + i, names[i], 0, 1, rgb[i],
+                    v -> String.format(java.util.Locale.ROOT, "%.2f", v),
+                    v -> {
+                        double[] c = libRgb(target);
+                        c[channel] = v;
+                        libSetRgb(target, c[0], c[1], c[2]);
+                    });
+        }
+        return y;
     }
 
+    private int libParams(int x, int y, int w, java.util.List<ParameterShapes.Param> params, boolean common) {
+        boolean grid = false;
+        for (ParameterShapes.Param p : params) {
+            if (isColorParam(p)) {
+                y = libColor(x, y, w, p);
+            } else if (p.isChoice()) {
+                if (grid) {
+                    y = endGrid();
+                    grid = false;
+                }
+                String cur = libChoice(p);
+                int selected = 0;
+                for (int k = 0; k < p.choices().length; k++) {
+                    if (p.choices()[k].equals(cur)) {
+                        selected = k;
+                    }
+                }
+                final ParameterShapes.Param param = p;
+                y = chips(contentLeft(), y, contentW(), p.choiceLabels(), selected, v -> {
+                    this.libStrs.put(libKey(param), param.choiceValue(v));
+                    this.rebuildWidgets();
+                });
+            } else {
+                if (!grid) {
+                    y = startGrid(x, y, w);
+                    grid = true;
+                }
+                final ParameterShapes.Param param = p;
+                double cur = common ? libCommonNum(p) : libShapeNum(p);
+                y = slider(x, y, w, "lib_" + p.key(), p.label(), p.min(), p.max(), cur,
+                        v -> String.format(java.util.Locale.ROOT, "%.2f", v),
+                        v -> this.libNums.put(libKey(param), v));
+            }
+        }
+        if (grid) {
+            y = endGrid();
+        }
+        return y;
+    }
+
+    /**
+     * 按内容宽把一行说明折开画，返回下一行的 y。
+     *
+     * <p>说明是中文长句，面板宽度只有两三百像素，不折就是画到控件上 —— 而且
+     * 「字压框」比「框压框」更难发现（文字没有命中区域，看起来像背景）。
+     */
+    private int wrapLine(String text, int y) {
+        int x = contentLeft();
+        int width = contentW();
+        StringBuilder current = new StringBuilder();
+        for (int k = 0; k < text.length(); k++) {
+            char c = text.charAt(k);
+            if (current.length() > 0 && this.font.width(current.toString() + c) > width) {
+                this.line(x, y, current.toString());
+                y += 10;
+                current.setLength(0);
+            }
+            current.append(c);
+        }
+        if (current.length() > 0) {
+            this.line(x, y, current.toString());
+            y += 10;
+        }
+        return y;
+    }
 
     /** 自转轴的四个预设，与预览器里的「转轴预设」一致。 */
     private static final double[][] AXIS_PRESETS = {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}, {1, 1, 0}};
@@ -913,7 +1235,7 @@ public final class EditorScreen extends Screen {
     private int chips(int x, int y, int width, String[] labels, int selected,
                       java.util.function.IntConsumer pick) {
         int cx = x;
-        int rowH = 15;
+        int rowH = 13;
         for (int i = 0; i < labels.length; i++) {
             // 每个都按「带箭头的宽度」算，否则选中时整排会跳一下
             int bw = this.font.width("▶" + labels[i]) + 6;
@@ -2038,6 +2360,8 @@ public final class EditorScreen extends Screen {
      */
     @Override
     public void removed() {
+        // 记住停在哪一页，下次开面板直接回到同一页
+        saveUiState();
         // 最后那一下输入还没按回车就被关掉了 —— 不先提交，关面板这一步会把它丢掉
         this.commitEdits();
         String now = this.exportParams();
@@ -2050,6 +2374,11 @@ public final class EditorScreen extends Screen {
             }
         } else {
             this.flushParams(now);
+        }
+        // 未绑定的面板没有方块接管这些预览粒子：关掉就该收走，否则它们一直转在世界上没人清。
+        // 绑了方块的不能清 —— 那些粒子归方块，方块拆掉或租约超时时自己收。
+        if (this.boundPos == null) {
+            clearPreviewGroups();
         }
         super.removed();
     }
@@ -2611,11 +2940,12 @@ public final class EditorScreen extends Screen {
         }
         this.drawSketch(g);
 
-        // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了
+        // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了。
+        // 画在标题行右端：底栏上方那一带是内容区的尾巴，滑杆能排到那儿，提示会被压住。
         if (overflowPixels() > 0) {
             String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
             g.text(this.font, hint, left + panelW() - PAD - this.font.width(hint),
-                    contentBottom() + 6, 0xFF8A929E);
+                    top + 6, 0xFF8A929E);
         }
     }
 
@@ -2807,17 +3137,17 @@ public final class EditorScreen extends Screen {
         this.contentMaxY = Math.max(this.contentMaxY, y + ROW_H);
         // 完全在可视区外的行直接不建：Minecraft 的控件即使看不见也照样吃点击事件，
         // 「隐藏但仍在」正是「点铺会顺带点到自转」的成因。
-        if (y + 15 >= contentTop() && y + 15 <= contentBottom()) {
+        if (y + 13 >= contentTop() && y + 13 <= contentBottom()) {
             if (this.customInput) {
                 // 名字画在左半（这半边没有控件，不会被盖），输入框占右半
                 int lw = Math.min(56, w / 2);
                 this.line(x, y + 4, label);
-                ParamEdit e = new ParamEdit(this.font, x + lw, y, w - lw, 15,
+                ParamEdit e = new ParamEdit(this.font, x + lw, y, w - lw, 13,
                         id, label, current, fmt, onChange);
                 this.edits.add(e);
                 this.addRenderableWidget(e);
             } else {
-                ParamSlider s = new ParamSlider(x, y, w, 15, id, label,
+                ParamSlider s = new ParamSlider(x, y, w, 13, id, label,
                         min, max, clamp(current, min, max), fmt, onChange);
                 this.sliders.add(s);
                 this.addRenderableWidget(s);

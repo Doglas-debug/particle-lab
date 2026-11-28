@@ -90,7 +90,10 @@ const EXCLUDED = new Map([
 ]);
 
 // 面板里允许直接调引擎写接口的方法。它们都先 EngineDefaults.scope(...) 或只碰自己那一组。
-const PANEL_ALLOWED = new Set(['runInOwnGroup', 'touchEngine', 'respawn', 'clearOwnGroup']);
+// clearPreviewGroups：关面板时只清预览组，不写任何引擎参数 —— 它跑在作用域外也不会漏状态。
+// （作用域的用途是「面板参数别漏进引擎默认值」，清组与参数无关。）
+const PANEL_ALLOWED = new Set(['runInOwnGroup', 'touchEngine', 'respawn', 'clearOwnGroup',
+    'clearPreviewGroups']);
 
 // 面板里有意写「全世界渲染设置」的调用：不属于某一份效果，不进作用域，也不进参数行。
 // 外观页那几个滑杆走的是 EngineParticleRenderState / EngineSprite，不在这条的检查范围内。
