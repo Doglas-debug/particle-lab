@@ -36,6 +36,28 @@ public class ParticleStruct {
     public double ddis;
     public double destroy;
 
+    /**
+     * 逐颗朝向矩阵（3×3，行主序 m00..m22），默认单位阵。
+     *
+     * <p>表达式写这九个量，就能把这一颗所在的 quad 单独转过去：它在渲染时右乘在
+     * 相机基（billboard）或形状基上，所以 {@code m00=cos(t);m02=sin(t)} 是绕 Y 轴自转，
+     * {@code m11=-1} 是上下翻。没写的分量保持单位阵 —— 只写两三个也能用。
+     *
+     * <p>为什么叫 m 前缀：造型库与生成器已经把 a/b/s 那一族名字占了（半径、幅角、槽位），
+     * 矩阵分量用 m 开头不会与它们撞名。
+     *
+     * <p>不是正交矩阵也能跑：渲染端按四元数解，缩放被忽略；行列式为 0 时这颗不转而不是消失。
+     */
+    public double m00 = 1.0;
+    public double m01;
+    public double m02;
+    public double m10;
+    public double m11 = 1.0;
+    public double m12;
+    public double m20;
+    public double m21;
+    public double m22 = 1.0;
+
     /*
      * 批级量（batch-invariant）槽位。
      *

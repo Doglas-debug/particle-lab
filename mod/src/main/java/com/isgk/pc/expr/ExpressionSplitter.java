@@ -60,7 +60,8 @@ public final class ExpressionSplitter {
             "cr", "cg", "cb", "alpha", "light",
             "vx", "vy", "vz", "gravity", "friction",
             "dx", "dy", "dz", "ds1", "ds2", "ddis",
-            "cx", "cy", "cz", "destroy"));
+            "cx", "cy", "cz", "destroy",
+            "m00", "m01", "m02", "m10", "m11", "m12", "m20", "m21", "m22"));
 
     /** 批级可用的常量与输入。 */
     private static final Set<String> BATCH_INPUT = new LinkedHashSet<>(java.util.Arrays.asList("t", "PI", "E"));

@@ -398,6 +398,17 @@ public class EngineParticle extends Particle {
     private com.isgk.pc.expr.IExecutable expression;
     private double expressionStep = 1.0;
     private double expressionT;
+    /**
+     * 表达式写过的逐颗朝向（归一化四元数）。{@code false} = 没写，照旧用模式给的基。
+     *
+     * <p>只存四元数、不存那九个 double：每颗粒子都带一份九宫格在几万颗时是白占内存，
+     * 而渲染端要的就是四元数 —— 在写入时解一次，比每帧每颗再解一次便宜。
+     */
+    private boolean exprOrient;
+    private float exprOrientX;
+    private float exprOrientY;
+    private float exprOrientZ;
+    private float exprOrientW = 1.0f;
     private boolean expressionCenterSet;
 
     /** 表达式每 tick 调一次，结果写回速度/尺寸/颜色。 */
@@ -434,6 +445,16 @@ public class EngineParticle extends Particle {
         data.cb = this.blue;
         data.alpha = this.alpha;
         data.light = this.lightMode == LIGHT_FULL ? 1.0 : 0.0;
+        // 朝向矩阵的种子：先摆单位阵，写没写靠回读比较 —— 与 gravity/friction 同一套判据。
+        data.m00 = 1.0;
+        data.m01 = 0.0;
+        data.m02 = 0.0;
+        data.m10 = 0.0;
+        data.m11 = 1.0;
+        data.m12 = 0.0;
+        data.m20 = 0.0;
+        data.m21 = 0.0;
+        data.m22 = 1.0;
         data.age = this.age;
         data.t = this.expressionT;
         this.expressionT += this.expressionStep;
@@ -443,6 +464,7 @@ public class EngineParticle extends Particle {
         double seedY = data.y;
         double seedZ = data.z;
         int code = this.expression.invoke();
+        this.readExprOrient(data);
         if (data.gravity != this.gravityNow()) {
             this.exprGravity = data.gravity;
         }
@@ -531,6 +553,91 @@ public class EngineParticle extends Particle {
     public void clearExprPhysics() {
         this.exprGravity = Double.NaN;
         this.exprFriction = Double.NaN;
+        this.exprOrient = false;
+    }
+
+    /**
+     * 把表达式写过的 {@code m00..m22} 解成四元数；等于单位阵就当作没写。
+     *
+     * <p>退化矩阵（全 0、行列式为 0）没有旋转可解：这时让这颗不转，而不是把它藏起来 ——
+     * 一个写错的分量不该让粒子从画面上消失，那样很难判断是「表达式没生效」还是「矩阵坏了」。
+     */
+    private void readExprOrient(com.isgk.pc.expr.ParticleStruct d) {
+        double m00 = d.m00;
+        double m01 = d.m01;
+        double m02 = d.m02;
+        double m10 = d.m10;
+        double m11 = d.m11;
+        double m12 = d.m12;
+        double m20 = d.m20;
+        double m21 = d.m21;
+        double m22 = d.m22;
+        if (m00 == 1.0 && m01 == 0.0 && m02 == 0.0
+                && m10 == 0.0 && m11 == 1.0 && m12 == 0.0
+                && m20 == 0.0 && m21 == 0.0 && m22 == 1.0) {
+            this.exprOrient = false;
+            return;
+        }
+        double trace = m00 + m11 + m22;
+        double x;
+        double y;
+        double z;
+        double w;
+        if (trace > 0.0) {
+            double s = Math.sqrt(trace + 1.0) * 2.0;
+            w = 0.25 * s;
+            x = (m21 - m12) / s;
+            y = (m02 - m20) / s;
+            z = (m10 - m01) / s;
+        } else if (m00 > m11 && m00 > m22) {
+            double s = Math.sqrt(1.0 + m00 - m11 - m22) * 2.0;
+            w = (m21 - m12) / s;
+            x = 0.25 * s;
+            y = (m01 + m10) / s;
+            z = (m02 + m20) / s;
+        } else if (m11 > m22) {
+            double s = Math.sqrt(1.0 + m11 - m00 - m22) * 2.0;
+            w = (m02 - m20) / s;
+            x = (m01 + m10) / s;
+            y = 0.25 * s;
+            z = (m12 + m21) / s;
+        } else {
+            double s = Math.sqrt(1.0 + m22 - m00 - m11) * 2.0;
+            w = (m10 - m01) / s;
+            x = (m02 + m20) / s;
+            y = (m12 + m21) / s;
+            z = 0.25 * s;
+        }
+        double len = Math.sqrt(x * x + y * y + z * z + w * w);
+        if (!(len > 1.0E-6) || Double.isNaN(len)) {
+            this.exprOrient = false;
+            return;
+        }
+        this.exprOrient = true;
+        this.exprOrientX = (float) (x / len);
+        this.exprOrientY = (float) (y / len);
+        this.exprOrientZ = (float) (z / len);
+        this.exprOrientW = (float) (w / len);
+    }
+
+    public boolean hasExprOrient() {
+        return this.exprOrient;
+    }
+
+    public float exprOrientX() {
+        return this.exprOrientX;
+    }
+
+    public float exprOrientY() {
+        return this.exprOrientY;
+    }
+
+    public float exprOrientZ() {
+        return this.exprOrientZ;
+    }
+
+    public float exprOrientW() {
+        return this.exprOrientW;
     }
 
     public void clearExprOffset() {

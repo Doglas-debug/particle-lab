@@ -200,6 +200,8 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
 
     /** 逐颗复用的朝向四元数，避免每颗粒子 new 一个。 */
     private final Quaternionf rotation = new Quaternionf();
+    /** 表达式写的逐颗朝向，右乘到 {@link #rotation} 上；每帧复用，不新分配。 */
+    private final Quaternionf exprOrient = new Quaternionf();
 
     /**
      * 渲染通道选择：0 = 原版 quad 通道（{@code submitQuadParticleGroup}，默认），
@@ -597,6 +599,14 @@ public class EngineParticleRenderState implements ParticleGroupRenderState {
                     // 平躺在 XZ 平面：先把 XY 平面绕 X 转 90°（Y 轴 → Z 轴），再绕 Y 自转。
                     // 注意旋转顺序：rotateX 在前、rotateY 在后，等价于 body-fixed 的 Y 轴自转。
                     this.rotation.identity().rotateX(HALF_PI).rotateY(particle.roll());
+        }
+        // 表达式写的逐颗朝向：右乘 = 在这颗粒子自己的局部坐标里转，不改变它「正对相机/立着」那层基。
+        // 放在最后而不是塞进每个 case，是为了三种 mode 共用一条路径，也不会漏掉自建通道的快照
+        //（snapshotRaw 也走这里）。
+        if (particle.hasExprOrient()) {
+            this.exprOrient.set(particle.exprOrientX(), particle.exprOrientY(),
+                    particle.exprOrientZ(), particle.exprOrientW());
+            this.rotation.mul(this.exprOrient);
         }
     }
 

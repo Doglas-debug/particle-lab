@@ -1505,6 +1505,10 @@ public final class ParticleLabCommand {
                             ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeColor());
                             return 1;
                         }))
+                        .then(ClientCommands.literal("orient").executes(ctx -> {
+                            ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeOrient());
+                            return 1;
+                        }))
                         .then(ClientCommands.literal("sprite").executes(ctx -> {
                             int cur = com.isgk.pc.client.engine.EngineSprite.current();
                             ClientMessages.info("当前档位 " + cur + "："

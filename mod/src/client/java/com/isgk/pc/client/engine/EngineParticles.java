@@ -1870,6 +1870,38 @@ public final class EngineParticles {
                 n, s[0], s[1] / n, s[2], a[0], a[1] / n, a[2]);
     }
 
+    /**
+     * 朝向探针：表达式写的逐颗朝向只进渲染四元数，位置、包围盒、颜色都看不出来 ——
+     * 「到底转没转」在游戏里没有可读的证据。这里把四元数直接报出来。
+     */
+    public static String probeOrient() {
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null || group.size() == 0) {
+            return "空";
+        }
+        int[] box = new int[2];   // [0]=n [1]=带表达式朝向的颗数
+        float[] first = new float[4];
+        boolean[] got = new boolean[1];
+        forEachCurrent(p -> {
+            box[0]++;
+            if (p.hasExprOrient()) {
+                box[1]++;
+                if (!got[0]) {
+                    got[0] = true;
+                    first[0] = p.exprOrientX();
+                    first[1] = p.exprOrientY();
+                    first[2] = p.exprOrientZ();
+                    first[3] = p.exprOrientW();
+                }
+            }
+        });
+        if (box[1] == 0) {
+            return "朝向探针 " + box[0] + " 颗：没有表达式朝向（全按模式给的基）";
+        }
+        return String.format("朝向探针 %d 颗：%d 颗带表达式朝向；首颗 q=(%.3f, %.3f, %.3f, %.3f)",
+                box[0], box[1], first[0], first[1], first[2], first[3]);
+    }
+
     public static String probeColor() {
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group == null || group.size() == 0) {
