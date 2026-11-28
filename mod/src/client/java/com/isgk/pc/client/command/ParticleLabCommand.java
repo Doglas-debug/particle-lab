@@ -539,6 +539,11 @@ public final class ParticleLabCommand {
             return 0;
         }
         int n = screen.spawnNow();
+        if (EditorScreen.onLibPage()) {
+            // 库页发的是老通道的一条 parameter 指令，颗数由它按 t 采样算，不再报自研引擎的 count
+            ClientMessages.info("面板：已按库页的形状铺一批（老通道 parameter 指令）");
+            return 1;
+        }
         ClientMessages.info("面板：铺了 " + n + " 颗（形状 " + screen.shapeLabel() + "）");
         return n;
     }

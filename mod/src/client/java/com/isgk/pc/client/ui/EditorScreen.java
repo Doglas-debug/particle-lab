@@ -8,7 +8,7 @@ import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParams;
 import com.isgk.pc.client.engine.EngineParticles;
-import com.isgk.pc.client.engine.ShapeLibrary;
+import com.isgk.pc.client.shapes.ParameterShapes;
 import com.isgk.pc.client.engine.EngineSprite;
 import com.isgk.pc.client.engine.ShapeSketch;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -670,97 +670,138 @@ public final class EditorScreen extends Screen {
         y = endGrid();
     }
 
-    // ---------------------------------------------------------------- 造型库
+    // ---------------------------------------------------------------- 造型库（老通道的 parameter 指令）
 
-    /** 造型库里选中第几个形状。 */
+    /** 造型库里选中第几个形状（{@code ParameterShapes} 的下标，与网页那十八种逐个对应）。 */
     private int libIndex = 0;
 
-    /** 每个形状各自的参数值，key 是 {@code 形状id.参数key} —— 换形状再换回来，值还在。 */
-    private final java.util.Map<String, Double> libOverrides = new java.util.HashMap<>();
-
-    /** 库页的运动档；-1 表示还没选过，取当前形状的默认值。 */
-    private int libMotion = -1;
-
-    /** 库页的转速（度/秒）。 */
-    private double libSpin = ShapeLibrary.DEFAULT_SPIN;
+    /**
+     * 库页的参数值，key 是 {@code 形状id.参数key}。
+     *
+     * <p>按形状分开记：换到别的形状再换回来，上一组值还在。数字与选项分两张表 ——
+     * 拼指令时前者进 {@code setNum}、后者进 {@code setStr}，混在一起到拼的时候还得再猜类型。
+     */
+    private final java.util.Map<String, Double> libNums = new java.util.HashMap<>();
+    private final java.util.Map<String, String> libStrs = new java.util.HashMap<>();
 
     private static String[] libLabels() {
-        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
-        String[] out = new String[all.size()];
+        String[] out = new String[ParameterShapes.COUNT];
         for (int i = 0; i < out.length; i++) {
-            out[i] = all.get(i).name();
+            out[i] = ParameterShapes.name(i);
         }
         return out;
     }
 
+    private String libKey(ParameterShapes.Param p) {
+        return ParameterShapes.id(this.libIndex) + "." + p.key();
+    }
+
+    /** 形状自己的数值参数：改过就用改过的，没改过用这个形状声明的默认值。 */
+    private double libShapeNum(ParameterShapes.Param p) {
+        Double v = this.libNums.get(libKey(p));
+        return v != null ? v : p.value();
+    }
+
+    /** 通用数值参数：默认值按形状查（有的形状天生就亮一点、老得快一点）。 */
+    private double libCommonNum(ParameterShapes.Param p) {
+        Double v = this.libNums.get(libKey(p));
+        return v != null ? v : ParameterShapes.commonDefault(this.libIndex, p.key());
+    }
+
+    /** 选项参数（粒子种类 / 颜色 / 自转轴）的当前值。 */
+    private String libChoice(ParameterShapes.Param p) {
+        String v = this.libStrs.get(libKey(p));
+        return v != null ? v : p.choiceValue((int) p.value());
+    }
+
     /**
-     * 「库」页：造型库十八种几何，每种带自己的参数。
+     * 把面板上的值整理成 {@code ParameterShapes} 要的那份。
      *
-     * <p>为什么单独占一页，而不是塞进「造型」：那一页已经有七个定制造型 + 十几个全局滑杆，
-     * 贴着高度上限；十八种形状还各自有两三个专属参数，挤进去只能砍参数 ——
-     * 砍完这页就退化成「换个形状名」，正是用户抱怨的「填数可以，但根本没懂这一块在干什么」。
+     * <p>全部显式给值，不靠引擎那边补默认 —— 面板显示什么、发出去就是什么，
+     * 换形状时也不会一半用新形状的默认、一半用旧形状留下来的数。
+     */
+    private ParameterShapes.Values libValues() {
+        ParameterShapes.Values values = new ParameterShapes.Values();
+        for (ParameterShapes.Param p : ParameterShapes.params(this.libIndex)) {
+            if (p.isChoice()) {
+                values.setStr(p.key(), libChoice(p));
+            } else {
+                values.setNum(p.key(), libShapeNum(p));
+            }
+        }
+        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+            if (p.isChoice()) {
+                values.setStr(p.key(), libChoice(p));
+            } else {
+                values.setNum(p.key(), libCommonNum(p));
+            }
+        }
+        return values;
+    }
+
+    /** 库页当前的整条指令（{@code build()} 已经带 {@code particlex } 前缀）。 */
+    private String composeLib() {
+        return composeLib("~ ~" + trim(this.oldPosY) + " ~");
+    }
+
+    /**
+     * 同 {@link #composeLib()}，但坐标显式给出 —— 写进方块时不能用 {@code ~}。
+     *
+     * <p>组名必须显式写进指令：{@code ParameterShapes} 不带组名时会退回它自己的默认组
+     * {@code shape}，那批粒子就既不在面板的预览组里、也不在方块的租约组里 ——
+     * 「清空本组」清不到、拆方块也不会跟着消失（实测过一次：在场上 2001 颗，三个组名全是空的）。
+     */
+    private String composeLib(String pos) {
+        return ParameterShapes.build(this.libIndex, libValues(), pos, this.oldGroup()).command();
+    }
+
+    /**
+     * 「库」页：网页编辑器那十八种形状，每种带自己的参数。
+     *
+     * <p>它发的是<b>老通道</b>的 {@code particlex parameter} 指令（ColorBlock 引擎），
+     * 不是自研引擎的 {@code engine shape}：网页那边能调出来什么，这里就该铺出什么。
+     * 一条 {@code parameter} 指令按 t 采样出一整片静态形状，所以铺一次是一帧成形，不吃每帧开销。
      */
     private void buildLibTab(int left, int x, int y, int w) {
-        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
-        if (this.libIndex < 0 || this.libIndex >= all.size()) {
+        if (this.libIndex < 0 || this.libIndex >= ParameterShapes.COUNT) {
             this.libIndex = 0;
         }
-        ShapeLibrary.Shape shape = all.get(this.libIndex);
         y = chips(contentLeft(), y, contentW(), libLabels(), this.libIndex, v -> {
             this.libIndex = v;
-            // 换形状就换成那个形状的默认运动：银河铺出来就该转，球面就该静
-            this.libMotion = ShapeLibrary.defaultMotion(all.get(v).id());
             this.rebuildWidgets();
         });
-        this.line(contentLeft(), y, shape.name() + " · " + shape.family() + " —— " + shape.note());
+        this.line(contentLeft(), y, ParameterShapes.name(this.libIndex) + " —— "
+                + ParameterShapes.note(this.libIndex));
+        y += 12;
+        this.line(contentLeft(), y, "老通道（ColorBlock 引擎）的 parameter 指令，铺出来的形状与网页编辑器一致。");
         y += 12;
 
-        // 专属参数直接读 ShapeLibrary 的 Param：范围、默认值、步长与指令里完全同源，
-        // 所以面板上拖出来的数可以原样抄进聊天栏。
-        ShapeLibrary.Param[] params = shape.params();
-        if (params.length > 0) {
+        java.util.List<ParameterShapes.Param> own = ParameterShapes.params(this.libIndex);
+        if (!own.isEmpty()) {
             y = startGrid(x, y, w);
-            for (ShapeLibrary.Param p : params) {
-                String key = shape.id() + "." + p.key();
-                double cur = this.libOverrides.getOrDefault(key, p.def());
-                y = slider(x, y, w, "lib_" + p.key(), p.label(), p.min(), p.max(), cur,
-                        v -> String.format(java.util.Locale.ROOT, "%.2f", v),
-                        v -> this.libOverrides.put(key, v));
+            for (ParameterShapes.Param p : own) {
+                y = libControl(x, y, w, p, false);
             }
             y = endGrid();
-        } else {
-            this.line(x, y, "（这个形状没有专属参数）");
-            y += 12;
         }
 
+        this.line(contentLeft(), y, "通用");
+        y += 12;
         y = startGrid(x, y, w);
-        y = slider(x, y, w, "count", "颗数", 20, 20000, this.count,
-                v -> String.valueOf((int) Math.round(v)),
-                v -> this.count = (int) Math.round(v));
-        y = slider(x, y, w, "psize", "粒子大小", 0.05, 12.0, this.sizeScale,
-                v -> String.format(java.util.Locale.ROOT, "%.2f", v), v -> this.sizeScale = v);
+        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+            y = libControl(x, y, w, p, true);
+        }
         y = endGrid();
 
-        // 运动：静止 / 旋转 / 流动。默认按形状给，改了只影响这个形状
-        if (this.libMotion < 0) {
-            this.libMotion = ShapeLibrary.defaultMotion(shape.id());
-        }
-        y = chips(contentLeft(), y, contentW(), ShapeLibrary.MOTION_LABELS, this.libMotion, v -> {
-            this.libMotion = v;
-            this.rebuildWidgets();
-        });
-        if (this.libMotion != ShapeLibrary.MOTION_STILL) {
-            y = slider(x, y, w, "libspin", "转速", 0.0, 180.0, this.libSpin,
-                    v -> String.format(java.util.Locale.ROOT, "%.0f°/秒", v),
-                    v -> this.libSpin = v);
-        }
-
         this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
-            for (ShapeLibrary.Param p : shape.params()) {
-                this.libOverrides.remove(shape.id() + "." + p.key());
+            for (ParameterShapes.Param p : own) {
+                this.libNums.remove(libKey(p));
+                this.libStrs.remove(libKey(p));
             }
-            this.libMotion = ShapeLibrary.defaultMotion(shape.id());
-            this.libSpin = ShapeLibrary.DEFAULT_SPIN;
+            for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+                this.libNums.remove(libKey(p));
+                this.libStrs.remove(libKey(p));
+            }
             this.rebuildWidgets();
         }).bounds(x, y, w, 18).build());
         y += 21;
@@ -768,35 +809,29 @@ public final class EditorScreen extends Screen {
         y += 12;
     }
 
-    /** 把「库」页当前选择拼成一条完整指令（{@code runCommand} 不补 particlex 前缀）。 */
-    private String composeLib() {
-        java.util.List<ShapeLibrary.Shape> all = ShapeLibrary.all();
-        ShapeLibrary.Shape shape = all.get(Math.max(0, Math.min(this.libIndex, all.size() - 1)));
-        StringBuilder sb = new StringBuilder("particlex engine shape ").append(shape.id())
-                .append(' ').append(this.count)
-                .append(' ').append(String.format(java.util.Locale.ROOT, "%.2f", this.sizeScale));
-        for (ShapeLibrary.Param p : shape.params()) {
-            Double v = this.libOverrides.get(shape.id() + "." + p.key());
-            if (v == null || Math.abs(v - p.def()) < 1.0E-9) {
-                continue;
+    /** 一个参数控件：选项走芯片，数值走滑杆。 */
+    private int libControl(int x, int y, int w, ParameterShapes.Param p, boolean common) {
+        if (p.isChoice()) {
+            String cur = libChoice(p);
+            int selected = 0;
+            for (int i = 0; i < p.choices().length; i++) {
+                if (p.choices()[i].equals(cur)) {
+                    selected = i;
+                }
             }
-            sb.append(' ').append(p.key()).append('=');
-            if (Math.abs(v - Math.rint(v)) < 1.0E-9) {
-                sb.append((long) Math.rint(v));
-            } else {
-                sb.append(String.format(java.util.Locale.ROOT, "%.2f", v));
-            }
+            final ParameterShapes.Param param = p;
+            return chips(x, y, w, p.choiceLabels(), selected, v -> {
+                this.libStrs.put(libKey(param), param.choiceValue(v));
+                this.rebuildWidgets();
+            });
         }
-        int defMotion = ShapeLibrary.defaultMotion(shape.id());
-        if (this.libMotion != defMotion) {
-            sb.append(" motion=").append(this.libMotion);
-        }
-        if (this.libMotion != ShapeLibrary.MOTION_STILL
-                && Math.abs(this.libSpin - ShapeLibrary.DEFAULT_SPIN) > 1.0E-6) {
-            sb.append(" spin=").append(String.format(java.util.Locale.ROOT, "%.0f", this.libSpin));
-        }
-        return sb.toString();
+        double cur = common ? libCommonNum(p) : libShapeNum(p);
+        final ParameterShapes.Param param = p;
+        return slider(x, y, w, "lib_" + p.key(), p.label(), p.min(), p.max(), cur,
+                v -> String.format(java.util.Locale.ROOT, "%.2f", v),
+                v -> this.libNums.put(libKey(param), v));
     }
+
 
     /** 自转轴的四个预设，与预览器里的「转轴预设」一致。 */
     private static final double[][] AXIS_PRESETS = {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}, {1, 1, 0}};
@@ -1738,6 +1773,10 @@ public final class EditorScreen extends Screen {
      * 自转、亮度、色调、形状。贴图/拖影/像素上限这些进了游戏还能用指令补。
      */
     private String batchCommand() {
+        if (this.tab == TAB_LIB) {
+            // 库页只有一条指令，不用 batch 打包；坐标写 ~ ~ ~，粘进命令方块就按方块自己算
+            return "particlexs run @p " + composeLib("~ ~ ~");
+        }
         return wrapBatch("particlexs run @p ", batchParts(true));
     }
 
@@ -1797,13 +1836,9 @@ public final class EditorScreen extends Screen {
      * <p>返回回显文字而不是自己发消息：「点按钮」和「敲指令」两条路都要能用同一份逻辑，
      * 而指令那条路要的是字符串（无头环境靠它验收）。
      *
-     * <p>从「轨迹」页写进去就是 ColorBlock 方块，从别的页写进去就是自研引擎方块。
-     *
-     * <p>为什么用「你从哪一页点」而不是再加一个下拉框选引擎：页签已经按引擎分好组了，
-     * 再选一次等于让同一件事有两个开关，还多一处能对不上的状态。
-     *
-     * <p>判的是 {@link #onOldEngine()} 而不是 {@code tab == TAB_TRACK}：面板绑着 ColorBlock 方块时，
-     * 人在「存取」页点这颗按钮，写的仍然该是 ColorBlock 的指令 —— 那一块方块就是为它开的。
+     * <p>从「轨迹」「库」两页写进去是 ColorBlock 方块，从别的页写进去是自研引擎方块。
+     * 判的是「当前页属于哪套引擎」({@link #onOldEngine()})，不看方块原来装的是哪套 ——
+     * 界面按引擎分了组，写进去的自然跟着当前页走；同一次操作里不会再让你选一遍引擎。
      */
     private String applyToBlock() {
         if (this.boundPos == null) {
@@ -1815,6 +1850,10 @@ public final class EditorScreen extends Screen {
 
     /** 这套引擎写进方块用的那条指令。两条引擎的坐标都是显式的，理由见 {@link #composeOld(String)}。 */
     private String blockCommandFor(boolean old) {
+        if (this.tab == TAB_LIB) {
+            // 库页的指令与轨迹页不是一回事：形状、参数、坐标都在库页这边拼
+            return this.composeLib(this.blockOldPoint());
+        }
         return old ? this.composeOld(this.blockOldPoint()) : this.blockCommand();
     }
 
@@ -2364,15 +2403,11 @@ public final class EditorScreen extends Screen {
     private static final String OLD_PREVIEW_GROUP = "panel-cb";
 
     /**
-     * 当前页属于哪套引擎：轨迹页是老通道，其余是自研引擎。
+     * 当前页属于哪套引擎：库、轨迹两页是老通道，其余是自研引擎。
      * 方块写回哪套、清空清哪套，都看这里。
-     *
-     * <p>库页暂时算在自研这一侧 —— 它铺点还走 {@code engine shape}（落 {@code panel} 组），
-     * 清空和写方块要跟着铺点走，否则三处对不上（见交接清单第 17 项）。
-     * 库页改成发 {@code parameter} 指令之后，这里要把 {@link #TAB_LIB} 加回来。
      */
     private boolean onOldEngine() {
-        return this.tab == TAB_TRACK;
+        return this.tab == TAB_TRACK || this.tab == TAB_LIB;
     }
 
     /**
@@ -2460,7 +2495,8 @@ public final class EditorScreen extends Screen {
      */
     private void respawn() {
         if (this.tab == TAB_LIB) {
-            runInOwnGroup(composeLib());
+            // 库页发的是老通道指令，铺进老通道的预览组（runOldPreview 会先清这一组再发）
+            runOldPreview(composeLib());
             return;
         }
         Minecraft mc = this.minecraft;
@@ -3199,6 +3235,12 @@ public final class EditorScreen extends Screen {
             return "面板没开";
         }
         return TAB_NAMES[screen.tab];
+    }
+
+    /** 当前页是不是「库」页（发老通道 parameter 指令的那一页）。 */
+    public static boolean onLibPage() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.gui.screen() instanceof EditorScreen screen && screen.tab == TAB_LIB;
     }
 
     /** 当前形状名（{@code shell/ring/...}），供指令回显。 */
