@@ -3439,6 +3439,86 @@ public final class EditorScreen extends Screen {
         return "滚动 " + (int) screen.scroll + "px";
     }
 
+    /** 无头入口：换库页形状（等价于点那颗形状芯片）。 */
+    public static String setLibIndexFromCommand(int index) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        if (index < 0 || index >= ParameterShapes.COUNT) {
+            return "形状编号要 0.." + (ParameterShapes.COUNT - 1) + "，现在是 " + index;
+        }
+        screen.libIndex = index;
+        screen.rebuildWidgets();
+        return "库页形状：" + ParameterShapes.name(index);
+    }
+
+    /**
+     * 无头入口：改库页的「选择类」参数（着色、颜色、第二色、自转轴、粒子……）。
+     *
+     * <p>数值滑杆走 {@code panel <名字> <值>}，选择类没有对应入口 —— 验收时只能手点，
+     * 桌面锁屏就没法测。这里按 key 找参数，值可以给内部值（{@code gradient}）
+     * 也可以给界面上那行中文（{@code 双色渐变}）；颜色还接受 {@code #rrggbb}。
+     */
+    public static String setLibChoiceFromCommand(String key, String value) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        for (ParameterShapes.Param p : ParameterShapes.params(screen.libIndex)) {
+            String hit = screen.applyLibChoice(p, key, value);
+            if (hit != null) {
+                screen.rebuildWidgets();
+                return hit;
+            }
+        }
+        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+            String hit = screen.applyLibChoice(p, key, value);
+            if (hit != null) {
+                screen.rebuildWidgets();
+                return hit;
+            }
+        }
+        return "库页没有选择项叫 " + key + "（数值项用 panel <名字> <值>）";
+    }
+
+    /** 命中就写进去并返回回显，没命中返回 null。 */
+    private String applyLibChoice(ParameterShapes.Param p, String key, String value) {
+        if (!p.key().equals(key) || !p.isChoice()) {
+            return null;
+        }
+        if (isColorParam(p)) {
+            String hex = null;
+            if (value.startsWith("#")) {
+                hex = value;
+            } else {
+                // 也认预设那行中文：panel libstr color 粉
+                for (int i = 0; i < p.choiceLabels().length; i++) {
+                    if (p.choiceLabels()[i].equals(value) || p.choices()[i].equalsIgnoreCase(value)) {
+                        hex = p.choiceValue(i);
+                    }
+                }
+            }
+            if (hex == null || !hex.matches("#[0-9a-fA-F]{6}")) {
+                return "颜色要给 #rrggbb 或预设名（" + String.join(" / ", p.choiceLabels()) + "），现在是 " + value;
+            }
+            String norm = hex.toLowerCase(java.util.Locale.ROOT);
+            this.libStrs.put(libKey(p), norm);
+            return p.label() + " = " + norm;
+        }
+        for (int i = 0; i < p.choices().length; i++) {
+            if (p.choices()[i].equalsIgnoreCase(value) || p.choiceLabels()[i].equals(value)) {
+                this.libStrs.put(libKey(p), p.choiceValue(i));
+                return p.label() + " = " + p.choiceLabels()[i];
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String label : p.choiceLabels()) {
+            sb.append(sb.length() == 0 ? "" : " / ").append(label);
+        }
+        return p.label() + " 只认 " + sb;
+    }
+
     public static String setParam(String name, double value) {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {

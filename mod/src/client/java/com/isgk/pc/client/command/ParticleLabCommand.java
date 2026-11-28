@@ -456,6 +456,22 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
                                 .executes(ctx -> scrollPanel(
                                         DefaultedArgumentType.IntArg.get(ctx, "pixels", 0)))))
+                .then(ClientCommands.literal("libidx")
+                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 17, 0))
+                                .executes(ctx -> {
+                                    ClientMessages.info(EditorScreen.setLibIndexFromCommand(
+                                            DefaultedArgumentType.IntArg.get(ctx, "index", 0)));
+                                    return 1;
+                                })))
+                .then(ClientCommands.literal("libstr")
+                        .then(ClientCommands.argument("key", StringArgumentType.word())
+                                .then(ClientCommands.argument("value", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            ClientMessages.info(EditorScreen.setLibChoiceFromCommand(
+                                                    StringArgumentType.getString(ctx, "key"),
+                                                    StringArgumentType.getString(ctx, "value")));
+                                            return 1;
+                                        }))))
                 .then(ClientCommands.argument("name", StringArgumentType.word())
                         .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg())
                                 .executes(ctx -> setPanelParam(
