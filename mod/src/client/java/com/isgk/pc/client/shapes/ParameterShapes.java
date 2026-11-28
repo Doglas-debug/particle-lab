@@ -758,6 +758,11 @@ public final class ParameterShapes {
     /**
      * 把流光挂到指令末尾：找到最后一段带引号的内容（速度表达式），在它后面接上亮度那几句。
      * 流光只改亮度与尺寸、不碰几何，所以不必每个形状各写一遍。
+     *
+     * <p>这里默认「最后一段带引号的内容 = 速度表达式」。手写指令时如果把组名也加了引号
+     * （{@code ... "null" 1.0 "my-group"}），最后一段引号就是组名，亮度那几句会接在组名后面 ——
+     * 表现是组名被截短、或者整条指令解析报错。{@link #build} 与面板拼的组名一律不加引号，
+     * 正常路径碰不到；这条只是给「自己往这个函数里塞指令」的人留个醒。
      */
     private static String appendFlow(String command, String phase, double amt, double speed) {
         int lastStart = -1;
