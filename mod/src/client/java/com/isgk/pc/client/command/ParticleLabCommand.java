@@ -411,6 +411,10 @@ public final class ParticleLabCommand {
                     ClientMessages.info(EditorScreen.widgetSummary());
                     return 1;
                 }))
+                .then(ClientCommands.literal("overlap").executes(ctx -> {
+                    ClientMessages.info(EditorScreen.overlapReport());
+                    return 1;
+                }))
                 .then(ClientCommands.literal("recipe")
                         .then(ClientCommands.argument("name", StringArgumentType.word())
                                 .executes(ctx -> {

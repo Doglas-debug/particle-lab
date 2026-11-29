@@ -160,8 +160,8 @@ public final class EditorScreen extends Screen {
      */
     private static final long SYNC_DELAY_MS = 400L;
     /** 一行控件的高度。18 是按钮的默认高度，但对面板来说太占地方 —— 收到 16 只用得着留 2 像素呼吸。 */
-    private static final int ROW_H = 16;
-    private static final int PAD = 8;
+    private static final int ROW_H = 14;
+    private static final int PAD = 6;
     /** 两列网格的列间距。8 像素只够分开两条滑杆，再多就是从左边一列看到右边一列要横跳。 */
     private static final int GRID_GAP = 8;
 
@@ -190,7 +190,9 @@ public final class EditorScreen extends Screen {
     private static final int TAB_ROW1 = 5;
 
     /** 两行页签的高度与起始偏移（相对面板顶）。第二行下面那行小字说当前页是哪套引擎。 */
-    private static final int TAB_H = 13;
+    private static final int TAB_H = 12;
+    /** 说明文字画小一号（0.8）。面板正文是原版 9px，全屏 F3 那排约 9 物理 px，0.8 仍远大于它。 */
+    private static final float NOTE_SCALE = 0.8f;
     private static final int TAB_ROW1_Y = 17;
     private static final int TAB_ROW2_Y = 33;
 
@@ -543,6 +545,9 @@ public final class EditorScreen extends Screen {
     /** 已经报过的重叠组合（整份签名），滚动、拖滑杆会反复重建，不能每次都喊。 */
     private static final java.util.Set<String> REPORTED_OVERLAPS = new java.util.HashSet<>();
 
+    /** 当前页查出来的压盖条数；0 = 干净。给标题栏挂角标用，聊天那条一闪就没了。 */
+    private int lastOverlapCount;
+
     /**
      * 布局自检：框压框、字压框都挑出来喊一声。
      *
@@ -554,6 +559,52 @@ public final class EditorScreen extends Screen {
         if (this.minecraft == null || this.minecraft.player == null) {
             return;
         }
+        java.util.List<String> hits = findOverlaps(from);
+        this.lastOverlapCount = hits.size();
+        if (hits.isEmpty()) {
+            return;
+        }
+        java.util.List<String> sorted = new java.util.ArrayList<>(hits);
+        java.util.Collections.sort(sorted);
+        if (!REPORTED_OVERLAPS.add(String.join("|", sorted))) {
+            return;
+        }
+        if (REPORTED_OVERLAPS.size() > 200) {
+            REPORTED_OVERLAPS.clear();
+        }
+        StringBuilder detail = new StringBuilder();
+        for (int i = 0; i < sorted.size(); i++) {
+            detail.append(i == 0 ? "" : "；").append(sorted.get(i));
+        }
+        ClientMessages.warn("面板布局重叠 " + sorted.size() + " 处：" + detail);
+        System.out.println("[particle-lab] 布局重叠 " + sorted.size() + " 处：");
+        for (String hit : sorted) {
+            System.out.println("  " + hit);
+        }
+    }
+
+    /**
+     * 把当前页的压盖组合列出来（不改坐标，只核对）。
+     *
+     * <p>三种都算：框压框、字压框、缩略图压控件。开成静态方法是为了让
+     * {@code /particlex panel overlap} 能在无头情况下读到同一份判断 —— 否则只有一个
+     * 一闪而过的聊天提示，改完布局也没法确认到底清没清。
+     */
+    public static String overlapReport() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gui == null || !(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开着";
+        }
+        java.util.List<String> hits = screen.findOverlaps(0);
+        if (hits.isEmpty()) {
+            return "这一页没有压盖";
+        }
+        java.util.List<String> sorted = new java.util.ArrayList<>(hits);
+        java.util.Collections.sort(sorted);
+        return "压盖 " + sorted.size() + " 处：" + String.join("；", sorted);
+    }
+
+    private java.util.List<String> findOverlaps(int from) {
         java.util.List<AbstractWidget> widgets = new java.util.ArrayList<>();
         java.util.List<? extends GuiEventListener> all = this.children();
         for (int i = Math.max(0, from); i < all.size(); i++) {
@@ -594,26 +645,32 @@ public final class EditorScreen extends Screen {
                 }
             }
         }
-        if (hits.isEmpty()) {
-            return;
+        // 字压字 / 字压图框：控件之间不相交，字却能摞在图上或彼此叠住 ——
+        // 用户说的「很多重叠」多半是这两类，原来的检查只盯控件，所以永远报「没有压盖」。
+        for (int i = 0; i < this.notes.size(); i++) {
+            Note a = this.notes.get(i);
+            if (a.y() + 9 < contentTop() || a.y() > contentBottom()) {
+                continue;
+            }
+            int aw = this.font.width(a.text());
+            for (int j = i + 1; j < this.notes.size(); j++) {
+                Note b = this.notes.get(j);
+                if (b.y() + 9 < contentTop() || b.y() > contentBottom()) {
+                    continue;
+                }
+                int bw = this.font.width(b.text());
+                if (a.x() < b.x() + bw && b.x() < a.x() + aw
+                        && a.y() < b.y() + 9 && b.y() < a.y() + 9) {
+                    hits.add("字压字 “" + a.text() + "” × “" + b.text() + "”");
+                }
+            }
+            if (sketch != null && sketch[1] + sketch[2] >= contentTop() && sketch[1] <= contentBottom()
+                    && a.x() < sketch[0] + sketch[2] && sketch[0] < a.x() + aw
+                    && a.y() < sketch[1] + sketch[2] && sketch[1] < a.y() + 9) {
+                hits.add("字压图框 “" + a.text() + "”");
+            }
         }
-        java.util.List<String> sorted = new java.util.ArrayList<>(hits);
-        java.util.Collections.sort(sorted);
-        if (!REPORTED_OVERLAPS.add(String.join("|", sorted))) {
-            return;
-        }
-        if (REPORTED_OVERLAPS.size() > 200) {
-            REPORTED_OVERLAPS.clear();
-        }
-        StringBuilder detail = new StringBuilder();
-        for (int i = 0; i < sorted.size(); i++) {
-            detail.append(i == 0 ? "" : "；").append(sorted.get(i));
-        }
-        ClientMessages.warn("面板布局重叠 " + sorted.size() + " 处：" + detail);
-        System.out.println("[particle-lab] 布局重叠 " + sorted.size() + " 处：");
-        for (String hit : sorted) {
-            System.out.println("  " + hit);
-        }
+        return hits;
     }
 
     private static boolean overlap(AbstractWidget a, AbstractWidget b) {
@@ -742,6 +799,7 @@ public final class EditorScreen extends Screen {
         this.tab = index;
         this.scroll = 0;
         this.rebuildWidgets();
+        this.saveUiState();
     }
 
     /** 滚轮在面板里滚内容。面板外不拦，留给世界（换手之类的原版行为）。 */
@@ -1048,6 +1106,7 @@ public final class EditorScreen extends Screen {
         y = chips(contentLeft(), y, contentW(), libLabels(), this.libIndex, v -> {
             this.libIndex = v;
             this.rebuildWidgets();
+            this.saveUiState();
         });
         y = wrapLine(ParameterShapes.name(this.libIndex) + " —— " + ParameterShapes.note(this.libIndex), y);
         y = wrapLine("老通道（ColorBlock 引擎）的 parameter 指令，铺出来的形状与网页编辑器一致。", y);
@@ -1059,15 +1118,15 @@ public final class EditorScreen extends Screen {
         }
 
         this.line(contentLeft(), y, "位置（相对生成器）");
-        y += 11;
+        y += 13;
         y = libParams(x, y, w, ParameterShapes.positionParams(), true);
 
         this.line(contentLeft(), y, "通用");
-        y += 11;
+        y += 13;
         y = libParams(x, y, w, ParameterShapes.commonParams(), true);
 
         this.line(contentLeft(), y, "运动");
-        y += 11;
+        y += 13;
         y = libParams(x, y, w, ParameterShapes.motionParams(), true);
 
         this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
@@ -1103,7 +1162,7 @@ public final class EditorScreen extends Screen {
     private int libColor(int x, int y, int w, ParameterShapes.Param p) {
         // 两行颜色挨着排时，没有标题就分不清哪排是「颜色」、哪排是「第二色」
         this.line(contentLeft(), y, p.label());
-        y += 11;
+        y += 13;
         double[] rgb = libRgb(p);
         int selected = -1;
         for (int i = 0; i < p.choices().length; i++) {
@@ -1280,13 +1339,13 @@ public final class EditorScreen extends Screen {
     private int chips(int x, int y, int width, String[] labels, int selected,
                       java.util.function.IntConsumer pick) {
         int cx = x;
-        int rowH = 13;
+        int rowH = 12;
         for (int i = 0; i < labels.length; i++) {
             // 每个都按「带箭头的宽度」算，否则选中时整排会跳一下
             int bw = this.font.width("▶" + labels[i]) + 6;
             if (cx > x && cx + bw > x + width) {
                 cx = x;
-                y += rowH + 2;
+                y += rowH + 4;
             }
             final int index = i;
             String label = (i == selected ? "▶" : " ") + labels[i];
@@ -1296,8 +1355,8 @@ public final class EditorScreen extends Screen {
             }
             cx += bw + 2;
         }
-        this.contentMaxY = Math.max(this.contentMaxY, y + rowH + 3);
-        return y + rowH + 3;
+        this.contentMaxY = Math.max(this.contentMaxY, y + rowH + 4);
+        return y + rowH + 4;
     }
 
     /** 现成预设的芯片，点一下就取回来。 */
@@ -1582,7 +1641,7 @@ public final class EditorScreen extends Screen {
                 i -> runInOwnGroup("particlex engine reset"));
         y += 2;
         line(chipX, y, "每套都先清预览组再铺，上一套的力场不会带进这一套。");
-        y += 11;
+        y += 13;
         line(chipX, y, "九套都在自研引擎里，与「轨迹」页的老通道无关。");
     }
 
@@ -1634,7 +1693,7 @@ public final class EditorScreen extends Screen {
         y += 21;
         if (this.boundPos != null) {
             line(chipX, y, "按表单重拼再写进去：坐标钉在方块上，不用框里手改的 ~。");
-            y += 11;
+            y += 13;
         }
 
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
@@ -1661,7 +1720,7 @@ public final class EditorScreen extends Screen {
         y += 26;
 
         line(chipX, y, "下面改任何一样都会重写上面那行；重写之后再手改也行。");
-        y += 11;
+        y += 13;
 
         y = chips(chipX, y, chipW, OLD_MEDIA_LABELS, this.oldMedia, v -> {
             this.oldMedia = v;
@@ -1987,7 +2046,7 @@ public final class EditorScreen extends Screen {
     private void buildStoreTab(int left, int top, int x, int y, int w) {
         // 组名：面板铺出来的粒子落在这里，清空/重铺也只碰这一组
         line(contentLeft(), y, "组名：面板铺的粒子落这组，清空只清它，不碰命令方块的。");
-        y += 11;
+        y += 13;
         this.groupBox = new EditBox(this.font, contentLeft(), y, contentW(), 18,
                 Component.literal("组名"));
         this.groupBox.setMaxLength(32);
@@ -1998,7 +2057,7 @@ public final class EditorScreen extends Screen {
             this.group = v.isEmpty() ? "panel" : v;
         });
         this.addRenderableWidget(this.groupBox);
-        y += ROW_H + 2;
+        y += 20;
 
         // 从生成器方块进来时，这一颗是「把调好的参数写回方块」的唯一出口。
         // 它必须在该页最上面：底下会被底栏挤出可视区（见 pruneOutOfBand）。
@@ -2061,7 +2120,7 @@ public final class EditorScreen extends Screen {
         this.presetBox.setValue(this.presetText);
         this.presetBox.setResponder(s -> this.presetText = s == null ? "" : s);
         this.addRenderableWidget(this.presetBox);
-        y += ROW_H + 2;
+        y += 20;
 
         int halfW = (contentW() - 6) / 2;
         this.addRenderableWidget(Button.builder(Component.literal("存为预设"), b -> {
@@ -3009,16 +3068,28 @@ public final class EditorScreen extends Screen {
             if (note.y() + 8 < contentTop() || note.y() + 8 > contentBottom()) {
                 continue;
             }
-            g.text(this.font, note.text(), note.x(), note.y(), 0xFF8A929E);
+            var pose = g.pose();
+            pose.pushMatrix();
+            pose.scale(NOTE_SCALE, NOTE_SCALE);
+            g.text(this.font, note.text(),
+                    Math.round(note.x() / NOTE_SCALE), Math.round(note.y() / NOTE_SCALE),
+                    0xFF8A929E);
+            pose.popMatrix();
         }
         this.drawSketch(g);
 
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了。
         // 画在标题行右端：底栏上方那一带是内容区的尾巴，滑杆能排到那儿，提示会被压住。
+        int hintRight = left + panelW() - PAD;
         if (overflowPixels() > 0) {
             String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
-            g.text(this.font, hint, left + panelW() - PAD - this.font.width(hint),
-                    top + 6, 0xFF8A929E);
+            hintRight -= this.font.width(hint) + 8;
+            g.text(this.font, hint, hintRight + 8, top + 6, 0xFF8A929E);
+        }
+        // 压盖角标：不点不看聊天也能发现这一页排崩了
+        if (this.lastOverlapCount > 0) {
+            String bad = "⚠ 重叠 " + this.lastOverlapCount + " 处";
+            g.text(this.font, bad, hintRight - this.font.width(bad), top + 6, 0xFFFF8866);
         }
     }
 
@@ -3525,6 +3596,7 @@ public final class EditorScreen extends Screen {
         // 换形状后参数项数完全变了，旧滚动量留在那儿会把新滑杆全推到折叠线以外
         screen.scroll = 0;
         screen.rebuildWidgets();
+        screen.saveUiState();
         return "库页形状：" + ParameterShapes.name(index);
     }
 

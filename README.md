@@ -367,6 +367,7 @@ particlexs run @p particlex engine spin 10
 | 18 个造型怎么调 | [`docs/造型库.md`](docs/造型库.md) |
 | 网页编辑器与命令方块推送 | [`docs/项目技术总览.md`](docs/项目技术总览.md) |
 | 改代码、跑测试、目录结构 | [`docs/项目技术总览.md`](docs/项目技术总览.md) |
+| 这个项目反复出过哪些问题、为什么 | [`docs/复盘-反复出现的问题.md`](docs/复盘-反复出现的问题.md) |
 
 ---
 
