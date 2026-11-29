@@ -179,6 +179,11 @@ public final class ParameterShapes {
     private static final Param P_WAVE_DIR = choice("waveDir", "位移方向", new String[] {"x", "y", "z"},
             new String[] {"沿 X", "上下", "沿 Z"}, 1);
 
+    /** 生成位置：相对生成器方块（或者玩家脚下）的三轴偏移，单位格。 */
+    private static final Param P_OFF_X = num("offX", "偏移 X", -16, 16, 0.25, 0);
+    private static final Param P_OFF_Y = num("offY", "偏移 Y", -16, 16, 0.25, 0);
+    private static final Param P_OFF_Z = num("offZ", "偏移 Z", -16, 16, 0.25, 0);
+
     private static final List<Param> COMMON = List.of(P_PARTICLE, P_COLOR, P_ALPHA, P_AGE,
             P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED,
             P_TINT, P_COLOR2, P_TINT_SPREAD, P_TINT_LOOP, P_TINT_ANIM, P_GROW);
@@ -189,8 +194,11 @@ public final class ParameterShapes {
             P_DRIFT, P_DRIFT_Z, P_SPREAD, P_SPREAD_RANGE, P_SPREAD_FREQ,
             P_BURST, P_BURST_FREQ, P_BURST_FADE, P_WAVE_AMP, P_WAVE_LEN, P_WAVE_SPEED, P_WAVE_AXIS, P_WAVE_DIR);
 
-    /** 两组合起来（拼指令、找参数、回默认都要一份「全部通用参数」）。 */
-    private static final List<Param> ALL_COMMON = concat(COMMON, MOTION);
+    /** 位置参数：铺在哪由 {@code EditorScreen} 算，{@code build()} 拿到的 pos 里已经算好了。 */
+    private static final List<Param> POSITION = List.of(P_OFF_X, P_OFF_Y, P_OFF_Z);
+
+    /** 三组合起来（拼指令、找参数、回默认都要一份「全部通用参数」）。 */
+    private static final List<Param> ALL_COMMON = concat(concat(COMMON, MOTION), POSITION);
 
     private static final Map<String, Double> COMMON_NUM = new HashMap<>();
     private static final Map<String, String> COMMON_STR = new HashMap<>();
@@ -424,6 +432,23 @@ public final class ParameterShapes {
     /** 运动参数（自转/混沌/摆动/散开/波）。 */
     public static List<Param> motionParams() {
         return MOTION;
+    }
+
+    /** 生成位置三根（偏移 X / 偏移 Y / 偏移 Z）。 */
+    public static List<Param> positionParams() {
+        return POSITION;
+    }
+
+    public static Param offX() {
+        return P_OFF_X;
+    }
+
+    public static Param offY() {
+        return P_OFF_Y;
+    }
+
+    public static Param offZ() {
+        return P_OFF_Z;
     }
 
     /** 通用 + 运动：拼指令、按 key 找参数时用这份。 */

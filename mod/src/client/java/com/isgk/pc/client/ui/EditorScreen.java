@@ -988,9 +988,39 @@ public final class EditorScreen extends Screen {
         return values;
     }
 
-    /** 库页当前的整条指令（{@code build()} 已经带 {@code particlex } 前缀）。 */
+    /**
+     * 库页当前的整条指令（{@code build()} 已经带 {@code particlex } 前缀）。
+     *
+     * <p>铺在<b>生成器方块</b>上，不是铺在玩家脚下：绑了方块就用方块的坐标，
+     * 没绑（{@code /particlex panel} 直接开的面板）才退回玩家位置 —— 那时候没有
+     * 生成器可依，玩家脚下是唯一说得通的原点。
+     */
     private String composeLib() {
-        return composeLib("~ ~" + trim(this.oldPosY) + " ~");
+        return composeLib(this.boundPos != null ? this.blockLibPoint() : this.libRelativePoint(true));
+    }
+
+    /** 库页三轴偏移（格），来自「位置」那一组滑杆。 */
+    private double libOff(ParameterShapes.Param p) {
+        return this.libCommonNum(p);
+    }
+
+    /**
+     * 相对坐标形态的坐标串：没绑方块时用，或者要粘进命令方块时用。
+     *
+     * @param withHeight 是否把「离地」也算进去（预览要算，命令方块里方块自己就是原点，不算）
+     */
+    private String libRelativePoint(boolean withHeight) {
+        double y = (withHeight ? this.oldPosY : 0.0) + libOff(ParameterShapes.offY());
+        return "~" + trim(libOff(ParameterShapes.offX()))
+                + " ~" + trim(y)
+                + " ~" + trim(libOff(ParameterShapes.offZ()));
+    }
+
+    /** 生成器方块中心 + 离地 + 三轴偏移后的绝对坐标。 */
+    private String blockLibPoint() {
+        return trim(this.boundPos.getX() + 0.5 + libOff(ParameterShapes.offX())) + " "
+                + trim(this.boundPos.getY() + 1 + this.oldPosY + libOff(ParameterShapes.offY())) + " "
+                + trim(this.boundPos.getZ() + 0.5 + libOff(ParameterShapes.offZ()));
     }
 
     /**
@@ -1027,6 +1057,10 @@ public final class EditorScreen extends Screen {
         if (!own.isEmpty()) {
             y = libParams(x, y, w, own, false);
         }
+
+        this.line(contentLeft(), y, "位置（相对生成器）");
+        y += 11;
+        y = libParams(x, y, w, ParameterShapes.positionParams(), true);
 
         this.line(contentLeft(), y, "通用");
         y += 11;
@@ -2107,8 +2141,8 @@ public final class EditorScreen extends Screen {
      */
     private String batchCommand() {
         if (this.tab == TAB_LIB) {
-            // 库页只有一条指令，不用 batch 打包；坐标写 ~ ~ ~，粘进命令方块就按方块自己算
-            return "particlexs run @p " + composeLib("~ ~ ~");
+            // 库页只有一条指令，不用 batch 打包；坐标是相对的，粘进命令方块就按方块自己算
+            return "particlexs run @p " + composeLib(this.libRelativePoint(false));
         }
         return wrapBatch("particlexs run @p ", batchParts(true));
     }
@@ -2185,7 +2219,7 @@ public final class EditorScreen extends Screen {
     private String blockCommandFor(boolean old) {
         if (this.tab == TAB_LIB) {
             // 库页的指令与轨迹页不是一回事：形状、参数、坐标都在库页这边拼
-            return this.composeLib(this.blockOldPoint());
+            return this.composeLib(this.blockLibPoint());
         }
         return old ? this.composeOld(this.blockOldPoint()) : this.blockCommand();
     }
@@ -3150,7 +3184,7 @@ public final class EditorScreen extends Screen {
      */
     private String engineCaption() {
         return switch (this.tab) {
-            case TAB_TRACK -> "ColorBlock 引擎 " + ParticleRunner.countManaged()
+            case TAB_TRACK, TAB_LIB -> "ColorBlock 引擎 " + ParticleRunner.countManaged()
                     + " 颗 · 本页只动预览组 " + this.oldGroup();
             case TAB_STORE -> "自研引擎 " + EngineParticles.countManaged()
                     + " 颗 · ColorBlock " + ParticleRunner.countManaged() + " 颗";
