@@ -11,6 +11,7 @@ import com.isgk.pc.client.engine.EngineParticles;
 import com.isgk.pc.client.shapes.ParameterShapes;
 import com.isgk.pc.client.engine.EngineSprite;
 import com.isgk.pc.client.engine.ShapeSketch;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
@@ -23,6 +24,7 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
@@ -164,6 +166,15 @@ public final class EditorScreen extends Screen {
     private static final int PAD = 6;
     /** 两列网格的列间距。8 像素只够分开两条滑杆，再多就是从左边一列看到右边一列要横跳。 */
     private static final int GRID_GAP = 8;
+    /**
+     * 右侧滚动条的宽度，以及内容控件要给它让出的宽度。
+     *
+     * <p>滚动条不是控件、是画上去的一条带子（画上去的东西不参与鼠标命中，也不占
+     * {@code children()}），所以让位只能靠缩窄内容列 —— 不让的话最后一列滑杆的右端
+     * 会被拇指压住，看得到改不了。
+     */
+    private static final int SB_W = 6;
+    private static final int SB_BAND = SB_W + 4;
 
     private static final int TAB_SHAPE = 0;
     private static final int TAB_FORCE = 1;
@@ -288,6 +299,10 @@ public final class EditorScreen extends Screen {
      */
     private double scroll;
 
+    /** 正在拖右侧滚动条；{@code sbGrab} 是按下时指针相对拇指顶端的偏移。 */
+    private boolean sbDragging;
+    private double sbGrab;
+
     /** 本轮布局实际用到的最底部，用来夹滚动范围。 */
     private int contentMaxY;
     private CycleButton<Integer> shapeButton;
@@ -403,7 +418,7 @@ public final class EditorScreen extends Screen {
         int contentStart = this.children().size();
 
         int x = contentLeft() + 4;
-        int w = contentW() - 8;
+        int w = contentW() - 8 - SB_BAND;
         this.contentMaxY = contentTop();
         int y = contentTop() - (int) this.scroll;
 
@@ -802,32 +817,153 @@ public final class EditorScreen extends Screen {
         this.saveUiState();
     }
 
-    /** 滚轮在面板里滚内容。面板外不拦，留给世界（换手之类的原版行为）。 */
+    /**
+     * 滚轮在面板里滚内容。面板外不拦，留给世界（换手之类的原版行为）。
+     *
+     * <p><b>默认滚页面，按住 Ctrl 才是微调滑杆。</b>反过来（滑杆见到滚轮就吃）在库页
+     * 这种几十根滑杆首尾相接的页面上，滚轮几乎永远落在某根条上，页面根本滚不下去。
+     * 微调也没丢：Ctrl 一格走全程的 1/200，与像素无关，比拖拽落得准。
+     */
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        // 滑杆优先：鼠标停在条上时滚轮是「微调这一格」，不该把整页滚走。
-        // 拖滑杆时一个像素等于 (max-min)/条宽 —— 自转那种 ±3000 的量程一个像素十几度，
-        // 想落到 30°/s 基本靠运气；滚轮一格走全程的 1/200，能真正调细。
-        for (net.minecraft.client.gui.components.events.GuiEventListener child : this.children()) {
-            if (child instanceof ParamSlider slider && slider.isMouseOver(mouseX, mouseY)) {
-                return slider.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
+                || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL)) {
+            for (GuiEventListener child : this.children()) {
+                if (child instanceof ParamSlider slider && slider.isMouseOver(mouseX, mouseY)) {
+                    return slider.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+                }
             }
         }
         int left = panelLeft();
         int top = panelTop();
         if (mouseX >= left && mouseX < left + panelW() && mouseY >= top && mouseY < top + panelH()) {
-            int overflow = overflowPixels();
-            if (overflow > 0) {
-                double next = Math.max(0, Math.min(this.scroll - scrollY * 12.0, overflow));
-                if (next != this.scroll) {
-                    this.scroll = next;
-                    this.rebuildWidgets();
-                }
+            if (overflowPixels() > 0) {
+                this.setScroll(this.scroll - scrollY * 12.0);
                 return true;
             }
             return false;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    /**
+     * 改滚动量并重排。
+     *
+     * <p>只有整像素变了才重建控件：拖拇指时每个鼠标事件都会进来，重建一次是五十来个
+     * 控件全换新；不到一像素的位移肉眼看不出，却能把拖拽变成掉帧。
+     */
+    private void setScroll(double value) {
+        double next = Math.max(0, Math.min(value, overflowPixels()));
+        if (Math.abs(next - this.scroll) < 0.001) {
+            return;
+        }
+        boolean pixelMoved = Math.round(next) != Math.round(this.scroll);
+        this.scroll = next;
+        if (pixelMoved) {
+            this.rebuildWidgets();
+        }
+    }
+
+    // ---------------------------------------------------------------- 右侧滚动条
+
+    private int sbX() {
+        return contentLeft() + contentW() - SB_W - 1;
+    }
+
+    private int sbTrackTop() {
+        return contentTop();
+    }
+
+    private int sbTrackH() {
+        return Math.max(1, contentBottom() - contentTop());
+    }
+
+    /** 拇指高度 = 可视区占「可视区 + 溢出」的比例；最少 14 像素，否则抓不住也显示不准。 */
+    private int sbThumbH() {
+        int track = sbTrackH();
+        int over = overflowPixels();
+        if (over <= 0) {
+            return track;
+        }
+        return Math.max(14, (int) Math.round(track * (double) track / (track + over)));
+    }
+
+    private int sbThumbY() {
+        int track = sbTrackH();
+        int thumb = sbThumbH();
+        int over = overflowPixels();
+        if (over <= 0) {
+            return sbTrackTop();
+        }
+        int travel = Math.max(1, track - thumb);
+        return sbTrackTop() + (int) Math.round(travel * (this.scroll / (double) over));
+    }
+
+    /** 指针是否落在滚动条上。左右各放宽 2 像素 —— 6 像素宽的拇指不好瞄。 */
+    private boolean hitScrollbar(double mouseX, double mouseY) {
+        if (overflowPixels() <= 0) {
+            return false;
+        }
+        int x = sbX();
+        int top = sbTrackTop();
+        return mouseX >= x - 2 && mouseX <= x + SB_W + 2
+                && mouseY >= top && mouseY <= top + sbTrackH();
+    }
+
+    /** 把拇指拖到指针处；{@code sbGrab} 是按下时指针相对拇指的偏移。 */
+    private void dragThumbTo(double mouseY) {
+        int travel = Math.max(1, sbTrackH() - sbThumbH());
+        double pos = mouseY - this.sbGrab - sbTrackTop();
+        double frac = Math.max(0.0, Math.min(1.0, pos / travel));
+        this.setScroll(frac * overflowPixels());
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (event.button() == 0 && this.hitScrollbar(event.x(), event.y())) {
+            int thumb = sbThumbH();
+            int thumbY = sbThumbY();
+            // 点在拇指之外（轨道空白）：拇指居中跳过去，再当作「抓着拖」继续跟随，
+            // 这样一次按下就能一路拉下去，不必点两下。
+            this.sbGrab = event.y() >= thumbY && event.y() <= thumbY + thumb
+                    ? event.y() - thumbY : thumb / 2.0;
+            this.sbDragging = true;
+            this.dragThumbTo(event.y());
+            return true;
+        }
+        return super.mouseClicked(event, doubled);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (this.sbDragging) {
+            this.dragThumbTo(event.y());
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (this.sbDragging) {
+            this.sbDragging = false;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    /** 画右侧滚动条：轨道淡、拇指亮，拖的时候更亮。没有溢出就不画也不拦点击。 */
+    private void drawScrollbar(GuiGraphicsExtractor g) {
+        if (overflowPixels() <= 0) {
+            return;
+        }
+        int x = sbX();
+        int top = sbTrackTop();
+        int track = sbTrackH();
+        int thumbY = sbThumbY();
+        int thumb = sbThumbH();
+        g.fill(x, top, x + SB_W, top + track, 0x38000000);
+        g.fill(x, thumbY, x + SB_W, thumbY + thumb, this.sbDragging ? 0xE0FFCC66 : 0x88FFCC66);
     }
 
     // ---------------------------------------------------------------- 造型页
@@ -1076,9 +1212,23 @@ public final class EditorScreen extends Screen {
 
     /** 生成器方块中心 + 离地 + 三轴偏移后的绝对坐标。 */
     private String blockLibPoint() {
-        return trim(this.boundPos.getX() + 0.5 + libOff(ParameterShapes.offX())) + " "
-                + trim(this.boundPos.getY() + 1 + this.oldPosY + libOff(ParameterShapes.offY())) + " "
-                + trim(this.boundPos.getZ() + 0.5 + libOff(ParameterShapes.offZ()));
+        Vec3 o = this.blockOrigin();
+        return trim(o.x + libOff(ParameterShapes.offX())) + " "
+                + trim(o.y + this.oldPosY + libOff(ParameterShapes.offY())) + " "
+                + trim(o.z + libOff(ParameterShapes.offZ()));
+    }
+
+    /**
+     * 生成器方块的原点：方块中心（{@code x+0.5, y+1, z+0.5}）。
+     *
+     * <p>为什么只留这一个出口：这个式子原先在四处各写一遍（老通道写进方块的坐标、
+     * 自研引擎 {@code batch} 里的 {@code origin}、面板预览的球心、绑方块时「原点=准星方块」
+     * 发出的 {@code engine origin}），其中最后一处漏了 {@code +0.5}，钉完原点后预览与
+     * 写进方块的指令差半格 —— 不报错、不崩溃，只是位置对不齐。半格的偏差靠看是看不出来的，
+     * 所以这类式子必须只有一个来源。
+     */
+    private Vec3 blockOrigin() {
+        return new Vec3(this.boundPos.getX() + 0.5, this.boundPos.getY() + 1, this.boundPos.getZ() + 0.5);
     }
 
     /**
@@ -2075,9 +2225,13 @@ public final class EditorScreen extends Screen {
                 return;
             }
             BlockPos pos = hit.getBlockPos();
-            runCommand("particlex engine origin " + pos.getX() + " " + (pos.getY() + 1) + " " + pos.getZ());
-            ClientMessages.info("原点钉在 " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
-                    + "（中心取方块上方 1 格）");
+            // 必须是方块中心，不是方块角：batch 里写进方块的 origin 用的就是中心，
+            // 这里少 0.5 的话「钉完原点」和「绑方块铺」会差半格，而且都看不出来。
+            Vec3 origin = new Vec3(pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
+            runCommand("particlex engine origin " + trim(origin.x) + " " + trim(origin.y)
+                    + " " + trim(origin.z));
+            ClientMessages.info("原点钉在 " + trim(origin.x) + " " + trim(origin.y) + " " + trim(origin.z)
+                    + "（方块中心往上 1 格）");
         }).bounds(contentLeft(), y, obw, 18).build());
         this.addRenderableWidget(Button.builder(Component.literal("原点=玩家"), b -> {
             runCommand("particlex engine origin off");
@@ -2238,8 +2392,8 @@ public final class EditorScreen extends Screen {
      * <p>和自研引擎的 origin 对齐（方块上方 1 格），这样同一块方块换引擎时位置不跳。
      */
     private String blockOldPoint() {
-        return (this.boundPos.getX() + 0.5) + " " + (this.boundPos.getY() + 1 + this.oldPosY)
-                + " " + (this.boundPos.getZ() + 0.5);
+        Vec3 o = this.blockOrigin();
+        return trim(o.x) + " " + trim(o.y + this.oldPosY) + " " + trim(o.z);
     }
 
     private String leaseCommand() {
@@ -2526,8 +2680,8 @@ public final class EditorScreen extends Screen {
         // 命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
         // 从生成器方块进来时，原点就是那个方块 —— 参数存在方块上，效果也该长在方块那儿。
         if (this.boundPos != null) {
-            parts.add("origin " + (this.boundPos.getX() + 0.5) + " " + (this.boundPos.getY() + 1)
-                    + " " + (this.boundPos.getZ() + 0.5));
+            Vec3 o = this.blockOrigin();
+            parts.add("origin " + trim(o.x) + " " + trim(o.y) + " " + trim(o.z));
         } else {
             Vec3 fixed = ParticleLabCommand.originNow();
             if (fixed != null) {
@@ -2970,7 +3124,7 @@ public final class EditorScreen extends Screen {
         if (this.boundPos != null) {
             // 绑了方块：预览铺在方块上，和写进方块的指令（见 batchParts）用同一个原点。
             // 租约设的原点在它自己的作用域里已经还原了，不能再指望「上一次重铺留下的原点」。
-            center = new Vec3(this.boundPos.getX() + 0.5, this.boundPos.getY() + 1, this.boundPos.getZ() + 0.5);
+            center = this.blockOrigin();
         } else {
             center = ParticleLabCommand.panelCenter(radius);
         }
@@ -3077,6 +3231,7 @@ public final class EditorScreen extends Screen {
             pose.popMatrix();
         }
         this.drawSketch(g);
+        this.drawScrollbar(g);
 
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了。
         // 画在标题行右端：底栏上方那一带是内容区的尾巴，滑杆能排到那儿，提示会被压住。
@@ -3612,6 +3767,12 @@ public final class EditorScreen extends Screen {
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
+        // 与数值项同理：先认键、再判页，否则别的页上敲错键都会被报成「库页参数要在库页改」。
+        boolean known = isLibChoiceKey(ParameterShapes.params(screen.libIndex), key)
+                || isLibChoiceKey(ParameterShapes.allCommon(), key);
+        if (!known) {
+            return "库页没有选择项叫 " + key + "（数值项用 panel <名字> <值>）";
+        }
         String gate = notOnLibPage(screen);
         if (gate != null) {
             return gate;
@@ -3634,6 +3795,15 @@ public final class EditorScreen extends Screen {
     }
 
     /** 命中就写进去并返回回显，没命中返回 null。 */
+    private static boolean isLibChoiceKey(java.util.List<ParameterShapes.Param> params, String key) {
+        for (ParameterShapes.Param p : params) {
+            if (p.isChoice() && p.key().equalsIgnoreCase(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String applyLibChoice(ParameterShapes.Param p, String key, String value) {
         if (!p.key().equalsIgnoreCase(key) || !p.isChoice()) {
             return null;
@@ -3738,17 +3908,23 @@ public final class EditorScreen extends Screen {
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return null;
         }
-        String gate = notOnLibPage(screen);
-        if (gate != null) {
-            return gate;
-        }
         String bare = key.toLowerCase(java.util.Locale.ROOT);
         if (bare.startsWith("lib_")) {
             bare = bare.substring(4);
         }
-        String hit = screen.libNumHit(ParameterShapes.params(screen.libIndex), bare, value);
+        // 先认键、再判页：反过来的话，别的页上任何敲错的键都会被报成「库页参数要在库页改」，
+        // 把「这个参数不存在」这条真信息盖掉（查一个不存在的键时最误导）。
+        if (screen.libNumHit(ParameterShapes.params(screen.libIndex), bare, value, true) == null
+                && screen.libNumHit(ParameterShapes.allCommon(), bare, value, true) == null) {
+            return null;
+        }
+        String gate = notOnLibPage(screen);
+        if (gate != null) {
+            return gate;
+        }
+        String hit = screen.libNumHit(ParameterShapes.params(screen.libIndex), bare, value, false);
         if (hit == null) {
-            hit = screen.libNumHit(ParameterShapes.allCommon(), bare, value);
+            hit = screen.libNumHit(ParameterShapes.allCommon(), bare, value, false);
         }
         if (hit == null) {
             return null;
@@ -3759,10 +3935,19 @@ public final class EditorScreen extends Screen {
 
     /** 在一组参数里找同名的数值项写进去；没命中返回 null。 */
     private String libNumHit(java.util.List<ParameterShapes.Param> params, String key, double value) {
+        return libNumHit(params, key, value, false);
+    }
+
+    /** @param probeOnly 只判断键在不在，不写值（给「先认键、再判页」用） */
+    private String libNumHit(java.util.List<ParameterShapes.Param> params, String key, double value,
+                             boolean probeOnly) {
         for (ParameterShapes.Param p : params) {
             // 参数键是 camelCase（bobAmp、waveLen），手敲时不该逼人记大小写
             if (!p.key().equalsIgnoreCase(key) || p.isChoice() || isColorParam(p)) {
                 continue;
+            }
+            if (probeOnly) {
+                return p.key();
             }
             this.libNums.put(libKey(p), value);
             return p.label() + " = " + String.format(java.util.Locale.ROOT, "%.2f", value);
