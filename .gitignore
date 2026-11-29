@@ -6,6 +6,7 @@ node_modules/
 # 运行时/临时
 .tmp/
 .dsh-pilot/
+.dsh-vision-router/
 
 # 下载的大件二进制素材：全部可从 URL 重新取，仓库里只留解出来的文本
 _research/tools/*.jar
