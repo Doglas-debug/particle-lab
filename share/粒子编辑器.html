@@ -9132,6 +9132,53 @@ void main() {
     }
     return files;
   }
+  function toPlaybackFunction(scene, options = {}) {
+    const loop = options.loop !== false;
+    const objective = options.objective || "pl_scene";
+    const holder = options.holder || "#frame";
+    const target = options.target || "@a";
+    const frames = /* @__PURE__ */ new Map();
+    for (const layer of scene.layers) {
+      if (layer.muted) continue;
+      for (const e of layer.events) {
+        const tick = Math.max(0, Math.trunc(Number(e.tick) || 0));
+        const command = String(e.command || "").replace(/^\/+/, "").trim();
+        if (!command) continue;
+        if (!frames.has(tick)) frames.set(tick, []);
+        frames.get(tick).push(command);
+      }
+    }
+    const ticks = [...frames.keys()].sort((a, b) => a - b);
+    const last = ticks.length ? ticks[ticks.length - 1] : 0;
+    const lines = [
+      "# \u573A\u666F\u56DE\u653E\uFF1A\u6574\u6BB5\u573A\u666F\u538B\u8FDB\u4E00\u4E2A\u51FD\u6570\uFF0C\u6BCF tick \u8C03\u4E00\u6B21\uFF0C\u7531\u8BB0\u5206\u677F\u5E27\u8BA1\u6570\u51B3\u5B9A\u8DD1\u54EA\u51E0\u5E27",
+      loop ? "# \u5FAA\u73AF\uFF1A\u653E\u5B8C\u6700\u540E\u4E00\u5E27\u56DE\u5230\u7B2C 0 \u5E27" : "# \u53EA\u64AD\u4E00\u6B21\uFF1A\u653E\u5B8C\u5C31\u505C\u5728\u6700\u540E\u4E00\u5E27",
+      "# \u9759\u97F3\u7684\u56FE\u5C42\u4E0D\u5BFC\u51FA\uFF08\u4E0E\u9884\u89C8\u4E00\u81F4\uFF09",
+      `# \u5E27\u8BA1\u6570\u5728\u8BB0\u5206\u677F ${objective} \u7684 ${holder} \u4E0A\uFF1B\u6362\u4E00\u6BB5\u573A\u666F\u5C31\u6362\u4E00\u4E2A objective \u540D`,
+      `# \u6BCF\u6761\u90FD\u8FC7 particlexs \u6865\uFF08\u76EE\u6807 ${target}\uFF09\uFF1Aparticlex \u662F\u5BA2\u6237\u7AEF\u6307\u4EE4\uFF0C`,
+      "# \u6570\u636E\u5305\u51FD\u6570\u8DD1\u5728\u670D\u52A1\u7AEF\uFF0C\u76F4\u63A5\u5199 particlex \u4F1A\u300C\u672A\u77E5\u6307\u4EE4\u300D\uFF1B\u6865\u8F6C\u5230\u6BCF\u4E2A\u5BA2\u6237\u7AEF\u540E\uFF0C",
+      "# `~ ~ ~` \u6309\u5404\u81EA\u7684\u73A9\u5BB6\u4F4D\u7F6E\u7B97\uFF0C\u6240\u4EE5\u8C01\u770B\u90FD\u5728\u81EA\u5DF1\u8EAB\u8FB9\u3002",
+      "",
+      `scoreboard objectives add ${objective} dummy`,
+      `scoreboard players add ${holder} ${objective} 0`
+    ];
+    for (const tick of ticks) {
+      lines.push("", `# tick ${tick}`);
+      for (const command of frames.get(tick)) {
+        lines.push(`execute if score ${holder} ${objective} matches ${tick} run particlexs run ${target} ${command}`);
+      }
+    }
+    lines.push("", "# \u63A8\u8FDB\u4E00\u5E27");
+    if (loop) {
+      lines.push(`scoreboard players add ${holder} ${objective} 1`);
+      lines.push(`# \u653E\u5B8C\u56DE\u5230\u7B2C 0 \u5E27\uFF1B\u4E0D\u60F3\u5FAA\u73AF\u5C31\u5220\u6389\u8FD9\u4E00\u884C`);
+      lines.push(`execute if score ${holder} ${objective} matches ${last + 1}.. run scoreboard players set ${holder} ${objective} 0`);
+    } else {
+      lines.push(`# \u8D70\u5230\u7B2C ${last} \u5E27\u4E4B\u540E\u8BA1\u6570\u505C\u4F4F\uFF08\u53D8\u6210 ${last + 1}\uFF0C\u4E0D\u518D\u547D\u4E2D\u4EFB\u4F55\u4E00\u5E27\uFF09`);
+      lines.push(`execute if score ${holder} ${objective} matches ..${last} run scoreboard players add ${holder} ${objective} 1`);
+    }
+    return { name: "playback.mcfunction", body: lines.join("\n") + "\n" };
+  }
   function safeFileName(name, fallback) {
     const base = String(name).replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^_+|_+$/g, "");
     return `${base || fallback}.mcfunction`;
@@ -9310,8 +9357,12 @@ void main() {
       this.setScene(sceneFromJSON(raw));
       this.onChange();
     }
-    exportMcfunctions() {
-      return toMcfunctions(this.scene);
+    /**
+     * 导出 mcfunction：每个图层一份（给人读、看分段），外加一份能真正按 tick 回放的
+     * `playback.mcfunction`（挂进 tick.json 就能跑，见 `toPlaybackFunction`）。
+     */
+    exportMcfunctions(options = {}) {
+      return [...toMcfunctions(this.scene), toPlaybackFunction(this.scene, options)];
     }
     // -------------------------------------------------------------------------
     // 渲染：左栏图层树
@@ -12897,7 +12948,7 @@ void main() {
       return;
     }
     for (const f of files) download(f.name, f.body, "text/plain");
-    addNotice(`\u5DF2\u5BFC\u51FA ${files.length} \u4E2A mcfunction\uFF08\u653E\u5728 datapacks/<\u5305>/data/<\u547D\u540D\u7A7A\u95F4>/functions/ \u4E0B\uFF09`, false);
+    addNotice(`\u5DF2\u5BFC\u51FA ${files.length} \u4E2A mcfunction\uFF08\u653E\u5230 datapacks/<\u5305>/data/<\u547D\u540D\u7A7A\u95F4>/function/ \u4E0B\uFF09\uFF1B\u771F\u6B63\u6309 tick \u56DE\u653E\u7684\u662F playback.mcfunction\uFF0C\u628A\u5B83\u6302\u8FDB tick.json \u5373\u53EF`, false);
   };
   $("tl-clear").onclick = () => {
     const n = sceneUI.getScene().layers.length;
