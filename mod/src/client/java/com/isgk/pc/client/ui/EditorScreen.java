@@ -491,7 +491,14 @@ public final class EditorScreen extends Screen {
     }
 
     private void saveUiState() {
+        // 静态缓存也要跟着更新：同一个进程里再开面板时 loadRememberedTab() 会直接返回缓存
+        // （rememberedTab >= 0 那条短路），不会重读文件 —— 只写文件的话，重开就回到开场那份默认值。
         rememberedTab = this.tab;
+        rememberedLibIndex = this.libIndex;
+        rememberedLibNums.clear();
+        rememberedLibNums.putAll(this.libNums);
+        rememberedLibStrs.clear();
+        rememberedLibStrs.putAll(this.libStrs);
         try {
             com.google.gson.JsonObject root = new com.google.gson.JsonObject();
             root.addProperty("tab", this.tab);
@@ -968,7 +975,7 @@ public final class EditorScreen extends Screen {
                 values.setNum(p.key(), libShapeNum(p));
             }
         }
-        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+        for (ParameterShapes.Param p : ParameterShapes.allCommon()) {
             if (isColorParam(p)) {
                 double[] c = libRgb(p);
                 values.setStr(p.key(), hexOf(c[0], c[1], c[2]));
@@ -1025,12 +1032,16 @@ public final class EditorScreen extends Screen {
         y += 11;
         y = libParams(x, y, w, ParameterShapes.commonParams(), true);
 
+        this.line(contentLeft(), y, "运动");
+        y += 11;
+        y = libParams(x, y, w, ParameterShapes.motionParams(), true);
+
         this.addRenderableWidget(Button.builder(Component.literal("参数回默认"), b -> {
             for (ParameterShapes.Param p : own) {
                 this.libNums.remove(libKey(p));
                 this.libStrs.remove(libKey(p));
             }
-            for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+            for (ParameterShapes.Param p : ParameterShapes.allCommon()) {
                 this.libNums.remove(libKey(p));
                 this.libStrs.remove(libKey(p));
             }
@@ -3477,6 +3488,8 @@ public final class EditorScreen extends Screen {
             return "形状编号要 0.." + (ParameterShapes.COUNT - 1) + "，现在是 " + index;
         }
         screen.libIndex = index;
+        // 换形状后参数项数完全变了，旧滚动量留在那儿会把新滑杆全推到折叠线以外
+        screen.scroll = 0;
         screen.rebuildWidgets();
         return "库页形状：" + ParameterShapes.name(index);
     }
@@ -3493,6 +3506,10 @@ public final class EditorScreen extends Screen {
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
+        String gate = notOnLibPage(screen);
+        if (gate != null) {
+            return gate;
+        }
         for (ParameterShapes.Param p : ParameterShapes.params(screen.libIndex)) {
             String hit = screen.applyLibChoice(p, key, value);
             if (hit != null) {
@@ -3500,7 +3517,7 @@ public final class EditorScreen extends Screen {
                 return hit;
             }
         }
-        for (ParameterShapes.Param p : ParameterShapes.commonParams()) {
+        for (ParameterShapes.Param p : ParameterShapes.allCommon()) {
             String hit = screen.applyLibChoice(p, key, value);
             if (hit != null) {
                 screen.rebuildWidgets();
@@ -3512,7 +3529,7 @@ public final class EditorScreen extends Screen {
 
     /** 命中就写进去并返回回显，没命中返回 null。 */
     private String applyLibChoice(ParameterShapes.Param p, String key, String value) {
-        if (!p.key().equals(key) || !p.isChoice()) {
+        if (!p.key().equalsIgnoreCase(key) || !p.isChoice()) {
             return null;
         }
         if (isColorParam(p)) {
@@ -3591,7 +3608,60 @@ public final class EditorScreen extends Screen {
             screen.applyCycle(key, index);
             return name + " = " + index;
         }
+        // 库页的滑杆滚出可视区会被 pruneOutOfBand 摘掉，按名字就找不到控件了。
+        // 退到「直接写状态」：验证脚本与无头入口都靠它，否则回显是假象。
+        String lib = setLibNumFromCommand(name, value);
+        if (lib != null) {
+            return lib;
+        }
         return "没有这个参数：" + name;
+    }
+
+    /** 库页参数只属于库页：在别的页上改它，控件不会重建，看起来就像没生效。 */
+    private static String notOnLibPage(EditorScreen screen) {
+        return screen.tab == TAB_LIB ? null : "库页参数要在「库」页上改（先 panel tab 8）。";
+    }
+
+    /**
+     * 无头入口：按参数键直接写库页的一个数值项，命中返回回显、没命中返回 {@code null}。
+     *
+     * <p>{@code lib_} 前缀可有可无 —— 面板里的控件 id 是 {@code lib_<key>}，手敲时两种都认。
+     */
+    public static String setLibNumFromCommand(String key, double value) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return null;
+        }
+        String gate = notOnLibPage(screen);
+        if (gate != null) {
+            return gate;
+        }
+        String bare = key.toLowerCase(java.util.Locale.ROOT);
+        if (bare.startsWith("lib_")) {
+            bare = bare.substring(4);
+        }
+        String hit = screen.libNumHit(ParameterShapes.params(screen.libIndex), bare, value);
+        if (hit == null) {
+            hit = screen.libNumHit(ParameterShapes.allCommon(), bare, value);
+        }
+        if (hit == null) {
+            return null;
+        }
+        screen.rebuildWidgets();
+        return hit;
+    }
+
+    /** 在一组参数里找同名的数值项写进去；没命中返回 null。 */
+    private String libNumHit(java.util.List<ParameterShapes.Param> params, String key, double value) {
+        for (ParameterShapes.Param p : params) {
+            // 参数键是 camelCase（bobAmp、waveLen），手敲时不该逼人记大小写
+            if (!p.key().equalsIgnoreCase(key) || p.isChoice() || isColorParam(p)) {
+                continue;
+            }
+            this.libNums.put(libKey(p), value);
+            return p.label() + " = " + String.format(java.util.Locale.ROOT, "%.2f", value);
+        }
+        return null;
     }
 
     /** 面板里当前所有可调参数的名字，供 {@code /particlex panel list} 回显。 */

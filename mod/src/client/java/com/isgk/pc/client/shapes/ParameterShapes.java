@@ -115,7 +115,7 @@ public final class ParameterShapes {
             "天蓝（默认）", "粉", "绿", "黄", "橙", "紫", "红", "白", }, 0);
     private static final Param P_ALPHA = num("alpha", "透明度", 0, 1, 0.05, 1);
     private static final Param P_AGE = num("age", "寿命", -1, 600, 20, -1);
-    private static final Param P_SPIN = num("spin", "自转", -0.3, 0.3, 0.005, 0);
+    private static final Param P_SPIN = num("spin", "每 tick 自转", -0.3, 0.3, 0.005, 0);
     private static final Param P_SPIN_AXIS = choice("spinAxis", "自转轴", new String[] {
         "shape", "x", "y", "z", }, new String[] {
         "跟随形状（默认）", "x 轴", "y 轴", "z 轴", }, 0);
@@ -127,6 +127,8 @@ public final class ParameterShapes {
     private static final Param P_FACING = num("facing", "朝向", -180, 180, 5, 0);
     private static final Param P_GLOW = num("glow", "流光", 0, 1, 0.05, 0);
     private static final Param P_GLOW_SPEED = num("glowSpeed", "流光速度", -0.5, 0.5, 0.01, 0.05);
+    /** 生长：每秒长出来的颗数。0 = 一次性铺完（默认）。>0 时整条换成 tick 家族。 */
+    private static final Param P_GROW = num("grow", "生长速度", 0, 1200, 20, 0);
     // 着色：让每颗自己算颜色。选非单色会换子命令（parameter → rgba-parameter），
     // 因为 rgba 家族的签名里没有 color 四个数字，颜色只能从表达式里的 cr/cg/cb 来。
     private static final Param P_TINT = choice("tint", "着色", new String[] {"none", "gradient", "rainbow"},
@@ -140,21 +142,73 @@ public final class ParameterShapes {
             new String[] {"首尾相接（默认）", "断开"}, 0);
     private static final Param P_TINT_ANIM = num("tintAnim", "色带流动", -0.3, 0.3, 0.01, 0);
 
-    private static final List<Param> COMMON = List.of(P_PARTICLE, P_COLOR, P_ALPHA, P_AGE, P_SPIN, P_SPIN_AXIS,
-            P_EDGE_LOCK, P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED,
-            P_TINT, P_COLOR2, P_TINT_SPREAD, P_TINT_LOOP, P_TINT_ANIM);
+    // ---------------------------------------------------------------- 运动参数
+    //
+    // 这一组全部走速度表达式：带 speedExpression 的粒子每 tick 是 pos += v，
+    // 所以任何周期性运动都能写成「此刻想要的速度」，不需要引擎再开动画通道。
+    // 默认全 0 —— 不动它们时，生成的指令与以前逐字节相同。
+
+    /** 混沌换向：旋转轴自己也在变。0 = 定轴自转（默认）。 */
+    private static final Param P_CHAOS_WOBBLE = num("chaosWobble", "换向幅度", 0, 1.5, 0.05, 0);
+    private static final Param P_CHAOS_SPEED = num("chaosSpeed", "换向快慢", 0.004, 0.08, 0.002, 0.028);
+    /** 胀缩：整团按出生半径等比缩放，与自转正交、保形。 */
+    private static final Param P_BREATH = num("breath", "胀缩幅度", 0, 0.5, 0.02, 0);
+    /** 弹性刚度：胀缩回拉的一阶跟随增益。 */
+    private static final Param P_STIFF = num("stiff", "弹性刚度", 0.02, 0.4, 0.01, 0.1);
+    private static final Param P_BOB_AMP = num("bobAmp", "上下摆幅", 0, 3, 0.05, 0);
+    private static final Param P_BOB_FREQ = num("bobFreq", "摆动快慢", 0.01, 0.3, 0.01, 0.05);
+    private static final Param P_RISE = num("rise", "整体上浮", -0.2, 0.2, 0.005, 0);
+    private static final Param P_DRIFT = num("drift", "整体平移 X", -0.2, 0.2, 0.005, 0);
+    private static final Param P_DRIFT_Z = num("driftZ", "整体平移 Z", -0.2, 0.2, 0.005, 0);
+    /** 径向散开：每 tick 沿出生方向往外推多少格。>0 且散开范围 >1 时改成有界胀缩。 */
+    private static final Param P_SPREAD = num("spread", "径向散开", 0, 0.2, 0.005, 0);
+    private static final Param P_SPREAD_RANGE = num("spreadRange", "散开范围", 0, 4, 0.1, 0);
+    private static final Param P_SPREAD_FREQ = num("spreadFreq", "胀缩节奏", 0.01, 0.2, 0.01, 0.05);
+    /** 爆发-聚拢：最远散开多少格（单侧振幅），简谐呼吸。 */
+    private static final Param P_BURST = num("burst", "爆发幅度", 0, 30, 1, 0);
+    private static final Param P_BURST_FREQ = num("burstFreq", "爆发节奏", 0.02, 0.2, 0.01, 0.07);
+    /** 散到最远时变淡的比例；只在爆发打开时有意义。 */
+    private static final Param P_BURST_FADE = num("burstFade", "散开变淡", 0, 1, 0.1, 0);
+    private static final Param P_WAVE_AMP = num("waveAmp", "正弦波幅", 0, 6, 0.25, 0);
+    private static final Param P_WAVE_LEN = num("waveLen", "波长", 1, 30, 0.5, 6);
+    private static final Param P_WAVE_SPEED = num("waveSpeed", "波速", 0, 0.4, 0.01, 0.12);
+    /** 相位沿哪根轴传播。 */
+    private static final Param P_WAVE_AXIS = choice("waveAxis", "传播方向", new String[] {"x", "y", "z"},
+            new String[] {"沿 X", "沿 Y", "沿 Z"}, 0);
+    /** 位移沿哪根轴：常驻「上下」。 */
+    private static final Param P_WAVE_DIR = choice("waveDir", "位移方向", new String[] {"x", "y", "z"},
+            new String[] {"沿 X", "上下", "沿 Z"}, 1);
+
+    private static final List<Param> COMMON = List.of(P_PARTICLE, P_COLOR, P_ALPHA, P_AGE,
+            P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED,
+            P_TINT, P_COLOR2, P_TINT_SPREAD, P_TINT_LOOP, P_TINT_ANIM, P_GROW);
+
+    /** 运动参数：顺序就是面板上的顺序。 */
+    private static final List<Param> MOTION = List.of(P_SPIN, P_SPIN_AXIS, P_EDGE_LOCK,
+            P_CHAOS_WOBBLE, P_CHAOS_SPEED, P_BREATH, P_STIFF, P_BOB_AMP, P_BOB_FREQ, P_RISE,
+            P_DRIFT, P_DRIFT_Z, P_SPREAD, P_SPREAD_RANGE, P_SPREAD_FREQ,
+            P_BURST, P_BURST_FREQ, P_BURST_FADE, P_WAVE_AMP, P_WAVE_LEN, P_WAVE_SPEED, P_WAVE_AXIS, P_WAVE_DIR);
+
+    /** 两组合起来（拼指令、找参数、回默认都要一份「全部通用参数」）。 */
+    private static final List<Param> ALL_COMMON = concat(COMMON, MOTION);
 
     private static final Map<String, Double> COMMON_NUM = new HashMap<>();
     private static final Map<String, String> COMMON_STR = new HashMap<>();
 
     static {
-        for (Param c : COMMON) {
+        for (Param c : ALL_COMMON) {
             if (c.isChoice()) {
                 COMMON_STR.put(c.key(), c.choiceValue((int) c.value()));
             } else {
                 COMMON_NUM.put(c.key(), c.value());
             }
         }
+    }
+
+    private static List<Param> concat(List<Param> a, List<Param> b) {
+        List<Param> out = new ArrayList<>(a);
+        out.addAll(b);
+        return out;
     }
 
     // ---------------------------------------------------------------- 十八个形状
@@ -362,9 +416,19 @@ public final class ParameterShapes {
         return PARAMS.get(shape);
     }
 
-    /** 通用参数（子集）。顺序就是面板上的顺序。 */
+    /** 通用参数（外观/着色）。顺序就是面板上的顺序。 */
     public static List<Param> commonParams() {
         return COMMON;
+    }
+
+    /** 运动参数（自转/混沌/摆动/散开/波）。 */
+    public static List<Param> motionParams() {
+        return MOTION;
+    }
+
+    /** 通用 + 运动：拼指令、按 key 找参数时用这份。 */
+    public static List<Param> allCommon() {
+        return ALL_COMMON;
     }
 
     /** 这个形状的通用参数默认值，没有特别指定时用通用默认值。 */
@@ -621,12 +685,40 @@ public final class ParameterShapes {
         String expr = post.isEmpty() ? body.expr : body.expr + ";" + post;
         // 着色不是加参数而是换子命令：rgba 家族的签名里没有 color 四个数字
         boolean tint = tintActive(p);
-        String cmdKind = tint ? (polar ? "rgba-polar-parameter" : "rgba-parameter") : body.kind;
+        // 生长：每秒几颗换成 tick 家族的 cpt（每 tick 几颗），两者差 20 倍；cpt 至少 1，
+        // 0 会让 tick 家族一颗都不生成。conditional 没有 tick 变体，保持原样。
+        int growCpt = growCptPerTick(p);
+        boolean grow = growCpt > 0;
+        String cmdKind;
+        if (grow) {
+            cmdKind = tint
+                    ? (polar ? "rgba-tick-polar-parameter" : "rgba-tick-parameter")
+                    : (polar ? "tick-polar-parameter" : "tick-parameter");
+        } else {
+            cmdKind = tint ? (polar ? "rgba-polar-parameter" : "rgba-parameter") : body.kind;
+        }
         String colorLead = tint ? "" : color + " ";
         String fullExpr = joinExpression(expr, tintLines(p));
         return "particlex " + cmdKind + " " + p.s("particle") + " " + pos + " " + colorLead + "0 0 0 0 1 \""
-                + fullExpr + "\" " + fmt(body.step) + " " + ShapeText.num(p.n("age")) + " " + speed + " 1.0 "
+                + fullExpr + "\" " + fmt(body.step) + " "
+                + (grow ? growCpt + " " : "")
+                + ShapeText.num(p.n("age")) + " " + speed + " 1.0 "
                 + groupArg(group);
+    }
+
+    /** 生长速度（颗/秒）；没设或 ≤0 就是 0。 */
+    private static double growRate(P p) {
+        Double v = p.find("grow");
+        return v != null && v > 0 ? v : 0;
+    }
+
+    /** 每秒几颗 → 每 tick 几颗（20 tick/秒），至少 1；不生长返回 0。 */
+    private static int growCptPerTick(P p) {
+        double perSec = growRate(p);
+        if (perSec <= 0) {
+            return 0;
+        }
+        return Math.max(1, (int) Math.round(perSec / 20.0));
     }
 
     /** {@code p.radius || p.half || p.width}：头一个「有这个参数且不是 0」的值。 */
@@ -671,19 +763,55 @@ public final class ParameterShapes {
     }
 
     /**
-     * 速度表达式（子集：只有自转，外加形状自己给的整段）。
+     * 速度表达式：自转 / 混沌换向+胀缩 / 上下摆 / 平移上浮 / 径向散开 / 爆发 / 正弦波 / 色带流动。
      *
-     * <p>静止时是 {@code vx=0;vz=0;vy=0}；一个运动开关都没开时返回 {@code "null"} ——
-     * 那表示「不接管速度、走原版 tick」，和「接管但位移为 0」在画面上不一样，不能混。
+     * <p>顺序不能乱：自转和摆动都会改写 vx/vy/vz，整团平移必须最后加 —— 反过来写会让
+     * 平移量被自转公式当成「相对中心的偏移」再转一次，图案一边平移一边被拧成螺旋。
+     *
+     * <p>一个运动开关都没开时返回 {@code "null"}：那表示「不接管速度、走原版 tick」，
+     * 和「接管但位移为 0」在画面上不一样（原版 tick 带摩擦和重力），不能混。
      */
     private static String speedExpression(P p, double edgeR, String override) {
         List<String> parts = new ArrayList<>();
         boolean writesVy = false;
-        double spin = p.n("spin");
+        boolean chaos = chaosActive(p);
+        boolean moving = override != null || chaos || truthy(p.n("spin"));
+
         if (override != null) {
+            // 形状自己给了速度式（银河卷入的旋臂内流）：通用自转不参与，两套自转
+            // 同时写 vx 只会互相覆盖；混沌仍叠上去，用叠加模式。
             parts.add(override);
-        } else if (truthy(spin)) {
-            Spin rot = spinRotationLines(p, edgeR, spin);
+            if (chaos) {
+                parts.addAll(chaosExpression(p, edgeR, true));
+            }
+        } else if (chaos) {
+            parts.addAll(chaosExpression(p, edgeR, false));
+        } else if (truthy(p.n("spin"))) {
+            double spin = p.n("spin");
+            // 自转读局部坐标：整团平移出去之后，绕世界原点转等于把图案甩到
+            // 半径≈平移量的大圆上（质心被卷成螺旋、不跟着 drift 走）。
+            String[] tr = translationOf(p);
+            String px = "x";
+            String py = "y";
+            String pz = "z";
+            if (tr[0] != null || tr[1] != null || tr[2] != null) {
+                if (tr[0] != null) {
+                    parts.add("tx=" + tr[0]);
+                }
+                if (tr[1] != null) {
+                    parts.add("ty=" + tr[1]);
+                }
+                if (tr[2] != null) {
+                    parts.add("tz=" + tr[2]);
+                }
+                parts.add(tr[0] != null ? "lx=x-tx" : "lx=x");
+                parts.add(tr[1] != null ? "ly=y-ty" : "ly=y");
+                parts.add(tr[2] != null ? "lz=z-tz" : "lz=z");
+                px = "lx";
+                py = "ly";
+                pz = "lz";
+            }
+            Spin rot = spinRotationLines(p, edgeR, spin, px, py, pz);
             parts.addAll(rot.setup);
             parts.addAll(rot.spin);
             writesVy = rot.writesVy;
@@ -691,16 +819,286 @@ public final class ParameterShapes {
             parts.add("vx=0");
             parts.add("vz=0");
         }
-        // writesVy 时 vy 由旋转本身给出（斜轴转、立着的形状），不能再补一句 0；
-        // 形状给了自己的速度式时同样不补。
-        if (override == null && !writesVy) {
+
+        double bobAmp = p.n("bobAmp");
+        double rise = p.n("rise");
+        if (truthy(bobAmp)) {
+            moving = true;
+            double w = p.n("bobFreq");
+            // 一阶跟随对正弦输入的稳态幅度只有 A/sqrt(1+(w/g)²)，生成时先补偿掉
+            double g = 0.12;
+            // 差分式的三种情形（见 docs/造型库.md）：混沌/自定义速度式下 vy 已被写过，
+            // 反馈式里 (y-dy) 混进了旋转与胀缩的位移；同时开 rise 时一阶跟随会把上升
+            // 速度完全抵消（数学必然）。这两种情况改成「本 tick 该平移多少」的差分。
+            boolean stacked = chaos || override != null || truthy(rise);
+            String line = stacked
+                    ? fmt(bobAmp) + "*(sin(t*" + fmt(w) + ")-sin((t-1)*" + fmt(w) + "))"
+                    : "(" + fmt(bobAmp * Math.sqrt(1 + (p.n("bobFreq") / g) * (p.n("bobFreq") / g)))
+                            + "*sin(t*" + fmt(w) + ")-(y-dy))*" + fmt(g);
+            // 混沌/自定义速度式下 vy 已经是位移量，必须叠加；只有 rise 时可以直接赋值
+            parts.add((chaos || override != null) ? "vy=vy+" + line : "vy=" + line);
+        } else if (!chaos && override == null && !writesVy) {
+            // writesVy 时 vy 由旋转本身给出（斜轴转、立着的形状），不能再补一句 0
             parts.add("vy=0");
         }
-        boolean moving = override != null || truthy(spin);
+
+        double drift = p.n("drift");
+        double driftZ = p.n("driftZ");
+        if (truthy(drift)) {
+            moving = true;
+            parts.add("vx=vx+" + fmt(drift));
+        }
+        if (truthy(driftZ)) {
+            moving = true;
+            parts.add("vz=vz+" + fmt(driftZ));
+        }
+        if (truthy(rise)) {
+            moving = true;
+            parts.add("vy=vy+" + fmt(rise));
+        }
+
+        double spread = p.n("spread");
+        double burst = p.n("burst");
+        if (truthy(spread) || truthy(burst)) {
+            moving = true;
+            // 方向取**出生偏移** dx/dy/dz：按当前位置 x/|x| 推会让速度与位置互相反馈，
+            // 实测 400 tick 半径从 3 涨到 1982。出生方向是常数向量，累加出的是稳定振荡。
+            parts.add("gr=sqrt(dx*dx+dy*dy+dz*dz)");
+            parts.add("gr=max(gr,0.0001)");
+            if (truthy(spread)) {
+                double range = p.n("spreadRange");
+                if (range > 1) {
+                    // 有界：朝目标半径一阶跟随，目标在 gr 与 gr*range 之间往返。
+                    // 必须沿**当前**半径方向拉 —— 沿出生方向时自转会把跟随力拧出切向分量，
+                    // 与自转共振（实测 900 tick 半径涨到 3.6e19）。
+                    double sf = p.n("spreadFreq");
+                    double w = sf > 0 ? sf : 0.05;
+                    double k = Math.min(Math.max(spread, 0.02), 0.6);
+                    parts.add("kk=0.5-0.5*cos(t*" + fmt(w) + ")");
+                    parts.add("tr=gr*(1+" + fmt(range - 1) + "*kk)");
+                    parts.add("cr2=max(sqrt(x*x+y*y+z*z),0.0001)");
+                    parts.add("er=tr-cr2");
+                    parts.add("vx=vx+x/cr2*er*" + fmt(k));
+                    parts.add("vy=vy+y/cr2*er*" + fmt(k));
+                    parts.add("vz=vz+z/cr2*er*" + fmt(k));
+                } else {
+                    parts.add("vx=vx+dx/gr*" + fmt(spread));
+                    parts.add("vy=vy+dy/gr*" + fmt(spread));
+                    parts.add("vz=vz+dz/gr*" + fmt(spread));
+                }
+            }
+            if (truthy(burst)) {
+                // 简谐力：积分一次就是位置 burst/2*(1-cos(wt)) —— 从 0 出发、峰值 burst、
+                // 一个周期回 0。把 w 写进系数，burst 才真的是「最远散开多少格」。
+                double bf = p.n("burstFreq");
+                double w = bf > 0 ? bf : 0.07;
+                parts.add("bw=" + fmt(burst * w / 2) + "/gr*sin(t*" + fmt(w) + ")");
+                parts.add("vx=vx+dx*bw");
+                parts.add("vy=vy+dy*bw");
+                parts.add("vz=vz+dz*bw");
+                double fade = p.n("burstFade");
+                if (fade > 0) {
+                    // 按爆发进度（不是半径比）压 alpha：散开是无界的，按半径比会涨到
+                    // 几十倍，把整团连同底噪一起压到下限。
+                    parts.add("pr=1-(0.5-0.5*cos(t*" + fmt(w) + "))");
+                    parts.add("alpha=max(1-" + fmt(Math.min(fade, 1) * 0.85) + "*pr,0.25)");
+                }
+            }
+        }
+
+        double waveAmp = p.n("waveAmp");
+        if (truthy(waveAmp)) {
+            moving = true;
+            // 相位场：每个粒子按自己的位置算相位，位移沿 waveDir、相位沿 waveAxis 传播。
+            // 差分式（本 tick 与上一 tick 的相位正弦差），累加后正好是 −cos 型波。
+            double len = p.n("waveLen") > 0 ? p.n("waveLen") : 6;
+            double spd = p.n("waveSpeed");
+            String axis = p.s("waveAxis");
+            String dir = p.s("waveDir");
+            parts.add("wp=" + fmt(6.283185306 / len) + "*" + axis + "-t*" + fmt(spd));
+            parts.add("wv=" + fmt(waveAmp / 2) + "*(sin(wp)-sin(wp-" + fmt(spd) + "))");
+            parts.add("v" + dir + "=v" + dir + "+wv");
+        }
+
+        double tintAnim = p.n("tintAnim");
+        if (tintActive(p) && truthy(tintAnim)) {
+            moving = true;
+            // 色带流动必须写在速度式里：生成阶段的表达式只在铺点那一刻跑一次，
+            // 写在那里面的自定义变量不会保留到速度阶段。相位用位置推导。
+            double k = p.n("tintSpread") > 0 ? p.n("tintSpread") : 1;
+            parts.add("kph=" + fmt(1.2 * k) + "*(x+0.7*y+z)+t*" + fmt(tintAnim));
+            if ("gradient".equals(p.s("tint"))) {
+                double[] c1 = ShapeText.rgb(p.s("color"));
+                double[] c2 = ShapeText.rgb(p.s("color2"));
+                parts.add("mix=0.5+0.5*sin(kph)");
+                parts.add("cr=" + linearTerm(c1[0], c2[0] - c1[0], "mix"));
+                parts.add("cg=" + linearTerm(c1[1], c2[1] - c1[1], "mix"));
+                parts.add("cb=" + linearTerm(c1[2], c2[2] - c1[2], "mix"));
+            } else {
+                parts.add("cr=0.5+0.5*sin(kph)");
+                parts.add("cg=0.5+0.5*sin(kph+2.0944)");
+                parts.add("cb=0.5+0.5*sin(kph+4.1888)");
+            }
+        }
+
         if (!moving) {
             return "\"null\"";
         }
         return "\"" + String.join(";", parts) + "\"";
+    }
+
+    /** 有没有「混沌」这一层：换向或胀缩任一打开。 */
+    private static boolean chaosActive(P p) {
+        return p.n("chaosWobble") > 0 || p.n("breath") > 0;
+    }
+
+    /**
+     * 整团平移量（tx/ty/tz 的表达式），没有动的项是 {@code null}。
+     *
+     * <p>自转与胀缩都要先扣掉它、读局部坐标：整团被平移出去之后，绕世界原点的旋转
+     * 与「离世界原点多远」的半径都会把图案甩开、塌成一点。
+     */
+    private static String[] translationOf(P p) {
+        StringBuilder tx = new StringBuilder();
+        StringBuilder ty = new StringBuilder();
+        StringBuilder tz = new StringBuilder();
+        double drift = p.n("drift");
+        double driftZ = p.n("driftZ");
+        double rise = p.n("rise");
+        double bobAmp = p.n("bobAmp");
+        if (truthy(drift)) {
+            join(tx, fmt(drift) + "*t");
+        }
+        if (truthy(driftZ)) {
+            join(tz, fmt(driftZ) + "*t");
+        }
+        if (truthy(rise)) {
+            join(ty, fmt(rise) + "*t");
+        }
+        if (truthy(bobAmp)) {
+            join(ty, fmt(bobAmp) + "*sin(t*" + fmt(p.n("bobFreq")) + ")");
+        }
+        return new String[] {emptyToNull(tx), emptyToNull(ty), emptyToNull(tz)};
+    }
+
+    private static void join(StringBuilder sb, String term) {
+        if (sb.length() > 0) {
+            sb.append('+');
+        }
+        sb.append(term);
+    }
+
+    private static String emptyToNull(StringBuilder sb) {
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /**
+     * 混沌：旋转轴每 tick 都在变，外加一层按出生半径等比的弹性胀缩。
+     *
+     * <p>{@code additive} 为真时叠在已有速度上（形状自带运动体系时用），
+     * 否则整套速度由这里给出。
+     *
+     * <p>只开胀缩（换向幅度 0）时不走旋转：轴恒为世界 y，Rodrigues 退化，
+     * 直接写成平面旋转，省掉十几条恒等于常数的语句。
+     */
+    private static List<String> chaosExpression(P p, double radius, boolean additive) {
+        double s = Math.max(p.n("chaosSpeed"), 1e-4);
+        double wDepth = 2.4 * p.n("chaosWobble");
+        double wAmp = 0.04 * p.n("chaosWobble");
+        double base = p.n("spin");
+        double b1 = s * 2.15;
+        double b2 = s * 3.35;
+        double k = p.n("stiff");
+        boolean wobble = p.n("chaosWobble") > 0;
+        List<String> out = new ArrayList<>();
+
+        String[] tr = translationOf(p);
+        boolean local = tr[0] != null || tr[1] != null || tr[2] != null;
+        if (local) {
+            if (tr[0] != null) {
+                out.add("tx=" + tr[0]);
+            }
+            if (tr[1] != null) {
+                out.add("ty=" + tr[1]);
+            }
+            if (tr[2] != null) {
+                out.add("tz=" + tr[2]);
+            }
+            out.add(tr[0] != null ? "lx=x-tx" : "lx=x");
+            out.add(tr[1] != null ? "ly=y-ty" : "ly=y");
+            out.add(tr[2] != null ? "lz=z-tz" : "lz=z");
+        }
+        String px = local ? "lx" : "x";
+        String py = local ? "ly" : "y";
+        String pz = local ? "lz" : "z";
+
+        if (wobble) {
+            // 三条不同频率的正弦，各自再被一条慢正弦调制
+            out.add("a1=sin(t*" + fmt(s * 1.065) + "+" + fmt(wDepth) + "*sin(t*" + fmt(s * 0.33) + "+0.7))");
+            out.add("a2=sin(t*" + fmt(s * 0.895) + "+" + fmt(wDepth) + "*sin(t*" + fmt(s * 0.25) + "+2.2))");
+            out.add("a3=sin(t*" + fmt(s * 1.255) + "+" + fmt(wDepth) + "*sin(t*" + fmt(s * 0.30) + "+4.1))");
+            // 先加固定偏置再归一化：三个分量同时接近 0 时模长仍有下界 0.64，
+            // 不会除出一个不是单位向量的「轴」（那样 Rodrigues 就不再是旋转）
+            out.add("ax=a1*abs(a1)+0.35");
+            out.add("ay=a2*abs(a2)+0.39");
+            out.add("az=a3*abs(a3)+0.37");
+            out.add("al=sqrt(ax*ax+ay*ay+az*az)");
+            out.add("ax=ax/al");
+            out.add("ay=ay/al");
+            out.add("az=az/al");
+        }
+        out.add(wobble
+                ? "w=" + fmt(base) + "+" + fmt(wAmp) + "*(0.5+0.5*sin(t*" + fmt(s * 0.455) + "+1.3))"
+                : "w=" + fmt(base));
+
+        double edgeLock = p.n("edgeLock");
+        if (truthy(edgeLock)) {
+            // 边缘静止固定按**世界 y 轴的垂直距离**算：混沌模式的轴每 tick 都在变，
+            // 「到旋转轴的垂直距离」没有稳态，衰减口径会变成抖动
+            out.add("ea=sqrt(" + px + "*" + px + "+" + pz + "*" + pz + ")");
+            out.add("g=max(min((1-ea/" + fmt(radius) + ")/" + fmt(edgeLock) + ",1),0)");
+            out.add("w=w*g");
+        }
+
+        if (wobble) {
+            out.add("n=sqrt(1+w*w)");
+            out.add("ct=1/n");
+            out.add("st=w*ct");
+            out.add("crx=ay*" + pz + "-az*" + py);
+            out.add("cry=az*" + px + "-ax*" + pz);
+            out.add("crz=ax*" + py + "-ay*" + px);
+            out.add("dp=ax*" + px + "+ay*" + py + "+az*" + pz);
+            out.add("rx=" + px + "*ct+crx*st+ax*dp*(1-ct)");
+            out.add("ry=" + py + "*ct+cry*st+ay*dp*(1-ct)");
+            out.add("rz=" + pz + "*ct+crz*st+az*dp*(1-ct)");
+        } else if (truthy(base)) {
+            out.add("n=sqrt(1+w*w)");
+            out.add("ct=1/n");
+            out.add("st=w*ct");
+            out.add("rx=" + px + "*ct-" + pz + "*st");
+            out.add("ry=" + py);
+            out.add("rz=" + pz + "*ct+" + px + "*st");
+        }
+        boolean identity = !wobble && !truthy(base);
+
+        out.add("rr=max(sqrt(" + px + "*" + px + "+" + py + "*" + py + "+" + pz + "*" + pz + "),0.001)");
+        // 胀缩基准用**出生半径**：ddis 只在极坐标形状里有值，用它当基准会把
+        // 直角坐标形状一开混沌就拽成一点
+        out.add("br=max(sqrt(dx*dx+dy*dy+dz*dz),0.001)");
+        out.add("sr=1+" + fmt(p.n("breath")) + "*(0.65*sin(t*" + fmt(b1) + ")+0.35*sin(t*" + fmt(b2) + "+1.9))");
+        // 一阶跟随，等效于临界阻尼附近的弹簧；夹在 ±br/2 防过冲飞出
+        out.add("vr=max(min((br*sr-rr)*" + fmt(k) + ",br*0.5),-br*0.5)");
+
+        String[] axis = {px, py, pz};
+        String[] rot = {"rx", "ry", "rz"};
+        String[] vel = {"vx", "vy", "vz"};
+        for (int i = 0; i < 3; i++) {
+            String body = identity
+                    ? axis[i] + "/rr*vr"
+                    : "((" + rot[i] + "-" + axis[i] + ")+" + axis[i] + "/rr*vr)";
+            out.add(vel[i] + "=" + (additive ? vel[i] + "+" : "") + body);
+        }
+        return out;
     }
 
     static final class Spin {
@@ -723,9 +1121,11 @@ public final class ParameterShapes {
      * （JS 是复制一份参数对象、改掉 spin 再传）。
      */
     static Spin spinRotationLines(P p, double edgeR, double spinValue) {
-        String x = "x";
-        String y = "y";
-        String z = "z";
+        return spinRotationLines(p, edgeR, spinValue, "x", "y", "z");
+    }
+
+    /** 同上，但几何读数取给定的坐标名 —— 整团被平移时传 {@code lx/ly/lz}，绕局部中心转。 */
+    static Spin spinRotationLines(P p, double edgeR, double spinValue, String x, String y, String z) {
         String mode = p.s("spinAxis");
         double[] orient = orientOf(p);
         // 'shape' 且没倾斜时，法线就是世界 y，走最早的写法
