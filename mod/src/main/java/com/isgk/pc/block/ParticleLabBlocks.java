@@ -45,9 +45,16 @@ public final class ParticleLabBlocks {
     public static final ResourceKey<Block> BLOCK_KEY = ResourceKey.create(Registries.BLOCK, ID);
     public static final ResourceKey<Item> ITEM_KEY = ResourceKey.create(Registries.ITEM, ID);
 
-    /** 方块本体。不遮光（{@code noOcclusion}）：它是个小装置，压在别的方块边上不该切掉邻居的面。 */
+    /**
+     * 方块本体。不遮光（{@code noOcclusion}）：它是个小装置，压在别的方块边上不该切掉邻居的面。
+     *
+     * <p>自发光 14 级（末地烛是 14，荧石是 15）：这一版把它当<b>光源方块</b>用 ——
+     * 贴图再亮也只是被环境光乘一遍，只有亮度等级才真的往外发光，暗处才看得见它，
+     * 也才能当灯用。低等级（试过 3）在无光的屋子里几乎看不出区别。
+     */
     public static final ParticleBlock PARTICLE_BLOCK = new ParticleBlock(
-            BlockBehaviour.Properties.of().setId(BLOCK_KEY).strength(1.5f).noOcclusion());
+            BlockBehaviour.Properties.of().setId(BLOCK_KEY).strength(1.5f).noOcclusion()
+                    .lightLevel(state -> 14));
 
     public static final BlockEntityType<ParticleBlockEntity> PARTICLE_BLOCK_ENTITY =
             new BlockEntityType<>(ParticleBlockEntity::new, Set.of(PARTICLE_BLOCK));
