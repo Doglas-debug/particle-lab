@@ -1662,26 +1662,33 @@ public final class ParticleLabCommand {
     private static boolean quiet = false;
 
     private static final String[][] RECIPES = {
-            {"orbit", "环带绕着圈走（位置偏移模式）",
-                    "clear", "expr mode offset", "expr 0.05 x=cos(t*0.15)*4;z=sin(t*0.15)*4",
-                    "ring 400 1.5", "spin 20"},
-            {"galaxy", "星云自转 + 四维转速",
-                    "clear", "expr clear", "nebula 1200 2", "spin 12", "rot4d 60", "color 0.6"},
-            {"fountain", "喷泉：重力 + 几乎不减速",
-                    "clear", "expr clear", "gravity 0.12", "drag 0.995", "ring 400 1.2"},
-            {"breathe", "球壳呼吸（三轴等比）",
-                    "clear", "expr clear", "spawn 600 0 1.5", "breathe 25", "spin 18"},
-            {"tunnel", "线框环面 + 沿 Z 摆动",
-                    "clear", "expr mode offset", "expr 0.05 z=sin(t*0.2)*1.5",
-                    "prim torus 800 1.2", "spin 60"},
-            {"text", "（静态为主）把两个字铺成粒子并轻轻呼吸",
-                    "clear", "expr clear", "text \"粒子\" 1 4", "breathe 12", "wave 0.05 0.1"},
-            {"heartimg", "（静态）把心形图立成一面墙再呼吸",
-                    "clear", "expr clear", "orient 0 0 1", "image heart16.png 1 2", "breathe 18"},
-            {"rain", "粒子雨：下落 + 生命结束后自己再来一批",
-                    "clear", "expr clear", "gravity 0.09", "life 100 10 30 0.4", "spawn 500 0 2"},
-            {"sweep", "星形高速自转 + 拖尾",
-                    "clear", "expr clear", "star 900 1.2", "spin 180", "trail 6", "color 0.15"},
+            {"orbit", "环带一边翻滚一边绕圈",
+                    "clear", "expr mode offset", "expr 0.05 x=cos(t*0.15)*5;z=sin(t*0.15)*5",
+                    "ring 600 1.3", "spin 45", "axis 1 0 0", "trail 4", "color 0.55"},
+            {"galaxy", "星云慢转，波纹从里往外荡",
+                    "clear", "expr clear", "nebula 700 1.4", "spin 12", "rot4d 55",
+                    "pulse 12 2", "pulsewave 1", "color 0.62"},
+            {"fountain", "整团往上冲，靠重力落回来",
+                    "clear", "expr mode delta", "expr 0.08 vy=max(0.25,2.6-0.32*dis)",
+                    "gravity 0.18", "drag 0.995", "spawn 500 0 1.4",
+                    "life 80 6 30 0.55"},
+            {"breathe", "球壳一涨一缩，波纹从中间荡开",
+                    "clear", "expr clear", "spawn 700 0 1.5", "pulse 26 2.2",
+                    "pulsewave 1", "color 0.5"},
+            {"tunnel", "线框环面高速转 + 前后摆动",
+                    "clear", "expr mode offset", "expr 0.05 z=sin(t*0.25)*1.6",
+                    "prim torus 800 1.2", "spin 120", "axis 0 0 1", "trail 3"},
+            {"text", "把两个字铺成粒子，轻轻呼吸",
+                    "clear", "expr clear", "text \"粒子\" 1 4", "breathe 12", "glow 1", "color 0.5"},
+            {"heartimg", "心形图立成一面墙再呼吸",
+                    "clear", "expr clear", "orient 0 0 1", "image heart16.png 1 2",
+                    "breathe 16", "glow 1"},
+            {"rain", "一层粒子往下沉，落到底之前淡出",
+                    "clear", "expr clear", "spawn 500 2 1.3", "gravity 0.09",
+                    "life 90 8 30 0.4", "color 0.55"},
+            {"sweep", "星形高速自转 + 拖影 + 左右扫",
+                    "clear", "expr mode offset", "expr 0.05 x=sin(t*0.12)*6",
+                    "star 900 1.2", "spin 150", "trail 4", "color 0.2"},
     };
 
     private static int listRecipes() {
@@ -1775,7 +1782,7 @@ public final class ParticleLabCommand {
             {"orient", "orient [x] [y] [z] | reset  平面图形朝哪（法线；reset=跟随视线）"},
             {"spin", "spin <degPerSec>  自转速度"},
             {"color", "color <hue> [saturation]  整体色调"},
-            {"forces", "forces  当前力场一览"},
+            {"forces", "forces clear|check  清空力场 / 力场自检"},
             {"life", "life <ticks> [fadeIn] [fadeOut] [endScale]  生命周期"},
             {"rot4d", "rot4d <percent>  四维转速（100 = 原速）"},
             {"expr", "expr <step> <表达式> | expr mode <delta|offset|world> | expr clear"},
@@ -2373,10 +2380,13 @@ public final class ParticleLabCommand {
         }
         mc.player.setXRot(0.0f);
         mc.player.setOldPosAndRot();
-        double distance = radius * 3.2;
+        // 取景距离从 3.2R 收到 2.5R、抬高从 0.9R 降到 0.5R：原来的取景把东西放到二十多格
+        // 外的半空里，铺出来的效果在屏幕上只占中间一小块。2.5R 仍站在球壳外面，
+        // 前后距离差不会大到糊成一片。
+        double distance = radius * 2.5;
         return mc.player.getEyePosition()
                 .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 0.90, 0.0);
+                .add(0.0, radius * 0.50, 0.0);
     }
 
     /**

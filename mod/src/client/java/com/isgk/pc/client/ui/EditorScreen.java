@@ -1796,6 +1796,15 @@ public final class EditorScreen extends Screen {
                     rebuildWidgets();
                 });
 
+        // 这一页以前只有控件没有用法，用户的原话是「表达式的作用我不清楚怎么用」。
+        y += 2;
+        line(contentLeft(), y, "怎么写：先选上面的模式，再写式子，最后按「应用表达式」");
+        y += 12;
+        line(contentLeft(), y, "例：位置偏移 + x=cos(t*0.1)*3;z=sin(t*0.1)*3 绕圈走");
+        y += 12;
+        line(contentLeft(), y, "点完立刻作用到在场粒子，不用重铺；场上空了先按底栏「铺」");
+        y += 14;
+
         slider(x, y, w, "step", "步长", 0.001, 1.0, this.params.expressionStep,
                 v -> String.format("%.4f", v),
                 v -> {
@@ -1824,8 +1833,10 @@ public final class EditorScreen extends Screen {
                 i -> runInOwnGroup("particlex engine reset"));
         y += 2;
         line(chipX, y, "每套都先清预览组再铺，上一套的力场不会带进这一套。");
-        y += 13;
+        y += 12;
         line(chipX, y, "九套都在自研引擎里，与「轨迹」页的老通道无关。");
+        y += 12;
+        line(chipX, y, "点第二颗会覆盖第一颗，不是叠一层。「重置整组状态」回到默认。");
     }
 
     /**
@@ -1878,6 +1889,11 @@ public final class EditorScreen extends Screen {
             line(chipX, y, "按表单重拼再写进去：坐标钉在方块上，不用框里手改的 ~。");
             y += 13;
         }
+        // 同样：这一页以前只列控件，不写它和「造型」页的区别、也不写先后顺序。
+        line(chipX, y, "三步：选下面媒体与粒子 → 按「发送」看效果 → 满意再写进方块");
+        y += 12;
+        line(chipX, y, "这一页出的是老通道粒子，和「造型」页的引擎不是一套");
+        y += 15;
 
         // 产出在最上面：所有控件都只是往这一行里拼字，拼完仍然可以手改、仍然可以存进方块
         this.oldBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal("老通道命令"));
