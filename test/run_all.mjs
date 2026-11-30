@@ -1,6 +1,6 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 十四道关，从便宜到贵：
+// 十四道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
 //   0. 分支冒烟——38 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
@@ -15,14 +15,18 @@
 //  11. ColorBlock 形状对拍——web/shapes.js 与 Java 的 ParameterShapes 参数表与指令逐字一致
 //  12. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
 //  13. 十万条随机表达式——差分对拍的放大版，验收标准之一
+//  14. 实机对拍（`--live` 才跑）——连正在跑的客户端，断言面板九页不压盖、环带共面、
+//      生成中心偏移生效、引擎颗数口径一致。没开游戏时那道关自己跳过、不算失败。
 //
 // 第 11~13 关要 spawn JVM，慢；日常改代码只跑 0~10（`node test/run_all.mjs --quick`）。
+// 实机那一关要客户端开着并进了世界，所以默认不跑，用 `node test/run_all.mjs --live`。
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const quick = process.argv.includes('--quick');
+const live = process.argv.includes('--live');
 
 const steps = [
   { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
@@ -41,6 +45,9 @@ if (!quick) {
   steps.push({ name: 'ColorBlock 形状对拍', file: 'test/diff_cb_shapes.mjs', args: [] });
   steps.push({ name: '表达式差分（含手工用例）', file: 'test/diff_engine.mjs', args: ['--random', '300'] });
   steps.push({ name: '十万条随机表达式', file: 'test/diff_engine.mjs', args: ['--random', '100000'] });
+}
+if (live) {
+  steps.push({ name: '实机对拍（面板/环带/偏移/统计口径）', file: 'test/live_panel.mjs', args: [] });
 }
 
 let failed = 0;
