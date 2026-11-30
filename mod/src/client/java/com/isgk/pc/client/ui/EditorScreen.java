@@ -174,7 +174,7 @@ public final class EditorScreen extends Screen {
      * 会被拇指压住，看得到改不了。
      */
     private static final int SB_W = 6;
-    private static final int SB_BAND = SB_W + 4;
+    private static final int SB_BAND = SB_W + 6;
 
     private static final int TAB_SHAPE = 0;
     private static final int TAB_FORCE = 1;
@@ -303,6 +303,9 @@ public final class EditorScreen extends Screen {
     private boolean sbDragging;
     private double sbGrab;
 
+    /** 右侧滚动条控件；没有溢出时是 null（既不画也不吃点击）。 */
+    private ScrollBar scrollBar;
+
     /** 本轮布局实际用到的最底部，用来夹滚动范围。 */
     private int contentMaxY;
     private CycleButton<Integer> shapeButton;
@@ -407,6 +410,7 @@ public final class EditorScreen extends Screen {
         this.exprBox = null;
         this.oldBox = null;
         this.storeBox = null;
+        this.scrollBar = null;
         // 还原必须排在 buildXxx 之前：滑杆的初值是建控件时从字段读的，晚了就白还原。
         this.restoreParamsOnce();
 
@@ -418,7 +422,7 @@ public final class EditorScreen extends Screen {
         int contentStart = this.children().size();
 
         int x = contentLeft() + 4;
-        int w = contentW() - 8 - SB_BAND;
+        int w = contentW() - 8;
         this.contentMaxY = contentTop();
         int y = contentTop() - (int) this.scroll;
 
@@ -437,6 +441,17 @@ public final class EditorScreen extends Screen {
 
         pruneOutOfBand(contentStart, this.children().size());
         buildFooter(left, top);
+
+        // 滚动条做成真控件：在 Screen 上覆写 mouseClicked 实测收不到面板里的点击
+        // （连点页签都不动），控件走的才是容器分发那条常规路径。
+        if (overflowPixels() > 0) {
+            this.scrollBar = new ScrollBar();
+            this.addRenderableWidget(this.scrollBar);
+            if (this.sbDragging) {
+                // 拖拽途中每次 setScroll 都会重建控件，新控件要接回焦点，否则拖动到这里就断
+                this.setFocused(this.scrollBar);
+            }
+        }
 
         // 夹住滚动：内容比可视区短时不允许留白，长了不许滚过底
         this.scroll = Math.max(0, Math.min(this.scroll, overflowPixels()));
@@ -764,7 +779,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void buildFooter(int left, int top) {
-        int bw = (contentW() - 15) / 6;
+        int bw = (columnW() - 15) / 6;
         int by = top + panelH() - 24;
         // 只有造型页和库页有东西可铺；别的页面上这颗按钮变灰，免得点了一下什么也没发生
         boolean canSpawn = this.tab == TAB_SHAPE || this.tab == TAB_LIB;
@@ -867,7 +882,7 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 右侧滚动条
 
     private int sbX() {
-        return contentLeft() + contentW() - SB_W - 1;
+        return contentLeft() + columnW() - SB_W - 1;
     }
 
     private int sbTrackTop() {
@@ -899,71 +914,69 @@ public final class EditorScreen extends Screen {
         return sbTrackTop() + (int) Math.round(travel * (this.scroll / (double) over));
     }
 
-    /** 指针是否落在滚动条上。左右各放宽 2 像素 —— 6 像素宽的拇指不好瞄。 */
-    private boolean hitScrollbar(double mouseX, double mouseY) {
-        if (overflowPixels() <= 0) {
-            return false;
+    /**
+     * 右侧滚动条。
+     *
+     * <p>做成控件、而不是在 {@code Screen} 上覆写 {@code mouseClicked}/{@code mouseDragged}：
+     * 实测那三个 override 收不到面板里的点击（连点页签都不动），而控件走的是容器分发这条
+     * 常规路径 —— 原版和 Iris 的列表滚动条也是自己画、自己接鼠标的。
+     *
+     * <p>拖拽状态存在外层（{@code sbDragging}/{@code sbGrab}）：滚一格就重建一次控件，
+     * 新实例是新对象，抓取偏移必须能带过去，否则拇指每帧跳回顶部。
+     */
+    private final class ScrollBar extends AbstractWidget {
+        ScrollBar() {
+            super(sbX() - 2, sbTrackTop(), SB_W + 4, sbTrackH(), Component.empty());
         }
-        int x = sbX();
-        int top = sbTrackTop();
-        return mouseX >= x - 2 && mouseX <= x + SB_W + 2
-                && mouseY >= top && mouseY <= top + sbTrackH();
-    }
 
-    /** 把拇指拖到指针处；{@code sbGrab} 是按下时指针相对拇指的偏移。 */
-    private void dragThumbTo(double mouseY) {
-        int travel = Math.max(1, sbTrackH() - sbThumbH());
-        double pos = mouseY - this.sbGrab - sbTrackTop();
-        double frac = Math.max(0.0, Math.min(1.0, pos / travel));
-        this.setScroll(frac * overflowPixels());
-    }
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+            int x = sbX();
+            int top = sbTrackTop();
+            int track = sbTrackH();
+            int thumbY = sbThumbY();
+            int thumb = sbThumbH();
+            g.fill(x, top, x + SB_W, top + track, 0x38000000);
+            g.fill(x, thumbY, x + SB_W, thumbY + thumb,
+                    EditorScreen.this.sbDragging ? 0xE0FFCC66 : 0x88FFCC66);
+        }
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (event.button() == 0 && this.hitScrollbar(event.x(), event.y())) {
+        @Override
+        public void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput out) {
+            // 纯视觉滚动条，读屏没有可念的内容
+        }
+
+        @Override
+        public void onClick(MouseButtonEvent event, boolean doubled) {
             int thumb = sbThumbH();
             int thumbY = sbThumbY();
             // 点在拇指之外（轨道空白）：拇指居中跳过去，再当作「抓着拖」继续跟随，
             // 这样一次按下就能一路拉下去，不必点两下。
-            this.sbGrab = event.y() >= thumbY && event.y() <= thumbY + thumb
+            EditorScreen.this.sbGrab = event.y() >= thumbY && event.y() <= thumbY + thumb
                     ? event.y() - thumbY : thumb / 2.0;
-            this.sbDragging = true;
-            this.dragThumbTo(event.y());
+            EditorScreen.this.sbDragging = true;
+            this.drag(event.y());
+        }
+
+        @Override
+        public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+            EditorScreen.this.sbDragging = true;
+            this.drag(event.y());
             return true;
         }
-        return super.mouseClicked(event, doubled);
-    }
 
-    @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if (this.sbDragging) {
-            this.dragThumbTo(event.y());
+        @Override
+        public boolean mouseReleased(MouseButtonEvent event) {
+            EditorScreen.this.sbDragging = false;
             return true;
         }
-        return super.mouseDragged(event, dragX, dragY);
-    }
 
-    @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
-        if (this.sbDragging) {
-            this.sbDragging = false;
-            return true;
+        private void drag(double mouseY) {
+            int travel = Math.max(1, sbTrackH() - sbThumbH());
+            double pos = mouseY - EditorScreen.this.sbGrab - sbTrackTop();
+            double frac = Math.max(0.0, Math.min(1.0, pos / travel));
+            EditorScreen.this.setScroll(frac * overflowPixels());
         }
-        return super.mouseReleased(event);
-    }
-
-    /** 画右侧滚动条：轨道淡、拇指亮，拖的时候更亮。没有溢出就不画也不拦点击。 */
-    private void drawScrollbar(GuiGraphicsExtractor g) {
-        if (overflowPixels() <= 0) {
-            return;
-        }
-        int x = sbX();
-        int top = sbTrackTop();
-        int track = sbTrackH();
-        int thumbY = sbThumbY();
-        int thumb = sbThumbH();
-        g.fill(x, top, x + SB_W, top + track, 0x38000000);
-        g.fill(x, thumbY, x + SB_W, thumbY + thumb, this.sbDragging ? 0xE0FFCC66 : 0x88FFCC66);
     }
 
     // ---------------------------------------------------------------- 造型页
@@ -2030,6 +2043,10 @@ public final class EditorScreen extends Screen {
                 labels.add("[" + slider.describe() + "]");
             } else if (child instanceof ParamEdit edit) {
                 labels.add("(" + edit.describe() + ")");
+            } else if (child instanceof ScrollBar) {
+                // 滚动条也列出来：它不在 children 里的时候，点不动是必然的，
+                // 有个能一眼看到的标志比事后猜省事
+                labels.add("⌷滚动条");
             }
         }
         return "共 " + labels.size() + " 个：" + String.join(" | ", labels);
@@ -3231,7 +3248,6 @@ public final class EditorScreen extends Screen {
             pose.popMatrix();
         }
         this.drawSketch(g);
-        this.drawScrollbar(g);
 
         // 内容超出可视区时给个提示，否则「自转那一行去哪了」会让人以为控件丢了。
         // 画在标题行右端：底栏上方那一带是内容区的尾巴，滑杆能排到那儿，提示会被压住。
@@ -3353,9 +3369,20 @@ public final class EditorScreen extends Screen {
         return this.large ? panelLeft() + panelW() - PAD - colW() : panelLeft() + PAD;
     }
 
-    /** 参数列可用宽度。大窗固定 COL_W，小窗铺满整个面板。 */
-    private int contentW() {
+    /** 参数列的整列宽度（含右侧留给滚动条的那条带）。底栏按钮按整列宽排。 */
+    private int columnW() {
         return this.large ? colW() : panelW() - PAD * 2;
+    }
+
+    /**
+     * 内容可用宽度：扣掉右侧滚动条那条带。
+     *
+     * <p>滚动条是个真控件，会参与压盖自检；要是内容仍按整列宽排，芯片和说明文字
+     * 就会和它相交（实测库页报三处）。所以宽度从这里一次扣掉，而不是让每条排布
+     * 各自记得避开。
+     */
+    private int contentW() {
+        return columnW() - SB_BAND;
     }
 
     private int panelLeft() {
