@@ -204,6 +204,10 @@ public final class EditorScreen extends Screen {
     private static final int TAB_H = 12;
     /** 说明文字画小一号（0.8）。面板正文是原版 9px，全屏 F3 那排约 9 物理 px，0.8 仍远大于它。 */
     private static final float NOTE_SCALE = 0.8f;
+    /** 说明文字与控件之间至少要留的空隙（逻辑像素）。小于它就算「贴住」，不只是「压住」才算。 */
+    private static final int MIN_NOTE_GAP = 4;
+    /** 说明文字按 0.8 倍画，实际占的高度是 7 而不是字体的 9 —— 判「过近」要按看到的算。 */
+    private static final int NOTE_H = Math.round(9 * NOTE_SCALE);
     private static final int TAB_ROW1_Y = 17;
     private static final int TAB_ROW2_Y = 33;
 
@@ -681,6 +685,27 @@ public final class EditorScreen extends Screen {
                 if (sketch[0] < widget.getX() + widget.getWidth() && widget.getX() < sx2
                         && sketch[1] < widget.getY() + widget.getHeight() && widget.getY() < sy2) {
                     hits.add("图框压控件 " + widgetName(widget));
+                }
+            }
+        }
+        // 「贴住」不等于「压住」：说明与控件只差一两像素时，矩形并不相交，原来的检查
+        // 一句话都不说，看起来却糊成一片。这里按最小间隙再核一遍 —— 报的是「挤」，
+        // 不是「重叠」，所以措辞与上面几类分开。
+        for (Note note : this.notes) {
+            if (note.y() + NOTE_H < contentTop() || note.y() > contentBottom()) {
+                continue;
+            }
+            int nw = this.font.width(note.text());
+            for (AbstractWidget widget : widgets) {
+                if (note.x() >= widget.getX() + widget.getWidth() || widget.getX() >= note.x() + nw) {
+                    continue;
+                }
+                int below = widget.getY() - (note.y() + NOTE_H);
+                int above = note.y() - (widget.getY() + widget.getHeight());
+                if (below >= 0 && below < MIN_NOTE_GAP) {
+                    hits.add("字贴框 “" + note.text() + "” × " + widgetName(widget) + "（间距 " + below + "px）");
+                } else if (above >= 0 && above < MIN_NOTE_GAP) {
+                    hits.add("字贴框 “" + note.text() + "” × " + widgetName(widget) + "（间距 " + above + "px）");
                 }
             }
         }
@@ -1310,6 +1335,8 @@ public final class EditorScreen extends Screen {
             y = libParams(x, y, w, own, false);
         }
 
+        // 上一行滑杆的底边就在 y-1，小标题紧贴上去只剩 1 px —— 先让一让再写。
+        y += MIN_NOTE_GAP - 1;
         this.line(contentLeft(), y, "位置（相对生成器）");
         y += 13;
         y = libParams(x, y, w, ParameterShapes.positionParams(), true);
@@ -1894,7 +1921,8 @@ public final class EditorScreen extends Screen {
                         ? "写进方块（先右键生成器）"
                         : "写进方块（老通道 · 红石触发）"),
                 b -> ClientMessages.info(applyToBlock())).bounds(chipX, y, chipW, 18).build());
-        y += 21;
+        // 21 = 按钮高 18 + 空隙 3；按最小间隙 4 要 22。
+        y += 22;
         if (this.boundPos != null) {
             line(chipX, y, "按表单重拼再写进去：坐标钉在方块上，不用框里手改的 ~。");
             y += 13;
