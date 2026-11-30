@@ -758,6 +758,29 @@ public final class ParticleRunner {
     }
 
     /**
+     * 有活粒子的组名与颗数，按名字排序。
+     *
+     * <p>加这条是因为调试通道原来只有计数没有名字：{@code /stats} 报「400 颗、1 个组」时，
+     * {@code /dump?group=} 得先知道组名才能用，漏出来的组就成了查不到的幽灵。
+     */
+    public static List<String> groupSummaries() {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, List<Particle>> entry : GROUPS.entrySet()) {
+            int alive = 0;
+            for (Particle particle : entry.getValue()) {
+                if (particle.isAlive()) {
+                    alive++;
+                }
+            }
+            if (alive > 0) {
+                out.add(entry.getKey() + "\t" + alive);
+            }
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    /**
      * 把组里前 {@code limit} 个活着的粒子写成文本行。
      *
      * <p>用于实机验证：位置、速度、颜色、age 一行可读，比截图判断准得多。

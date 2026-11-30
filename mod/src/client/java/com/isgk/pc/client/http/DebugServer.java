@@ -56,6 +56,7 @@ import org.slf4j.LoggerFactory;
  * <pre>
  * GET  /health                      → {"ok":true,...}
  * GET  /stats                        → 引擎粒子数、本模组托管数、组数、聊天序号
+ * GET  /groups                       → 有活粒子的组名与颗数（排查泄漏组用）
  * GET  /dump?group=NAME&limit=5      → 组内前 N 个活着的粒子的位置/速度/颜色
  * GET  /chat?since=0                 → 序号 >= since 的聊天行
  * GET  /screenshot?downscale=1       → PNG 字节流
@@ -126,6 +127,10 @@ public final class DebugServer {
             switch (path) {
                 case "/health" -> sendJson(ex, 200, healthJson());
                 case "/stats" -> sendJson(ex, 200, onMainThread(DebugServer::statsJson));
+                case "/groups" -> {
+                    List<String> lines = onMainThread(ParticleRunner::groupSummaries);
+                    sendText(ex, 200, lines.isEmpty() ? "没有活着的组。" : String.join("\n", lines));
+                }
                 case "/dump" -> {
                     String group = param(ex, "group");
                     int limit = parseInt(param(ex, "limit"), 5);
