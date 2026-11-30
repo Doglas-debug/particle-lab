@@ -46,8 +46,8 @@ public final class LeaseRegistry {
     /** 超过这么多 tick 没再收到同一个租约，就当它没了。 */
     public static final int TTL_TICKS = 60;
 
-    /** 租约对应的组名前缀。 */
-    public static final String GROUP_PREFIX = "lease-";
+    /** 租约对应的组名前缀（与 {@link com.isgk.pc.group.GroupNames} 同一处定义）。 */
+    public static final String GROUP_PREFIX = com.isgk.pc.group.GroupNames.LEASE_PREFIX;
 
     /** 插入顺序 = 建租约的顺序，{@code lease list} 打出来才稳定。 */
     private static final Map<String, Lease> LEASES = new LinkedHashMap<>();
@@ -88,7 +88,7 @@ public final class LeaseRegistry {
     }
 
     public static String groupOf(String leaseId) {
-        return GROUP_PREFIX + leaseId;
+        return com.isgk.pc.group.GroupNames.LEASE_PREFIX + leaseId;
     }
 
     /**

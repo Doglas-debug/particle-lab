@@ -123,26 +123,29 @@ async function panelGroup() {
 }
 
 /**
- * 统计口径抽查：`/stats` 的引擎颗数必须等于 `engine group list` 各分组之和，而且不能是 0。
+ * 统计口径抽查：`/stats` 的两个颗数各对各的通道，一条都不能漏；顺带核「方块拆了粒子还在」。
  *
- * 注意 `managed` / `/groups` 是老通道（ParticleRunner）的口径，自研引擎在 `/stats` 里叫
- * `engineParticles` —— 这两个数本来就不该相等，别拿它们互相比。
+ * <p>`/groups` 现在每行是 `组名\t颗数\t引擎\t归属[\t方块还在吗]`，引擎列可能是
+ * `engine` / `old` / `old+engine`（同名组两边都有），所以按「不等于」筛，而不是按相等。
+ *
+ * <p>注意 `managed` 与 `engineParticles` 不是同一件事：前者是老通道（ParticleRunner），
+ * 后者是自研引擎。拿它们互比永远不等，这个坑已经踩过一次。
  */
 async function checkStats() {
-  const lines = await cmd('engine group list', { wait: 800 });
-  const line = lines.find((l) => l.includes('分组') || l.includes('还没有引擎粒子')) || '';
-  let sum = 0;
-  if (line && !line.includes('还没有引擎粒子')) {
-    const tail = line.slice(line.indexOf('：') + 1);
-    for (const piece of tail.split('·')) {
-      const m = piece.trim().match(/^(\S.*)\s+(\d+)$/);
-      if (m) sum += Number(m[2]);
-    }
-  }
+  const text = await getText('/groups');
+  const rows = text.split('\n').filter((l) => l.includes('\t')).map((l) => l.split('\t'));
+  const engineSum = rows.filter((r) => r[2] !== 'old').reduce((acc, r) => acc + Number(r[1]), 0);
+  const oldSum = rows.filter((r) => r[2] !== 'engine').reduce((acc, r) => acc + Number(r[1]), 0);
   const stats = await getJson('/stats');
-  const engine = Number(stats.engineParticles || 0);
-  check('/stats 的引擎颗数 = 各分组之和', engine === sum && sum > 0,
-    `stats.engineParticles=${engine}，分组之和=${sum}（${line || '没读到回显'}）`);
+  check('/stats 的引擎颗数 = /groups 里引擎组之和',
+    Number(stats.engineParticles) === engineSum && engineSum > 0,
+    `stats.engineParticles=${stats.engineParticles}，引擎组之和=${engineSum}`);
+  check('/stats 的托管颗数 = /groups 里老通道组之和',
+    Number(stats.managed) === oldSum,
+    `stats.managed=${stats.managed}，老通道组之和=${oldSum}`);
+  const orphans = rows.filter((r) => (r[4] || '') === '方块已没了');
+  check('没有「方块拆了、粒子还在」的租约组', orphans.length === 0,
+    orphans.length ? orphans.map((r) => r[0]).join('、') : '0 个');
 }
 
 async function main() {
@@ -158,12 +161,17 @@ async function main() {
     return 0;
   }
 
+  const NAMES = ['造型', '力场', '外观', '表达式', '效果', '轨迹', '媒体', '存取', '库'];
+
   const before = await cmd('panel export', { wait: 700 });
   const saved = before.find((l) => l.includes('shape='));
   await cmd('panel', { wait: 1200 });
+  // 开跑时停在哪一页 —— 跑完要放回去，否则用户回到面板会莫名其妙换了页
+  const firstWidgets = (await cmd('panel widgets', { wait: 700 })).join(' ');
+  const currentTabName = (firstWidgets.match(/▶\s*(\S+)/) || [])[1] || '';
+  const savedTab = Math.max(0, NAMES.indexOf(currentTabName));
 
   // 2) 九页：每页都有控件、都没有压盖/贴边
-  const NAMES = ['造型', '力场', '外观', '表达式', '效果', '轨迹', '媒体', '存取', '库'];
   let pageFails = 0;
   for (let i = 0; i < NAMES.length; i++) {
     const tabOut = (await cmd('panel tab ' + i, { wait: 900 })).join(' ');
@@ -215,6 +223,18 @@ async function main() {
       await cmd('panel params offx=0;offy=0;offz=0', { wait: 800 });
     }
   }
+
+  // 6) 轨迹页归老通道：按「铺」出的必须是旧通道的粒子，不是引擎的
+  await cmd('panel tab 5', { wait: 900 });
+  await cmd('panel spawn', { wait: 1800 });
+  const trackText = await getText('/groups');
+  const trackRows = trackText.split('\n').filter((l) => l.includes('\t')).map((l) => l.split('\t'));
+  const oldRow = trackRows.find((r) => r[0] === 'panel-cb');
+  check('轨迹页按「铺」出的是老通道粒子（进 panel-cb，不是引擎的 panel）',
+    Boolean(oldRow) && (oldRow[2] || '').includes('old'),
+    oldRow ? `${oldRow[0]} ${oldRow[1]} 颗（${oldRow[2]}）` : '没看到 panel-cb 组');
+  await checkStats();
+  await cmd('panel tab ' + savedTab, { wait: 800 });
 
   // 恢复跑之前的面板参数
   if (saved) {

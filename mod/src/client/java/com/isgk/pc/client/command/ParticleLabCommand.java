@@ -559,6 +559,11 @@ public final class ParticleLabCommand {
             return 0;
         }
         int n = screen.spawnNow();
+        if (EditorScreen.onTrackPage()) {
+            // 轨迹页的「铺」发的是页面上那条老通道指令，颗数由引擎按 t 采样，不报面板的 count
+            ClientMessages.info("面板：已把轨迹页那行指令发出去（老通道，预览组 panel-cb）");
+            return 1;
+        }
         if (EditorScreen.onLibPage()) {
             // 库页发的是老通道的一条 parameter 指令，颗数由它按 t 采样算，不再报自研引擎的 count
             ClientMessages.info("面板：已按库页的形状铺一批（老通道 parameter 指令）");

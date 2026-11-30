@@ -757,6 +757,23 @@ public final class ParticleRunner {
         return GROUPS.size();
     }
 
+    /** 组名 → 活着的颗数，只含非空的组。给调试通道的 {@code /groups} 用。 */
+    public static Map<String, Integer> groupCounts() {
+        Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, List<Particle>> entry : GROUPS.entrySet()) {
+            int alive = 0;
+            for (Particle particle : entry.getValue()) {
+                if (particle.isAlive()) {
+                    alive++;
+                }
+            }
+            if (alive > 0) {
+                out.put(entry.getKey(), alive);
+            }
+        }
+        return out;
+    }
+
     /**
      * 有活粒子的组名与颗数，按名字排序。
      *

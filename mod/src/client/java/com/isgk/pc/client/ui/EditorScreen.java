@@ -815,8 +815,9 @@ public final class EditorScreen extends Screen {
     private void buildFooter(int left, int top) {
         int bw = (columnW() - 15) / 6;
         int by = top + panelH() - 24;
-        // 只有造型页和库页有东西可铺；别的页面上这颗按钮变灰，免得点了一下什么也没发生
-        boolean canSpawn = this.tab == TAB_SHAPE || this.tab == TAB_LIB;
+        // 造型页（引擎造型）、库页（老通道形状）、轨迹页（把框里那行老通道指令再发一次）有东西可铺；
+        // 别的页面上这颗按钮变灰，免得点了一下什么也没发生
+        boolean canSpawn = this.tab == TAB_SHAPE || this.tab == TAB_LIB || this.tab == TAB_TRACK;
         Button spawnButton = Button.builder(Component.literal("铺 / 重铺"), b -> respawn())
                 .bounds(contentLeft(), by, bw, 20).build();
         spawnButton.active = canSpawn;
@@ -3220,6 +3221,13 @@ public final class EditorScreen extends Screen {
             runOldPreview(composeLib());
             return;
         }
+        if (this.tab == TAB_TRACK) {
+            // 轨迹页整个归老通道：底栏「铺 / 重铺」发的就是页面上那行指令，和「发送」按钮同一件事。
+            // 以前这里会落进自研引擎那条路 —— 站在轨迹页按「铺」却出一批引擎粒子，
+            // 正是「两个引擎同时出、不知道谁是谁」的那类困惑。
+            runOldPreview(this.oldBox == null ? "" : this.oldBox.getValue().trim());
+            return;
+        }
         Minecraft mc = this.minecraft;
         if (mc == null || mc.level == null) {
             return;
@@ -4156,6 +4164,12 @@ public final class EditorScreen extends Screen {
     }
 
     /** 当前页是不是「库」页（发老通道 parameter 指令的那一页）。 */
+    /** 面板是不是停在「轨迹」页（老通道那条路）。 */
+    public static boolean onTrackPage() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.gui.screen() instanceof EditorScreen screen && screen.tab == TAB_TRACK;
+    }
+
     public static boolean onLibPage() {
         Minecraft mc = Minecraft.getInstance();
         return mc.gui.screen() instanceof EditorScreen screen && screen.tab == TAB_LIB;

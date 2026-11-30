@@ -100,7 +100,7 @@ public class ParticleBlockEntity extends BlockEntity {
      * 逗号与空格会被命令解析吃掉。
      */
     public static String leaseIdFor(BlockPos pos) {
-        return "blk" + pos.getX() + "x" + pos.getY() + "x" + pos.getZ();
+        return com.isgk.pc.group.GroupNames.leaseId(pos);
     }
 
     /**
@@ -111,7 +111,7 @@ public class ParticleBlockEntity extends BlockEntity {
      * 留在世界里。整套「走远消失」靠的就是这两个名字对得上。
      */
     public static String groupFor(BlockPos pos) {
-        return "lease-" + leaseIdFor(pos);
+        return com.isgk.pc.group.GroupNames.forBlock(pos);
     }
 
     /** 这个方块被红石触发过几次。 */

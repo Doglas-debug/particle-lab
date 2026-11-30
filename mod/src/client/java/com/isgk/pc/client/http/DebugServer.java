@@ -56,7 +56,7 @@ import org.slf4j.LoggerFactory;
  * <pre>
  * GET  /health                      → {"ok":true,...}
  * GET  /stats                        → 引擎粒子数、本模组托管数、组数、聊天序号
- * GET  /groups                       → 有活粒子的组名与颗数（排查泄漏组用）
+ * GET  /groups                       → 两条通道的组一览：组名 / 颗数 / 引擎 / 归属 / 方块还在吗
  * GET  /dump?group=NAME&limit=5      → 组内前 N 个活着的粒子的位置/速度/颜色
  * GET  /engine?group=NAME&limit=5    → 自研引擎组内前 N 颗的位置/透明度
  * GET  /chat?since=0                 → 序号 >= since 的聊天行
@@ -128,10 +128,7 @@ public final class DebugServer {
             switch (path) {
                 case "/health" -> sendJson(ex, 200, healthJson());
                 case "/stats" -> sendJson(ex, 200, onMainThread(DebugServer::statsJson));
-                case "/groups" -> {
-                    List<String> lines = onMainThread(ParticleRunner::groupSummaries);
-                    sendText(ex, 200, lines.isEmpty() ? "没有活着的组。" : String.join("\n", lines));
-                }
+                case "/groups" -> sendText(ex, 200, onMainThread(DebugServer::groupsText));
                 case "/engine" -> {
                     String group = param(ex, "group");
                     int limit = parseInt(param(ex, "limit"), 5);
@@ -399,6 +396,46 @@ public final class DebugServer {
      * <p>HTTP 线程上碰 {@code Minecraft} 的后果是随机的（渲染状态、粒子列表都不是线程安全的），
      * 所以所有游戏内读取都从这里过一道。
      */
+    /**
+     * 两条通道的组一览：{@code 组名\t颗数\t引擎\t归属\t方块还在吗}。
+     *
+     * <p>三件排查用的东西合在一处：名字（好去 {@code /dump} / {@code /engine} 查明细）、
+     * 是谁铺的（{@link com.isgk.pc.group.GroupNames#ownerOf}）、以及方块组对应的方块是否还在。
+     * 最后这一列是「拆了方块粒子还在」的判据 —— 方块没了而组里还有粒子，说明租约那边漏了。
+     */
+    private static String groupsText() {
+        java.util.TreeMap<String, String[]> rows = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String, Integer> e : ParticleRunner.groupCounts().entrySet()) {
+            rows.put(e.getKey(), new String[] {String.valueOf(e.getValue()), "old"});
+        }
+        for (java.util.Map.Entry<String, Integer> e
+                : com.isgk.pc.client.engine.EngineParticles.groupCounts().entrySet()) {
+            String[] old = rows.get(e.getKey());
+            int oldCount = old == null ? 0 : Integer.parseInt(old[0]);
+            rows.put(e.getKey(), new String[] {String.valueOf(oldCount + e.getValue()),
+                    old == null ? "engine" : "old+engine"});
+        }
+        if (rows.isEmpty()) {
+            return "没有活着的组。";
+        }
+        Minecraft mc = Minecraft.getInstance();
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, String[]> e : rows.entrySet()) {
+            String name = e.getKey();
+            sb.append(name).append('\t').append(e.getValue()[0]).append('\t')
+                    .append(e.getValue()[1]).append('\t')
+                    .append(com.isgk.pc.group.GroupNames.ownerOf(name));
+            net.minecraft.core.BlockPos pos = com.isgk.pc.group.GroupNames.blockOf(name);
+            if (pos != null) {
+                boolean alive = mc.level != null && mc.level.getBlockState(pos)
+                        .is(com.isgk.pc.block.ParticleLabBlocks.PARTICLE_BLOCK);
+                sb.append('\t').append(alive ? "方块在场" : "方块已没了");
+            }
+            sb.append('\n');
+        }
+        return sb.toString().stripTrailing();
+    }
+
     private static <T> T onMainThread(java.util.function.Supplier<T> task) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.isSameThread()) {
