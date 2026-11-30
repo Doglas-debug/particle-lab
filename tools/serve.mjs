@@ -40,7 +40,7 @@ const GAME = 'http://127.0.0.1:25580';
 const GAME_TOKEN = process.env.PARTICLE_LAB_TOKEN || '';
 // 只放行这几个读端点。不把 /screenshot 链进来是因为它返回的是 base64 大图，
 // 走反代没有收益，直接用 tools/mc_http.py 抓更省事。
-const GAME_GET_ALLOW = new Set(['health', 'stats', 'dump', 'chat', 'cap', 'nettest']);
+const GAME_GET_ALLOW = new Set(['health', 'stats', 'dump', 'chat', 'cap', 'nettest', 'groups', 'engine']);
 
 // 单条指令的字符上限。这个数不是随便取的：指令最终经
 // ClientPacketListener.sendCommand → ServerboundChatCommandPacket 发出，

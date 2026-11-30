@@ -41,7 +41,7 @@
 ## 装
 
 1. 装 **Fabric Loader 0.20.1+**（游戏版本 26.3），Java **25**。
-2. 把 `particle-lab-0.2.3.jar` 和 `fabric-api-*.jar` 丢进 `.minecraft/mods/`。
+2. 把 `particle-lab-0.2.4.jar` 和 `fabric-api-*.jar` 丢进 `.minecraft/mods/`。
 3. 启动游戏，进世界，按 **M**。
 
 分享包里带了 `安装模组.bat`，双击它会自动找 `.minecraft`、列出你装过的版本让你选，

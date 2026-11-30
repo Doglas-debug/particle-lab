@@ -50,7 +50,7 @@ if (-not $NoBrowser) { Start-Process $prefix }
 
 # 单条指令上限，与模组侧保持一致：超了不是“指令失败”，是客户端编码失败直接掉线。
 $CmdMaxChars = 32700
-$GetAllow = @('health', 'stats', 'dump', 'chat', 'cap', 'nettest')
+$GetAllow = @('health', 'stats', 'dump', 'chat', 'cap', 'nettest', 'groups', 'engine')
 
 function Send-Bytes($res, [int]$code, [string]$ctype, [byte[]]$bytes) {
   $res.StatusCode = $code
