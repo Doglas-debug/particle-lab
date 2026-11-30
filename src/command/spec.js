@@ -66,18 +66,22 @@ export function branchByPath(path) {
 // 光用「路径等长比较」分不出该停在哪一层，所以按字面量建树边走边匹配。
 
 export function buildTrie() {
-  const root = { children: new Map(), branch: null };
+  const root = { children: new Map(), branch: null, branches: [] };
   for (const c of COMMANDS) {
     let n = root;
     for (const lit of c.path) {
       let child = n.children.get(lit);
       if (!child) {
-        child = { children: new Map(), branch: null };
+        child = { children: new Map(), branch: null, branches: [] };
         n.children.set(lit, child);
       }
       n = child;
     }
-    n.branch = c;
+    // 同一个字面量路径可以有多条分支：`particlex cap`（可执行、无参）与
+    // `particlex cap <n>`（带一个参数）在 Brigadier 里是「同一节点的 executes + 子参数」。
+    // 所以这里都留着，解析时按「能吃掉多少 token」挑一条。
+    n.branches.push(c);
+    if (!n.branch || c.minArgs < n.branch.minArgs) n.branch = c;
   }
   return root;
 }

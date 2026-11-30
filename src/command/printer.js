@@ -51,10 +51,14 @@ function formatArgValue(arg) {
       return String(arg.degrees !== undefined ? arg.degrees : arg.value * 90);
     case 'flip':
     case 'groupchange':
+    case 'enum':
       return String(arg.value);
     case 'string':
     case 'file':
       return escapeIfRequired(String(arg.value));
+    // greedyString 原样输出：给表达式加引号就变成另一个东西了
+    case 'greedy':
+      return String(arg.value);
     // word() 不含空格与引号，直接原样输出即可（escapeIfRequired 也不会给它加引号，
     // 但 file 与 string 共用一条分支后必须显式分开，避免以后误改）
     case 'word':

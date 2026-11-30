@@ -17,7 +17,29 @@ const SAMPLES = {
   string: '"x=t"',
   word: 'foo',
   file: 'a.png',
+  // greedyString（engine expr 那种）吃剩下一整段，不带引号
+  greedy: 'x=t',
 };
+
+/**
+ * 按参数类型挑一个合法样例。
+ *
+ * <p>`SAMPLES` 只能给「跟量程无关」的固定值；`integer` / `double` 有 min/max/def，
+ * 用默认值最稳（`engine look` 的 size 下限就是 10，写死 '1' 会报
+ * `Integer must not be less than 10`）。`enum` 取第一个选项，避免样例值不在枚举里。
+ */
+function sampleFor(arg) {
+  const t = arg.type;
+  if (t.kind === 'enum') return t.choices[0];
+  if (t.kind === 'integer' || t.kind === 'double') {
+    let v = t.def !== undefined && t.def !== null ? t.def : (t.min !== undefined ? t.min : 1);
+    if (t.min !== undefined && t.min !== null) v = Math.max(v, t.min);
+    if (t.max !== undefined && t.max !== null) v = Math.min(v, t.max);
+    return String(v);
+  }
+  if (t.kind === 'bool') return 'true';
+  return SAMPLES[t.kind];
+}
 
 let ok = 0;
 const fails = [];
@@ -25,7 +47,7 @@ for (const cmd of COMMANDS) {
   const args = [];
   let bad = false;
   for (const a of cmd.args) {
-    const sample = SAMPLES[a.type.kind];
+    const sample = sampleFor(a);
     if (!sample) { bad = true; break; }
     args.push(sample);
   }

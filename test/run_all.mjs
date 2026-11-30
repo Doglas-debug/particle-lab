@@ -1,7 +1,8 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
 // 十四道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
-//   0. 分支冒烟——38 条命令分支各拼一条样例命令，必须都能 parse → print 回来
+//   0. 分支冒烟——168 条命令分支各拼一条样例命令，必须都能 parse → print 回来
+//   0b 命令表同步——重跑一次提取器，与仓库里的 spec.generated.json 逐字节比（模组改了命令忘了重跑会红）
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
 //   3. custom 模式——custom-* 五种铺点各自的属性字段（size/light/gravity/friction）
@@ -30,6 +31,7 @@ const live = process.argv.includes('--live');
 
 const steps = [
   { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
+  { name: '命令表同步', file: 'test/spec_sync.mjs', args: [] },
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
   { name: 'custom 模式', file: 'test/custom_modes.mjs', args: [] },

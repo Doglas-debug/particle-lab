@@ -182,6 +182,13 @@ function readEnumArg(r, choices, errMsg) {
   return withRaw(r, from, s);
 }
 
+function readGreedyArg(r) {
+  const from = r.getCursor();
+  const text = r.getRemaining();
+  r.setCursor(r.getCursor() + text.length);
+  return withRaw(r, from, text);
+}
+
 function readArg(r, arg) {
   const t = arg.type;
   switch (t.kind) {
@@ -211,7 +218,10 @@ function readArg(r, arg) {
     }
     case 'flip': return readEnumArg(r, t.choices, 'argument.flip.invalid');
     case 'groupchange': return readEnumArg(r, t.choices, 'argument.group.change.type.invalid');
+    case 'enum': return readEnumArg(r, t.choices, t.error || 'argument.enum.invalid');
     case 'string': return readStringArg(r);
+    // greedyString 吃剩下的一整段，不剥引号也不加引号（engine expr 就是它）
+    case 'greedy': return readGreedyArg(r);
     case 'word': return readWordArg(r);
     case 'file': return readFileArg(r);
     default: throw new Error('未实现的参数类型: ' + t.kind);
@@ -253,33 +263,45 @@ export function parseCommand(text) {
     skipSpaces(r);
   }
 
-  if (!node || !node.branch) {
+  if (!node || !(node.branches.length || node.branch)) {
     throw new CommandSyntaxException(`未知子命令: ${path.join(' ')}`, r.getCursor());
   }
 
-  const branch = node.branch;
-  const args = [];
-  for (const arg of branch.args) {
-    // 到末尾就停（可选参数按顺序省略）
-    if (!r.canRead()) break;
-    skipSpaces(r);
-    if (!r.canRead()) break;
-    const parsed = readArg(r, arg);
-    args.push({ name: arg.name, type: arg.type, ...parsed });
-  }
+  // 同一路径可能有多条分支（字面量上的 executes 与它下面的参数是两个节点）。
+  // 按参数多的先试，谁把 token 吃干净、且必填项齐了，就是它。
+  const candidates = (node.branches.length ? node.branches : [node.branch])
+    .slice()
+    .sort((a, b) => b.maxArgs - a.maxArgs);
+  const start = r.getCursor();
+  let firstError = null;
+  for (const branch of candidates) {
+    r.setCursor(start);
+    try {
+      const args = [];
+      for (const arg of branch.args) {
+        // 到末尾就停（可选参数按顺序省略）
+        skipSpaces(r);
+        if (!r.canRead()) break;
+        const parsed = readArg(r, arg);
+        args.push({ name: arg.name, type: arg.type, ...parsed });
+      }
 
-  skipSpaces(r);
-  if (r.canRead()) {
-    throw new CommandSyntaxException(`多余的尾随内容: '${r.getRemaining()}'`, r.getCursor());
-  }
+      skipSpaces(r);
+      if (r.canRead()) {
+        throw new CommandSyntaxException(`多余的尾随内容: '${r.getRemaining()}'`, r.getCursor());
+      }
 
-  // Brigadier 里只有挂了 executes 的节点才是合法终点
-  const missing = branch.args.slice(args.length).filter((a) => a.required);
-  if (missing.length > 0) {
-    throw new CommandSyntaxException('Unknown or incomplete command, see below for error', r.getCursor());
+      // Brigadier 里只有挂了 executes 的节点才是合法终点
+      const missing = branch.args.slice(args.length).filter((a) => a.required);
+      if (missing.length > 0) {
+        throw new CommandSyntaxException('Unknown or incomplete command, see below for error', r.getCursor());
+      }
+      return { path, branch, args, text: s, reader: r };
+    } catch (e) {
+      if (!firstError) firstError = e;
+    }
   }
-
-  return { path, branch, args, text: s, reader: r };
+  throw firstError;
 }
 
 function readLiteral(r, expected) {
@@ -303,6 +325,8 @@ export function formatArg(arg) {
     case 'string':
     case 'file':
       return escapeIfRequired(arg.value);
+    case 'greedy':
+      return String(arg.value);
     case 'word':
       return arg.value;
     default:

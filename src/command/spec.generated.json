@@ -2729,6 +2729,2402 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "cap"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "cap"
+   ],
+   "args": [
+    {
+     "name": "value",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 131072,
+      "def": 16384
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "sweep"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "one"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 131072,
+      "def": 1000
+     },
+     "executes": true
+    },
+    {
+     "name": "chars",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 4000,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "kind",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 5,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "sample"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "stop"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "expr"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "close"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "list"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "spawn"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "export"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "batch"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "leasecmd"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "mediacmd"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "widgets"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "overlap"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "recipe"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "at"
+   ],
+   "args": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "integer",
+      "min": -30000000,
+      "max": 30000000,
+      "def": 0
+     },
+     "executes": false
+    },
+    {
+     "name": "y",
+     "type": {
+      "kind": "integer",
+      "min": -64,
+      "max": 320,
+      "def": 64
+     },
+     "executes": false
+    },
+    {
+     "name": "z",
+     "type": {
+      "kind": "integer",
+      "min": -30000000,
+      "max": 30000000,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "applyblock"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "params"
+   ],
+   "args": [
+    {
+     "name": "line",
+     "type": {
+      "kind": "greedy"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "wide"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "fade"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "tab"
+   ],
+   "args": [
+    {
+     "name": "index",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 8,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "preset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "preset"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "save"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "del"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "group"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "scroll"
+   ],
+   "args": [
+    {
+     "name": "pixels",
+     "type": {
+      "kind": "integer",
+      "min": -400,
+      "max": 400,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "libidx"
+   ],
+   "args": [
+    {
+     "name": "index",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 17,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "libstr"
+   ],
+   "args": [
+    {
+     "name": "key",
+     "type": {
+      "kind": "word"
+     },
+     "executes": false
+    },
+    {
+     "name": "value",
+     "type": {
+      "kind": "greedy"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": false
+    },
+    {
+     "name": "value",
+     "type": {
+      "kind": "double"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "lease"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "lease",
+    "list"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "lease",
+    "clear"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spawn"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 200000,
+      "def": 200
+     },
+     "executes": true
+    },
+    {
+     "name": "mode",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 2,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.1,
+      "max": 20.0,
+      "def": 3.0
+     },
+     "executes": true
+    },
+    {
+     "name": "light",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 1,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "info"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "clear"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "clear",
+    "all"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "channel"
+   ],
+   "args": [
+    {
+     "name": "id",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 2,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "gallery"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "group",
+    "diag"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "group",
+    "list"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "group",
+    "default"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "group"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "glow"
+   ],
+   "args": [
+    {
+     "name": "layers",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 3,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "breathe"
+   ],
+   "args": [
+    {
+     "name": "percent",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 50,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "look"
+   ],
+   "args": [
+    {
+     "name": "size",
+     "type": {
+      "kind": "integer",
+      "min": 10,
+      "max": 400,
+      "def": 100
+     },
+     "executes": true
+    },
+    {
+     "name": "alpha",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 400,
+      "def": 0
+     },
+     "executes": true
+    },
+    {
+     "name": "whiten",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 100,
+      "def": 12
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "sprite"
+   ],
+   "args": [
+    {
+     "name": "profile",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 10,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "lum"
+   ],
+   "args": [
+    {
+     "name": "percent",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 4000,
+      "def": 80
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "sort"
+   ],
+   "args": [
+    {
+     "name": "on",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 1,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "maxpx"
+   ],
+   "args": [
+    {
+     "name": "pixels",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 400,
+      "def": 40
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "atten"
+   ],
+   "args": [
+    {
+     "name": "ref",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 200.0,
+      "def": 12.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "trail"
+   ],
+   "args": [
+    {
+     "name": "segments",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 4,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "bbox"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "ring"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "ring"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 400
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spiral"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spiral"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 600
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    },
+    {
+     "name": "turns",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 12,
+      "def": 3
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "nebula"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "nebula"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 700
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "heart"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "heart"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 700
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "star"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "star"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 700
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    },
+    {
+     "name": "points",
+     "type": {
+      "kind": "integer",
+      "min": 3,
+      "max": 12,
+      "def": 5
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "lastp"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "pulse"
+   ],
+   "args": [
+    {
+     "name": "percent",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 60,
+      "def": 0
+     },
+     "executes": false
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 40,
+      "def": 5
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "pulsewave"
+   ],
+   "args": [
+    {
+     "name": "on",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 1,
+      "def": 0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "gravity"
+   ],
+   "args": [
+    {
+     "name": "accel",
+     "type": {
+      "kind": "double",
+      "min": -20.0,
+      "max": 20.0,
+      "def": 0.05
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "range"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "range",
+    "off"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "range"
+   ],
+   "args": [
+    {
+     "name": "near",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 4096.0,
+      "def": 64.0
+     },
+     "executes": true
+    },
+    {
+     "name": "far",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 4096.0,
+      "def": 80.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "drag"
+   ],
+   "args": [
+    {
+     "name": "keep",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.96
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "wind"
+   ],
+   "args": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "double",
+      "min": -20.0,
+      "max": 20.0,
+      "def": 0.02
+     },
+     "executes": false
+    },
+    {
+     "name": "y",
+     "type": {
+      "kind": "double",
+      "min": -20.0,
+      "max": 20.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "z",
+     "type": {
+      "kind": "double",
+      "min": -20.0,
+      "max": 20.0,
+      "def": 0.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "wave"
+   ],
+   "args": [
+    {
+     "name": "accel",
+     "type": {
+      "kind": "double",
+      "min": -20.0,
+      "max": 20.0,
+      "def": 0.04
+     },
+     "executes": true
+    },
+    {
+     "name": "speed",
+     "type": {
+      "kind": "double",
+      "min": 0.001,
+      "max": 20.0,
+      "def": 0.1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "attract"
+   ],
+   "args": [
+    {
+     "name": "strength",
+     "type": {
+      "kind": "double",
+      "min": -50.0,
+      "max": 50.0,
+      "def": 0.3
+     },
+     "executes": true
+    },
+    {
+     "name": "capture",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 64.0,
+      "def": 0.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "vortex"
+   ],
+   "args": [
+    {
+     "name": "strength",
+     "type": {
+      "kind": "double",
+      "min": -50.0,
+      "max": 50.0,
+      "def": 0.4
+     },
+     "executes": true
+    },
+    {
+     "name": "radius",
+     "type": {
+      "kind": "double",
+      "min": 0.1,
+      "max": 512.0,
+      "def": 4.0
+     },
+     "executes": true
+    },
+    {
+     "name": "reach",
+     "type": {
+      "kind": "double",
+      "min": 0.1,
+      "max": 1024.0,
+      "def": 12.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "zone",
+    "off"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "zone",
+    "at"
+   ],
+   "args": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "double",
+      "min": -30000000.0,
+      "max": 30000000.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "y",
+     "type": {
+      "kind": "double",
+      "min": -30000000.0,
+      "max": 30000000.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "z",
+     "type": {
+      "kind": "double",
+      "min": -30000000.0,
+      "max": 30000000.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "radius",
+     "type": {
+      "kind": "double",
+      "min": 0.1,
+      "max": 512.0,
+      "def": 8.0
+     },
+     "executes": true
+    },
+    {
+     "name": "soft",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.35
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "zone"
+   ],
+   "args": [
+    {
+     "name": "radius",
+     "type": {
+      "kind": "double",
+      "min": 0.1,
+      "max": 512.0,
+      "def": 8.0
+     },
+     "executes": true
+    },
+    {
+     "name": "soft",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 1.0,
+      "def": 0.35
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "axis"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "axis",
+    "reset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "axis"
+   ],
+   "args": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 0.0
+     },
+     "executes": true
+    },
+    {
+     "name": "y",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "z",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 0.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "orient"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "orient",
+    "reset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "orient"
+   ],
+   "args": [
+    {
+     "name": "x",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "y",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 0.0
+     },
+     "executes": false
+    },
+    {
+     "name": "z",
+     "type": {
+      "kind": "double",
+      "min": -100.0,
+      "max": 100.0,
+      "def": 1.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spin"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spin",
+    "off"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spin"
+   ],
+   "args": [
+    {
+     "name": "degreesPerSecond",
+     "type": {
+      "kind": "double",
+      "min": -3000.0,
+      "max": 3000.0,
+      "def": 12.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "color"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "color",
+    "reset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "color"
+   ],
+   "args": [
+    {
+     "name": "hue",
+     "type": {
+      "kind": "double",
+      "min": -720.0,
+      "max": 720.0,
+      "def": 0.0
+     },
+     "executes": true
+    },
+    {
+     "name": "saturation",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 400.0,
+      "def": 100.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "forces",
+    "clear"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "forces",
+    "check"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "life"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "life"
+   ],
+   "args": [
+    {
+     "name": "ticks",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 200000,
+      "def": 600
+     },
+     "executes": true
+    },
+    {
+     "name": "fadein",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 200000,
+      "def": 40
+     },
+     "executes": true
+    },
+    {
+     "name": "fadeout",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 200000,
+      "def": 120
+     },
+     "executes": true
+    },
+    {
+     "name": "endscale",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 20.0,
+      "def": 0.35
+     },
+     "executes": true
+    },
+    {
+     "name": "curve",
+     "type": {
+      "kind": "enum",
+      "choices": [
+       "linear",
+       "smooth",
+       "in",
+       "out"
+      ],
+      "error": "argument.life.curve.invalid"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "rot4d"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "rot4d"
+   ],
+   "args": [
+    {
+     "name": "percent",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 400.0,
+      "def": 100.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr",
+    "mode"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr",
+    "mode",
+    "offset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr",
+    "mode",
+    "world"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr",
+    "mode",
+    "delta"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr",
+    "clear"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "expr"
+   ],
+   "args": [
+    {
+     "name": "step",
+     "type": {
+      "kind": "double",
+      "min": 0.01,
+      "max": 10.0,
+      "def": 1.0
+     },
+     "executes": false
+    },
+    {
+     "name": "source",
+     "type": {
+      "kind": "greedy"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "nodepth"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "nodepth"
+   ],
+   "args": [
+    {
+     "name": "on",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 1,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "collide"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "collide"
+   ],
+   "args": [
+    {
+     "name": "on",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 1,
+      "def": 1
+     },
+     "executes": true
+    },
+    {
+     "name": "bounce",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 4.0,
+      "def": 0.4
+     },
+     "executes": true
+    },
+    {
+     "name": "scatter",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 20.0,
+      "def": 0.6
+     },
+     "executes": true
+    },
+    {
+     "name": "friction",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 4.0,
+      "def": 0.55
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "prim"
+   ],
+   "args": [
+    {
+     "name": "kind",
+     "type": {
+      "kind": "enum",
+      "choices": [
+       "circle",
+       "triangle",
+       "pentagon",
+       "sine",
+       "cube",
+       "tetra",
+       "torus",
+       "ball",
+       "wave",
+       "crystal",
+       "heart3d",
+       "star3d",
+       "tesseract",
+       "cell16",
+       "cell24"
+      ],
+      "error": "argument.shape.kind.invalid"
+     },
+     "executes": true
+    },
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 700
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 3.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "image"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "image"
+   ],
+   "args": [
+    {
+     "name": "path",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.02,
+      "max": 8.0,
+      "def": 0.5
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.2,
+      "max": 64.0,
+      "def": 4.0
+     },
+     "executes": true
+    },
+    {
+     "name": "rotate",
+     "type": {
+      "kind": "double",
+      "min": -360.0,
+      "max": 360.0,
+      "def": 0.0
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "text"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "text"
+   ],
+   "args": [
+    {
+     "name": "content",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.02,
+      "max": 8.0,
+      "def": 0.5
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.2,
+      "max": 64.0,
+      "def": 4.0
+     },
+     "executes": true
+    },
+    {
+     "name": "rotate",
+     "type": {
+      "kind": "double",
+      "min": -360.0,
+      "max": 360.0,
+      "def": 0.0
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "video"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "video"
+   ],
+   "args": [
+    {
+     "name": "path",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    },
+    {
+     "name": "scaling",
+     "type": {
+      "kind": "double",
+      "min": 0.02,
+      "max": 8.0,
+      "def": 0.5
+     },
+     "executes": true
+    },
+    {
+     "name": "dpb",
+     "type": {
+      "kind": "double",
+      "min": 0.2,
+      "max": 64.0,
+      "def": 4.0
+     },
+     "executes": true
+    },
+    {
+     "name": "rotate",
+     "type": {
+      "kind": "double",
+      "min": -360.0,
+      "max": 360.0,
+      "def": 0.0
+     },
+     "executes": true
+    },
+    {
+     "name": "flip",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "origin"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "origin",
+    "off"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "origin"
+   ],
+   "args": [
+    {
+     "name": "pos",
+     "type": {
+      "kind": "vec3"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "batch"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "batch"
+   ],
+   "args": [
+    {
+     "name": "cmd1",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd2",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd3",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd4",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd5",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd6",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd7",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd8",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd9",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd10",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd11",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd12",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd13",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd14",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd15",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd16",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd17",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd18",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd19",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd20",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd21",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd22",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd23",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    },
+    {
+     "name": "cmd24",
+     "type": {
+      "kind": "string"
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "probe"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "probe",
+    "lum"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "probe",
+    "orient"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "probe",
+    "sprite"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "probe",
+    "life"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "reset"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "help"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "recipe"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "recipe"
+   ],
+   "args": [
+    {
+     "name": "name",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    }
+   ]
   }
  ]
 }

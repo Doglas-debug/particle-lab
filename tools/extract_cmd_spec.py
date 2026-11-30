@@ -93,7 +93,7 @@ def mask_comments(s):
     return ''.join(out)
 
 
-PAIRS = {'(': ')', '[': ']', '{': '}'}
+PAIRS = {'(': ')', '[': ']', '{': '}', '<': '>'}
 
 
 def match_bracket(s, i):
@@ -389,6 +389,8 @@ SKIP_ARG_METHODS = {'executes', 'requires', 'suggests', 'fork', 'redirect'}
 TYPE_FACTORIES = {
     ('StringArgumentType', 'string'): 'string',
     ('StringArgumentType', 'word'): 'word',
+    # greedyString 吃剩下一整段、不带引号（engine expr 就是它），与 string 不是一回事
+    ('StringArgumentType', 'greedyString'): 'greedy',
     ('ClientVec3Argument', 'vec3'): 'vec3',
     ('Vec3ArgumentType', 'speed3'): 'speed3',
     ('Vec3ArgumentType', 'range3'): 'range3',
@@ -398,7 +400,99 @@ TYPE_FACTORIES = {
     ('ParticleArgument', 'particle'): 'particle',
     ('EnumArgumentType', 'flip'): 'flip',
     ('EnumArgumentType', 'groupChangeType'): 'groupchange',
+    # 原版这几个没有上下限的版本（panel <名字> <值> 用 doubleArg）
+    ('DoubleArgumentType', 'doubleArg'): 'double',
+    ('IntegerArgumentType', 'integer'): 'integer',
+    ('BoolArgumentType', 'bool'): 'bool',
 }
+
+
+STATIC_FIELDS = {}
+
+
+def load_static_fields():
+    """收集 `static final <类型> X = <字面量或另一个常量>` 这类常量。
+
+    没有这一步，`ParticleCap.MAX` 会被当成一个嵌套类名传下去，到了
+    `IntArg.of(0, ParticleCap.MAX, ParticleCap.DEFAULT)` 才报「期望数字」，而且是在
+    build() 跑到 cap() 时整份崩掉 —— 生成的清单就停在半路，后面的 panel / lease /
+    engine 全都不在里面，还看不出来少了。
+
+    值可以是数字字面量、`Class.FIELD` 或同类里的另一个常量名（如
+    `SPAWN_MODE = EngineParticles.MODE_BILLBOARD`），所以要多扫几轮直到不再增加。
+    """
+    decl = re.compile(r'static\s+final\s+(?:int|long|double)\s+([A-Za-z_]\w*)\s*=\s*([^;]+);')
+    raw_decls = []
+    for root, _dirs, files in os.walk(SRC_DIR):
+        for fn in files:
+            if not fn.endswith('.java'):
+                continue
+            cls = fn[:-5]
+            with open(os.path.join(root, fn), encoding='utf-8') as f:
+                src = mask_comments(f.read())
+            for m in decl.finditer(src):
+                raw_decls.append((cls, m.group(1), m.group(2).strip()))
+
+    num_re = re.compile(r'-?[0-9][0-9_]*(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?([lLdDfF])?')
+
+    def plain(key):
+        hit = STATIC_FIELDS.get(key)
+        return None if hit is None else hit.v
+
+    def resolve(cls, expr):
+        txt = expr.strip().rstrip('lLdDfF')
+        m = num_re.fullmatch(expr.strip())
+        if m:
+            digits = txt.replace('_', '')
+            suffix = (m.group(1) or '').lower()
+            is_float = '.' in digits or suffix in ('d', 'f')
+            return float(digits) if is_float else int(digits)
+        hit = plain((cls, expr))
+        if hit is not None:
+            return hit
+        if '.' in expr:
+            owner, field = expr.rsplit('.', 1)
+            owner = owner.split('.')[-1]
+            return plain((owner, field))
+        return None
+
+    for _ in range(6):
+        added = False
+        for cls, name, expr in raw_decls:
+            if (cls, name) in STATIC_FIELDS:
+                continue
+            val = resolve(cls, expr)
+            if val is not None:
+                STATIC_FIELDS[(cls, name)] = vnum(val)
+                added = True
+        if not added:
+            break
+    load_static_getters(raw_decls, resolve)
+    return STATIC_FIELDS
+
+
+STATIC_GETTERS = {}
+
+
+def load_static_getters(raw_decls, resolve):
+    """`public static int profileCount() { return PROFILES; }` 这类一行 getter。
+
+    它们会出现在指令树上当作参数上界（`IntArg.of(0, EngineSprite.profileCount() - 1, …)`），
+    取不到数就整份崩掉。只认「直接返回一个常量」的形状，别的一律不猜。
+    """
+    pat = re.compile(r'public\s+static\s+(?:int|long|double)\s+([A-Za-z_]\w*)\s*\(\s*\)\s*\{\s*return\s+([A-Za-z_][\w.]*)\s*;\s*\}')
+    for root, _dirs, files in os.walk(SRC_DIR):
+        for fn in files:
+            if not fn.endswith('.java'):
+                continue
+            cls = fn[:-5]
+            with open(os.path.join(root, fn), encoding='utf-8') as f:
+                src = mask_comments(f.read())
+            for m in pat.finditer(src):
+                val = resolve(cls, m.group(2))
+                if val is not None:
+                    STATIC_GETTERS[(cls, m.group(1))] = vnum(val)
+    return STATIC_GETTERS
 
 
 class Interp:
@@ -482,7 +576,13 @@ class Interp:
             if kw == 'return':
                 j = self.find_semicolon(body, i)
                 return self.eval(body[i + 6:j], env)
-            if kw in ('for', 'while', 'switch', 'try'):
+            if kw == 'for':
+                i = self.exec_for(body, i, env)
+                continue
+            if kw == 'while':
+                i = self.exec_while(body, i, env)
+                continue
+            if kw in ('switch', 'try'):
                 raise InterpError('命令构建代码里出现了不支持的语句: %s' % kw)
             j = self.find_semicolon(body, i)
             self.exec_simple(body[i:j], env)
@@ -519,9 +619,86 @@ class Interp:
             return end + 1
         return i
 
+    # 命令里出现的循环一共两种：`batch` 那种「按条数套娃」（必须跑，跑少了树就缺层）
+    # 和 `engine()` 里遍历已建好的树收集名字（不改变树，可以跳过）。
+    LOOP_CAP = 128
+
+    def loop_body(self, body, i):
+        """i 指向 '{' 或一条单语句的起点，返回（语句体, 下一个位置）。"""
+        i = self.skip_ws(body, i)
+        if body[i] == '{':
+            end = match_bracket(body, i)
+            return body[i + 1:end], end + 1
+        j = self.find_semicolon(body, i)
+        return body[i:j], j + 1
+
+    def exec_for(self, body, i, env):
+        paren = self.skip_ws(body, i + 3)
+        if body[paren] != '(':
+            raise InterpError('for 后面不是括号')
+        close = match_bracket(body, paren)
+        header = body[paren + 1:close]
+        stmt, nxt = self.loop_body(body, close + 1)
+
+        parts = split_top(header, ';')
+        if len(parts) == 3:
+            init, cond, update = (x.strip() for x in parts)
+            if init:
+                self.exec_simple(init, env)
+            loops = 0
+            while not cond or self.truth(self.eval(cond, env)):
+                self.run_block(stmt, env)
+                if update:
+                    self.exec_simple(update, env)
+                loops += 1
+                if loops > self.LOOP_CAP:
+                    raise InterpError('循环超过 %d 次，命令构建代码里不该有这种循环' % self.LOOP_CAP)
+            return nxt
+
+        # for-each：`for (T x : expr)`
+        if ':' not in header:
+            raise InterpError('看不懂的 for 头: %r' % header)
+        var, iterable = split_top(header, ':')[0], split_top(header, ':')[1]
+        m = re.search(r'([A-Za-z_$][\w$]*)\s*$', strip_generics(var).strip())
+        if not m:
+            raise InterpError('看不懂的 for-each 变量: %r' % var)
+        name = m.group(1)
+        items = self.eval(iterable.strip(), env)
+        if items.t == 'list':
+            for item in items.items:
+                env[name] = item
+                self.run_block(stmt, env)
+        else:
+            # 遍历的是 Brigadier 已建好的节点树（只往一个名字表里记），跳过不影响树本身。
+            pass
+        return nxt
+
+    def exec_while(self, body, i, env):
+        paren = self.skip_ws(body, i + 5)
+        if body[paren] != '(':
+            raise InterpError('while 后面不是括号')
+        close = match_bracket(body, paren)
+        cond = body[paren + 1:close].strip()
+        stmt, nxt = self.loop_body(body, close + 1)
+        loops = 0
+        while self.truth(self.eval(cond, env)):
+            self.run_block(stmt, env)
+            loops += 1
+            if loops > self.LOOP_CAP:
+                raise InterpError('while 超过 %d 次，命令构建代码里不该有这种循环' % self.LOOP_CAP)
+        return nxt
+
     def exec_simple(self, stmt, env):
         stmt = stmt.strip()
         if not stmt:
+            return None
+        m = re.fullmatch(r'([A-Za-z_$][\w$]*)\s*(\+\+|--)', stmt)
+        if m:
+            name, op = m.group(1), m.group(2)
+            cur = env.get(name)
+            if cur is None or cur.t != 'num':
+                raise InterpError('对非数字做 %s: %s' % (op, name))
+            env[name] = vnum(cur.v + (1 if op == '++' else -1))
             return None
         eq = self.find_assign(stmt)
         if eq >= 0:
@@ -628,8 +805,10 @@ class ExprParser:
         self.i += 1
 
     # 三元
+    CMP_OPS = ('==', '!=', '>=', '<=', '>', '<')
+
     def parse_ternary(self, env):
-        cond = self.parse_unary(env)
+        cond = self.parse_logic(env)
         self.skip_ws()
         if self.peek() == '?':
             self.i += 1
@@ -638,6 +817,98 @@ class ExprParser:
             b = self.parse_ternary(env)
             return a if Interp.truth(cond) else b
         return cond
+
+    def parse_logic(self, env):
+        """&& / || / 比较。命令树的参数边界与 for 的循环条件都靠它。"""
+        left = self.parse_cmp(env)
+        while True:
+            self.skip_ws()
+            two = self.s[self.i:self.i + 2]
+            if two == '&&':
+                self.i += 2
+                right = self.parse_cmp(env)
+                left = vbool(Interp.truth(left) and Interp.truth(right))
+                continue
+            if two == '||':
+                self.i += 2
+                right = self.parse_cmp(env)
+                left = vbool(Interp.truth(left) or Interp.truth(right))
+                continue
+            return left
+
+    def parse_cmp(self, env):
+        left = self.parse_arith(env)
+        self.skip_ws()
+        if self.s[self.i:self.i + 10] == 'instanceof':
+            self.i += 10
+            self.skip_ws()
+            m = re.match(r'[A-Za-z_$][\w$.]*', self.s[self.i:])
+            if not m:
+                raise InterpError('instanceof 后面不是类型名')
+            self.i += len(m.group(0))
+            self.skip_ws()
+            if self.peek() == '<':
+                self.i = match_bracket(self.s, self.i) + 1
+            want_literal = 'LiteralCommandNode' in m.group(0).split('.')[-1]
+            if left.t == 'node':
+                return vbool((left.kind == 'literal') == want_literal)
+            return vbool(False)
+        while True:
+            self.skip_ws()
+            op = None
+            for cand in self.CMP_OPS:
+                if self.s[self.i:self.i + len(cand)] == cand:
+                    op = cand
+                    break
+            if op is None:
+                return left
+            self.i += len(op)
+            right = self.parse_arith(env)
+            if left.t == 'null' or right.t == 'null':
+                # `if (batchArg != null)` 这种判空
+                same = left.t == right.t
+                left = vbool(same if op == '==' else (not same if op == '!=' else False))
+                continue
+            a = left.v if left.t in ('num', 'bool') else None
+            b = right.v if right.t in ('num', 'bool') else None
+            if a is None or b is None:
+                return V('opaque', name='cmp')
+            left = vbool({'==': a == b, '!=': a != b, '>=': a >= b, '<=': a <= b,
+                          '>': a > b, '<': a < b}[op])
+
+    def parse_arith(self, env):
+        """加减乘除。树上用到它的地方不多，但都出现在参数边界上
+        （`IntArg.of(0, EngineSprite.profileCount() - 1, …)`），算错就是错的树。"""
+        v = self.parse_unary(env)
+        while True:
+            self.skip_ws()
+            c = self.peek()
+            # 注意：空串 `'' in '+-*/%'` 为真，到词尾必须显式挡住
+            if not c or c not in '+-*/%':
+                return v
+            # `ctx -> ...` 里的箭头不是减号
+            if c == '-' and self.s[self.i + 1:self.i + 2] == '>':
+                return v
+            self.i += 1
+            rhs = self.parse_unary(env)
+            if c == '+' and v.t in ('str', 'num') and rhs.t in ('str', 'num'):
+                # 命令名是拼出来的（`"cmd" + k`），拼错了整条分支的名字就不对
+                v = vstr(str(v.v) + str(rhs.v))
+                continue
+            if v.t != 'num' or rhs.t != 'num':
+                # 其它非数字组合：不猜，交给调用方当不透明值
+                return V('opaque', name='expr')
+            a, b = v.v, rhs.v
+            if c == '+':
+                v = vnum(a + b)
+            elif c == '-':
+                v = vnum(a - b)
+            elif c == '*':
+                v = vnum(a * b)
+            elif c == '/':
+                v = vnum(a / b if b else 0)
+            else:
+                v = vnum(a % b if b else 0)
 
     def parse_unary(self, env):
         self.skip_ws()
@@ -754,6 +1025,13 @@ class ExprParser:
             return vclass(name)
         if name in ('Math', 'Double', 'Integer', 'List', 'File', 'String'):
             return vclass(name)
+        # 同一份命令类里的静态常量（SPAWN_COUNT 这类），先查表
+        own = STATIC_FIELDS.get((self.it.current_cls, name))
+        if own is not None:
+            return own
+        # 全限定名（com.isgk.…）从包根开始，按类名一路取下去
+        if name in ('com', 'net', 'org', 'java'):
+            return vclass(name)
         # 未加载但一定是类名（大写开头）的引用，比如 ImageUtil / VideoUtil
         if name[0].isupper():
             return vclass(name)
@@ -769,13 +1047,23 @@ class ExprParser:
         cls = m.group(0)
         self.i += len(cls)
         self.skip_ws()
+        # 菱形：`new ArrayList<>()`
+        if self.peek() == '<':
+            end = match_bracket(self.s, self.i)
+            self.i = end + 1
+            self.skip_ws()
         args = self.parse_args(env) if self.peek() == '(' else []
+        if cls in ('ArrayList', 'LinkedList'):
+            return V('list', items=[])
         if cls == 'EnumArgumentType':
             return V('enumtype', error=args[0].v, choices=[c.v for c in args[1].items])
         return V('inst', cls=cls, fields={'buildContext': args[0]} if args else {})
 
     def get_attr(self, v, name):
         if v.t == 'class':
+            hit = STATIC_FIELDS.get((v.name, name)) or STATIC_FIELDS.get((v.name.split('.')[-1], name))
+            if hit is not None:
+                return hit
             if v.name == 'Double' and name == 'MAX_VALUE':
                 return vnum(sys.float_info.max)
             if v.name == 'Double' and name == 'MIN_VALUE':
@@ -813,6 +1101,10 @@ class ExprParser:
                 return recv
             if name == 'requires':
                 return recv
+            if name == 'build':
+                # Brigadier 的 build() 只是把 builder 冻结成节点树；这里把同一个 builder
+                # 包成 node/tree 以便 `for (… : root.build().getChildren())` 能跑。
+                return V('tree', node=recv)
             raise InterpError('builder 上不支持的方法 .%s()' % name)
 
         if recv.t == 'class':
@@ -822,6 +1114,12 @@ class ExprParser:
                     return vbuilder('literal', args[0].v)
                 if name == 'argument':
                     t = args[1]
+                    if args[0].t != 'str':
+                        raise InterpError('argument 的名字不是字符串: %r' % (args[0],))
+                    if t.t == 'enumtype':
+                        # EnumArgumentType.<名字>() 直接返回选项表，不在 TYPE_FACTORIES 里
+                        return vbuilder('argument', args[0].v,
+                                        type_={'kind': 'enum', 'choices': t.choices, 'error': t.error})
                     if t.t != 'type':
                         raise InterpError('argument 的类型不是描述符: %r' % (t,))
                     return vbuilder('argument', args[0].v, type_=t.desc)
@@ -834,6 +1132,9 @@ class ExprParser:
                                        'min': num(args[0]), 'max': num(args[1]), 'def': num(args[2])})
             if cls == 'List' and name == 'of':
                 return V('list', items=args)
+            got = STATIC_GETTERS.get((cls.split('.')[-1], name))
+            if got is not None:
+                return got
             key = (cls, name)
             if key in TYPE_FACTORIES:
                 kind = TYPE_FACTORIES[key]
@@ -845,6 +1146,38 @@ class ExprParser:
             if cls in self.it.classes:
                 return self.it.call_user(cls, name, args)
             raise InterpError('%s.%s() 没有对应实现（类未加载）' % (cls, name))
+
+        if recv.t == 'list':
+            if name == 'add':
+                recv.items.append(args[0])
+                return vbool(True)
+            if name == 'isEmpty':
+                return vbool(not recv.items)
+            if name == 'size':
+                return vnum(len(recv.items))
+            raise InterpError('List 上不支持 .%s()' % name)
+
+        if recv.t == 'tree':
+            if name == 'getChildren':
+                return V('list', items=[V('node', name=ch.name, node=ch, kind=ch.kind)
+                                        for ch in recv.node.children])
+            raise InterpError('节点树上不支持 .%s()' % name)
+
+        if recv.t == 'node':
+            if name == 'getName':
+                return vstr(recv.name)
+            raise InterpError('节点上不支持 .%s()' % name)
+
+        if recv.t == 'str':
+            if name == 'equals':
+                return vbool(args[0].t == 'str' and args[0].v == recv.v)
+            if name == 'equalsIgnoreCase':
+                return vbool(args[0].t == 'str' and args[0].v.lower() == recv.v.lower())
+            if name == 'isEmpty':
+                return vbool(recv.v == '')
+            if name == 'length':
+                return vnum(len(recv.v))
+            raise InterpError('字符串上不支持 .%s()' % name)
 
         if recv.t == 'inst':
             return self.it.call_user(recv.cls, name, args, recv=recv)
@@ -891,6 +1224,7 @@ def dump_tree(node, depth=0):
 
 def main():
     classes = load_classes()
+    load_static_fields()
     it = Interp(classes)
     root = it.call_user('ParticleLabCommand', 'build', [])
     if root is None or root.t != 'builder' or root.kind != 'literal':
@@ -912,11 +1246,26 @@ def main():
             print(' '.join(p), '::', ' '.join('%s:%s%s' % (x['name'], x['type']['kind'], '*' if x['executes'] else '')
                                               for x in a))
 
-    with open(OUT, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write('\n')
-
+    text = json.dumps(data, ensure_ascii=False, indent=1) + '\n'
     nargs = sum(len(a) for _, a in branches)
+
+    if '--check' in sys.argv:
+        # 只比对、不写盘：给「命令表是不是还跟源码对得上」当一道关。
+        try:
+            with open(OUT, encoding='utf-8') as f:
+                committed = f.read()
+        except FileNotFoundError:
+            print('命令表不存在：%s（先跑一次 python tools/extract_cmd_spec.py）' % OUT)
+            raise SystemExit(1)
+        if committed != text:
+            print('命令表与源码不一致：%s 需要重新生成（python tools/extract_cmd_spec.py）' % OUT)
+            raise SystemExit(1)
+        print('命令表与源码一致：%d 条分支 / %d 个参数' % (len(branches), nargs))
+        return
+
+    with open(OUT, 'w', encoding='utf-8') as f:
+        f.write(text)
+
     print('提取完成：%d 条分支 / %d 个参数 → %s' % (len(branches), nargs, OUT))
 
 
