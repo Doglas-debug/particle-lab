@@ -58,6 +58,7 @@ import org.slf4j.LoggerFactory;
  * GET  /stats                        → 引擎粒子数、本模组托管数、组数、聊天序号
  * GET  /groups                       → 有活粒子的组名与颗数（排查泄漏组用）
  * GET  /dump?group=NAME&limit=5      → 组内前 N 个活着的粒子的位置/速度/颜色
+ * GET  /engine?group=NAME&limit=5    → 自研引擎组内前 N 颗的位置/透明度
  * GET  /chat?since=0                 → 序号 >= since 的聊天行
  * GET  /screenshot?downscale=1       → PNG 字节流
  * POST /cmd   body=多行指令           → 排队交给客户端执行，返回接受条数
@@ -130,6 +131,16 @@ public final class DebugServer {
                 case "/groups" -> {
                     List<String> lines = onMainThread(ParticleRunner::groupSummaries);
                     sendText(ex, 200, lines.isEmpty() ? "没有活着的组。" : String.join("\n", lines));
+                }
+                case "/engine" -> {
+                    String group = param(ex, "group");
+                    int limit = parseInt(param(ex, "limit"), 5);
+                    java.util.List<String> lines = onMainThread(
+                            () -> com.isgk.pc.client.engine.EngineParticles.describeGroup(group, limit));
+                    String summary = lines.isEmpty() ? "" : lines.get(lines.size() - 1);
+                    sendJson(ex, 200, "{\"group\":" + quote(group)
+                            + ",\"summary\":" + quote(summary)
+                            + ",\"lines\":" + stringArray(lines) + "}");
                 }
                 case "/dump" -> {
                     String group = param(ex, "group");

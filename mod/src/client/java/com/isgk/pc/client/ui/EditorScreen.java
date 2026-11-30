@@ -255,6 +255,15 @@ public final class EditorScreen extends Screen {
     private int primIndex = 0;
     private int count = 400;
     private double sizeScale = 3.0;
+    /**
+     * 生成中心偏移（格）：铺的时候加在中心上，相对「生成本来在哪」偏一段。
+     *
+     * <p>库页也有一组同名的滑杆，但那组按形状 id 存键、只用于老通道的 parameter 指令；
+     * 这组跟着面板参数走，两边各管各的，谁也改不动谁。
+     */
+    private double spawnOffX = 0.0;
+    private double spawnOffY = 0.0;
+    private double spawnOffZ = 0.0;
     private int modeIndex = EngineParticles.MODE_BILLBOARD;
     private int lightIndex = EngineParticle.LIGHT_FULL;
     /** 面板自己的引擎参数。滑杆读写这里，不再直接读写引擎的世界默认值。 */
@@ -1018,6 +1027,17 @@ public final class EditorScreen extends Screen {
         y = slider(x, y, w, "count", "颗数", 20, 20000, this.count,
                 v -> String.valueOf((int) Math.round(v)),
                 v -> this.count = (int) Math.round(v));
+        y = endGrid();
+
+        // 生成中心偏移：相对「铺」时本来会用的那个中心（绑了方块就是方块上方一格，
+        // 没绑就是玩家视线上方）。只挪铺的位置，不改半径、不改参数。
+        y = startGrid(x, y, w);
+        y = slider(x, y, w, "offx", "偏移 X", -32.0, 32.0, this.spawnOffX,
+                v -> String.format("%.1f 格", v), v -> this.spawnOffX = v);
+        y = slider(x, y, w, "offy", "偏移 Y", -32.0, 32.0, this.spawnOffY,
+                v -> String.format("%.1f 格", v), v -> this.spawnOffY = v);
+        y = slider(x, y, w, "offz", "偏移 Z", -32.0, 32.0, this.spawnOffZ,
+                v -> String.format("%.1f 格", v), v -> this.spawnOffZ = v);
         y = endGrid();
 
         y = this.modeRow(x, y, w);
@@ -2696,16 +2716,21 @@ public final class EditorScreen extends Screen {
         // 原点优先用引擎记着的那个（面板上「原点=准星方块」钉的），否则才退回玩家位置。
         // 命令方块在墙上、人站在两步之外时，按玩家算出来的中心永远不是方块那儿。
         // 从生成器方块进来时，原点就是那个方块 —— 参数存在方块上，效果也该长在方块那儿。
+        // 面板上的「偏移 X/Y/Z」也加在这里：写进方块的指令与屏幕上铺出来的必须是同一个点，
+        // 否则调好的位置一存进方块就差了那几格。
         if (this.boundPos != null) {
-            Vec3 o = this.blockOrigin();
+            Vec3 o = this.blockOrigin().add(this.spawnOffX, this.spawnOffY, this.spawnOffZ);
             parts.add("origin " + trim(o.x) + " " + trim(o.y) + " " + trim(o.z));
         } else {
             Vec3 fixed = ParticleLabCommand.originNow();
             if (fixed != null) {
-                parts.add("origin " + trim(fixed.x) + " " + trim(fixed.y) + " " + trim(fixed.z));
+                Vec3 o = fixed.add(this.spawnOffX, this.spawnOffY, this.spawnOffZ);
+                parts.add("origin " + trim(o.x) + " " + trim(o.y) + " " + trim(o.z));
             } else if (mc != null && mc.player != null) {
                 BlockPos p = mc.player.blockPosition();
-                parts.add("origin " + p.getX() + " " + p.getY() + " " + p.getZ());
+                parts.add("origin " + trim(p.getX() + this.spawnOffX) + " "
+                        + trim(p.getY() + this.spawnOffY) + " "
+                        + trim(p.getZ() + this.spawnOffZ));
             }
         }
 
@@ -2825,6 +2850,9 @@ public final class EditorScreen extends Screen {
                 "shape=" + SHAPES[this.shapeIndex],
                 "prim=" + PRIMS[this.primIndex],
                 "count=" + this.count,
+                "offx=" + trim(this.spawnOffX),
+                "offy=" + trim(this.spawnOffY),
+                "offz=" + trim(this.spawnOffZ),
                 "radius=" + trim(this.radius),
                 "psize=" + trim(this.sizeScale),
                 "mode=" + this.modeIndex,
@@ -2894,7 +2922,10 @@ public final class EditorScreen extends Screen {
             return;
         }
         EngineParams p = this.params;
-        for (String piece : line.split("[;,\\n]")) {
+        // 只按分号与换行切：axis/orient 的值本身就是 "x,y,z"，按逗号切会把它们切碎
+        // （切碎后 length 不足 3，整条被静默忽略 —— 现象就是「点了 X 轴、跟视线，重开面板回默认」）。
+        // 表达式里的逗号由 esc() 写成 \\c，不会到这里再被切开。
+        for (String piece : line.split("[;\\n]")) {
             int eq = piece.indexOf('=');
             if (eq <= 0) {
                 continue;
@@ -2920,9 +2951,14 @@ public final class EditorScreen extends Screen {
                     // group 是字符串键，抢在所有 Double.parseDouble 之前处理，
                     // 否则 "panel" 会走到 NumberFormatException 分支被静默丢掉
                     case "group" -> this.group = value.isEmpty() ? "panel" : value;
-                    case "count" -> this.count = (int) Math.round(Double.parseDouble(value));
-                    case "size", "psize" -> this.sizeScale = Double.parseDouble(value);
-                    case "radius" -> this.radius = Double.parseDouble(value);
+                    // 量程外的数一律夹回来：滑杆的 normalize 只夹显示，字段留着原值的话
+                    // 铺出来用的是那个值（实测出现过 radius=0.0375 —— 面板显示 2.0 格、实际看不见）
+                    case "count" -> this.count = (int) Math.round(clamp(Double.parseDouble(value), 20, 20000));
+                    case "offx" -> this.spawnOffX = clamp(Double.parseDouble(value), -128, 128);
+                    case "offy" -> this.spawnOffY = clamp(Double.parseDouble(value), -128, 128);
+                    case "offz" -> this.spawnOffZ = clamp(Double.parseDouble(value), -128, 128);
+                    case "size", "psize" -> this.sizeScale = clamp(Double.parseDouble(value), 0.05, 12.0);
+                    case "radius" -> this.radius = clamp(Double.parseDouble(value), 2.0, 60.0);
                     case "mode" -> this.modeIndex = (int) Math.round(Double.parseDouble(value));
                     case "light" -> this.lightIndex = (int) Math.round(Double.parseDouble(value));
                     case "breathe" -> p.breathe = (float) Double.parseDouble(value);
@@ -3148,32 +3184,35 @@ public final class EditorScreen extends Screen {
         if (center == null) {
             return;
         }
+        // 偏移加在最后一步：中心怎么算的（方块 / 玩家视线）不变，只是整团挪一段。
+        // 另起一个 final 局部量：下面的 lambda 要捕获它，直接改 center 会过不了编译。
+        final Vec3 origin = center.add(this.spawnOffX, this.spawnOffY, this.spawnOffZ);
         String group = this.group;
         double spin = this.params.spinRadPerTick();
         EngineDefaults.scope(() -> {
             EngineParticles.setCurrentGroup(group);
             EngineParticles.clearGroup(group);
-            EngineDefaults.push(this.params, center);
+            EngineDefaults.push(this.params, origin);
             String shape = SHAPES[this.shapeIndex];
             int n = this.count;
             switch (shape) {
-                case "shell" -> EngineParticles.spawnShell(mc.level, center, radius, n,
+                case "shell" -> EngineParticles.spawnShell(mc.level, origin, radius, n,
                         this.modeIndex, this.sizeScale, this.lightIndex);
-                case "ring" -> EngineParticles.spawnRing(mc.level, center, radius, n,
+                case "ring" -> EngineParticles.spawnRing(mc.level, origin, radius, n,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
-                case "spiral" -> EngineParticles.spawnSpiral(mc.level, center, radius, n, 3, 5,
+                case "spiral" -> EngineParticles.spawnSpiral(mc.level, origin, radius, n, 3, 5,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
-                case "nebula" -> EngineParticles.spawnNebula(mc.level, center, radius, n,
+                case "nebula" -> EngineParticles.spawnNebula(mc.level, origin, radius, n,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
-                case "heart" -> EngineParticles.spawnHeart(mc.level, center, radius, n,
+                case "heart" -> EngineParticles.spawnHeart(mc.level, origin, radius, n,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
-                case "star" -> EngineParticles.spawnStar(mc.level, center, radius, n, 5,
+                case "star" -> EngineParticles.spawnStar(mc.level, origin, radius, n, 5,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
-                default -> EngineParticles.spawnPrim(mc.level, center, radius, n, PRIMS[this.primIndex],
+                default -> EngineParticles.spawnPrim(mc.level, origin, radius, n, PRIMS[this.primIndex],
                         this.modeIndex, this.sizeScale, this.lightIndex);
             }
         });
-        this.previewCenter = center;
+        this.previewCenter = origin;
     }
 
     // ================================================================ 指令

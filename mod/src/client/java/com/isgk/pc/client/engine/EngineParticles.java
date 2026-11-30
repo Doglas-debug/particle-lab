@@ -1270,8 +1270,10 @@ public final class EngineParticles {
     /**
      * 环带：一圈粒子绕同一根轴公转，半径与高度各自加一点厚度。
      *
-     * <p>角速度取 0.85~1.15 倍随机 —— 完全同速的话转起来仍是一个刚体圆环，
-     * 差异很小但能让环面自己"活"起来。
+     * <p><b>角速度必须完全一致</b>。这里原本给每颗乘了 0.85~1.15 的随机倍率，理由是
+     * 「同速转起来像刚体，加点差异才活」—— 那是错的：倍率差异会让相位随时间线性拉开，
+     * 0.02 弧度/tick 的转速只要二十几秒，整圈就被抹成一个均匀盘面，与网页版对不上
+     * （网页版整圈同速）。要「活」应该加在半径、厚度、明暗上，不能加在角速度上。
      */
     public static int spawnRing(ClientLevel level, Vec3 center, double radius, int count, int mode,
                                 double sizeScale, int lightMode, double speed) {
@@ -1291,7 +1293,7 @@ public final class EngineParticles {
             EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, i);
             p.setColor(rampColor((float) base + (noise(i, 14) - 0.5f) * 0.05f, 0.95f, 0.10f));
             p.setSpinBasis(basis[0], basis[1], basis[2], basis[3], basis[4], basis[5]);
-            p.setSpin(center.x, center.y, center.z, r, angle, speed * (0.85 + 0.30 * noise(i, 15)), height);
+            p.setSpin(center.x, center.y, center.z, r, angle, speed, height);
             p.setBreathe(breatheAmplitude, BREATHE_SPEED);
             p.setPulse(pulseAmplitude, pulseSpeed, pulsePhaseFor(angle));
             Minecraft.getInstance().particleEngine.add(p);
@@ -1848,6 +1850,41 @@ public final class EngineParticles {
     private static int forEachCurrent(java.util.function.Consumer<EngineParticle> action) {
         EngineParticleGroup group = EngineParticleGroup.current();
         return group == null ? 0 : group.forEachIn(currentGroup, action);
+    }
+
+    /**
+     * 调试用：某个分组前 limit 颗的位置与透明度，给 {@code GET /engine} 端点读。
+     *
+     * <p>老通道有 {@code /dump}，自研引擎这边一直只能看颗数 —— 于是「环带是不是还在一个平面上」
+     * 这类问题只能靠截图猜。这里把坐标交出来，判据就能算出来（协方差第三特征值 / 半径离散度）。
+     */
+    public static java.util.List<String> describeGroup(String name, int limit) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            out.add("引擎还没初始化。");
+            return out;
+        }
+        int[] alive = {0};
+        group.forEachIn(name, p -> {
+            alive[0]++;
+            if (alive[0] > limit) {
+                return;
+            }
+            // 坐标走 IParticle：Particle 的 x/y/z 是 protected，只有实现类内部能直接读
+            // 双重转型：IParticle 是 mixin 补到 Particle 上的，编译期 EngineParticle 没声明实现它
+            com.isgk.pc.client.IParticle ip = (com.isgk.pc.client.IParticle) (Object) p;
+            out.add(String.format(java.util.Locale.ROOT,
+                    "pos=(%.3f, %.3f, %.3f) alpha=%.3f",
+                    ip.getPosX(), ip.getPosY(), ip.getPosZ(), p.lifeAlpha()));
+        });
+        if (alive[0] == 0) {
+            out.add("组 '" + name + "' 里没有活着的引擎粒子。");
+        } else {
+            out.add("组 '" + name + "' 共有 " + alive[0] + " 颗引擎粒子，显示前 "
+                    + Math.min(alive[0], limit) + " 个。");
+        }
+        return out;
     }
 
     /** 某个分组现有多少颗（null = 全部）。 */
