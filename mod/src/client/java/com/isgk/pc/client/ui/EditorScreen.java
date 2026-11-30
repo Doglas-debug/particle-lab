@@ -1261,7 +1261,17 @@ public final class EditorScreen extends Screen {
      * 所以这类式子必须只有一个来源。
      */
     private Vec3 blockOrigin() {
-        return new Vec3(this.boundPos.getX() + 0.5, this.boundPos.getY() + 1, this.boundPos.getZ() + 0.5);
+        return blockCenter(this.boundPos);
+    }
+
+    /**
+     * 方块中心（也就是「方块上方 1 格」那个生成原点）。
+     *
+     * <p>这是整份代码里唯一一处算这条式子 —— 绑定的方块、准星指着对方块、以后再加的
+     * 第三个来源都从这里拿，别再各写一遍 {@code x + 0.5 / y + 1 / z + 0.5}。
+     */
+    private static Vec3 blockCenter(BlockPos pos) {
+        return new Vec3(pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
     }
 
     /**
@@ -2278,9 +2288,8 @@ public final class EditorScreen extends Screen {
                 return;
             }
             BlockPos pos = hit.getBlockPos();
-            // 必须是方块中心，不是方块角：batch 里写进方块的 origin 用的就是中心，
-            // 这里少 0.5 的话「钉完原点」和「绑方块铺」会差半格，而且都看不出来。
-            Vec3 origin = new Vec3(pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5);
+            // 必须是方块中心，不是方块角 —— 与 batch 里写进方块的 origin 同一处算法。
+            Vec3 origin = blockCenter(pos);
             runCommand("particlex engine origin " + trim(origin.x) + " " + trim(origin.y)
                     + " " + trim(origin.z));
             ClientMessages.info("原点钉在 " + trim(origin.x) + " " + trim(origin.y) + " " + trim(origin.z)
