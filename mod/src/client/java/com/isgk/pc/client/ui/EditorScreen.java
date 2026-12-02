@@ -1363,9 +1363,10 @@ public final class EditorScreen extends Screen {
             }
             this.rebuildWidgets();
         }).bounds(x, y, w, 18).build());
-        y += 21;
-        this.line(x, y, "指令：" + composeLib());
-        y += 12;
+        // 按钮高 18、最小间隙 4 —— 走 21 会剩 3px，被自己的排版自检判成「字贴框」。
+        y += 22;
+        // 这条指令几百个字符，不换行会横向铺满整个面板，跟滚动条、底栏按钮全相交。
+        y = wrapLine("指令：" + composeLib(), y);
     }
 
     /**
@@ -3611,7 +3612,10 @@ public final class EditorScreen extends Screen {
         }
         this.gridCol = 0;
         this.gridOn = false;
-        return this.gridY;
+        // 滑杆高 13、行高 14，最后一行滑杆的底边就在 gridY-1 —— 紧接着写说明文字只剩 1px，
+        // 会被 findOverlaps 的「字贴框」判据逮住（2026-12-02 用户报库页底部重叠两处就是这么来的）。
+        // 在出口处一次让够，比每个调用点各补一次可靠。
+        return this.gridY + MIN_NOTE_GAP - 1;
     }
 
     private static List<Integer> indexes(int n) {

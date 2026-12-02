@@ -171,20 +171,39 @@ async function main() {
   const currentTabName = (firstWidgets.match(/▶\s*(\S+)/) || [])[1] || '';
   const savedTab = Math.max(0, NAMES.indexOf(currentTabName));
 
-  // 2) 九页：每页都有控件、都没有压盖/贴边
+  // 2) 九页：每页都有控件、都没有压盖/贴边。
+  //
+  // 只在顶部查是不够的 —— 2026-12-02 用户报「库页最底下提示重叠两处」，
+  // 而那时这条关是绿的：库页的「指令：…」那行在页面最末，滚到底才进可视区。
+  // 所以每页查两次：顶上、以及滚到底之后。
   let pageFails = 0;
   for (let i = 0; i < NAMES.length; i++) {
     const tabOut = (await cmd('panel tab ' + i, { wait: 900 })).join(' ');
     const widgets = (await cmd('panel widgets', { wait: 700 })).join(' ');
-    const overlap = (await cmd('panel overlap', { wait: 700 })).join(' ');
     const count = /共 (\d+) 个/.exec(widgets);
-    const ok = tabOut.includes('面板页：') && count && Number(count[1]) > 0 && overlap.includes('这一页没有压盖');
-    if (!ok) {
+    const topOverlap = (await cmd('panel overlap', { wait: 700 })).join(' ');
+    const problems = [];
+    if (!tabOut.includes('面板页：')) problems.push('切页失败');
+    if (!count || Number(count[1]) === 0) problems.push('没有控件');
+    if (!topOverlap.includes('这一页没有压盖')) problems.push('顶部：' + topOverlap.slice(0, 160));
+
+    // 滚到底再查一遍。单次上限 400，多滚几次把长页滚穿。
+    for (let k = 0; k < 4; k++) {
+      await cmd('panel scroll 400', { wait: 250 });
+    }
+    const bottomOverlap = (await cmd('panel overlap', { wait: 700 })).join(' ');
+    if (!bottomOverlap.includes('这一页没有压盖')) {
+      problems.push('滚到底：' + bottomOverlap.slice(0, 160));
+    }
+    await cmd('panel scroll -400', { wait: 200 });
+    await cmd('panel scroll -400', { wait: 200 });
+
+    if (problems.length) {
       pageFails++;
-      check(`第 ${i} 页（${NAMES[i]}）`, false, `控件 ${count ? count[1] : '?'} 个；${overlap.slice(0, 120)}`);
+      check(`第 ${i} 页（${NAMES[i]}）`, false, `控件 ${count ? count[1] : '?'} 个；${problems.join('；')}`);
     }
   }
-  check('九页排版：每页有控件且没有压盖/贴边', pageFails === 0, pageFails ? `${pageFails} 页不合格` : '9/9');
+  check('九页排版：顶部与滚到底都没有压盖/贴边', pageFails === 0, pageFails ? `${pageFails} 页不合格` : '9/9 两处都干净');
 
   // 3) 环带共面 + 4) 偏移生效 + 5) 总数口径（只在预览组里做，别碰世界的方块）
   const group = await panelGroup();
