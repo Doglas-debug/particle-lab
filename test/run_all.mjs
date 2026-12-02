@@ -1,6 +1,6 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 十九道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
+// 二十道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
 //   0. 分支冒烟——168 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   0b 命令表同步——重跑一次提取器，与仓库里的 spec.generated.json 逐字节比（模组改了命令忘了重跑会红）
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
@@ -13,6 +13,8 @@
 //   8. WebGL 投影矩阵——与 CPU 侧同一条公式对拍（这道关存在的原因见测试文件头）
 //   9. 页面骨架——index.html/style.css 的结构事实：JS 用的 id 都在、三栏布局没被改回、参数与指令在右栏、CSS 注释没混进 //（见该文件头）
 //  10. 面板作用域——引擎默认值的抄还清单、面板里直接写引擎的方法白名单、生成器重铺套了作用域（只读源码，不启动游戏）
+//  0c engine 用法表——ParticleLabCommand.java 里手写的 ENGINE_USAGE 必须与命令树一一对应
+//  0d 手册参数表——docs/引擎粒子指令手册.md 第十一节必须列出每个带参数的 engine 子命令
 //  10b ColorBlock 形状对拍——web/shapes.js 与 Java 的 ParameterShapes 参数表与指令逐字一致
 //      （含 21 项运动参数；它曾经只在非 quick 里跑，于是红了很久没人看见）
 //  11. 表达式差分——JS 引擎 vs Java 参考实现逐位对拍
@@ -38,6 +40,7 @@ const steps = [
   { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
   { name: '命令表同步', file: 'test/spec_sync.mjs', args: [] },
   { name: 'engine 用法表', file: 'test/check_engine_help.mjs', args: [] },
+  { name: '手册参数表', file: 'test/check_manual_params.mjs', args: [] },
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
   { name: 'custom 模式', file: 'test/custom_modes.mjs', args: [] },

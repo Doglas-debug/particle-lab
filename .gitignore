@@ -5,6 +5,10 @@ node_modules/
 
 # 运行时/临时
 .tmp/
+
+# 补丁脚本留下的备份（*.bak-xxx 一律不入库）——
+# 2026-12-02 查出 5 个被提交进 30194cb：3 份文档副本 + 2 份 EditorScreen 副本，共 8000 多行。
+*.bak-*
 .dsh-pilot/
 .dsh-vision-router/
 

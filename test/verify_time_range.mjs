@@ -30,6 +30,10 @@ const startedAt = Date.now();
 const problems = [];
 const lines = [];
 const log = (...a) => { const s = a.join(' '); lines.push(s); console.log(s); };
+
+// 报告文件入库，控制台只给人看。耗时每次都不一样，写进文件会让每次跑完都 dirty 一份跟踪文件，
+// 所以落盘前把它摘掉 —— 结论、各项数值照旧。
+const forFile = (ls) => ls.map((l) => l.replace(/，耗时 [\d.]+ 秒 ===$/, ' ==='));
 const fmt6 = n => { let s = n.toFixed(6); if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, ''); return s === '-0' ? '0' : s; };
 const compile = (src) => { try { return parseAndCompile(src) || null; } catch { return null; } };
 const newStruct = () => { const st = new ParticleStruct(); st.cr = st.cg = st.cb = 1; st.alpha = 1; st.size = 1; return st; };
@@ -280,5 +284,5 @@ if (SELFTEST) {
   for (const p of problems) log(`  [未通过] ${p}`);
 }
 
-fs.writeFileSync(new URL('./verify_time_range_report.txt', import.meta.url), lines.join('\n') + '\n', 'utf8');
+fs.writeFileSync(new URL('./verify_time_range_report.txt', import.meta.url), forFile(lines).join('\n') + '\n', 'utf8');
 if (problems.length > 0 || SELFTEST) process.exitCode = 1;

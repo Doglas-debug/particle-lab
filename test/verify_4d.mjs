@@ -33,6 +33,10 @@ const OMEGA = 0.04;    // 每 tick 转的弧度（x–w 平面）
 const TICKS = 160;     // 约 0.9 圈
 const lines = [];
 const log = (...a) => { const s = a.join(' '); lines.push(s); console.log(s); };
+
+// 报告文件入库，控制台只给人看。耗时每次都不一样，写进文件会让每次跑完都 dirty 一份跟踪文件，
+// 所以落盘前把它摘掉 —— 结论、各项数值照旧。
+const forFile = (ls) => ls.map((l) => l.replace(/，耗时 [\d.]+ 秒 ===$/, ' ==='));
 const hyp = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
 const fmt6 = n => { let s = n.toFixed(6); if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, ''); return s === '-0' ? '0' : s; };
 
@@ -666,5 +670,5 @@ log('');
 log(`=== 结论：${problems.length ? `${problems.length} 项未通过` : `全部通过${javaSkipped ? '（B 段已跳过）' : ''}`}，耗时 ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 ===`);
 for (const p of problems) log(`  [未通过] ${p}`);
 
-fs.writeFileSync(new URL('./verify_4d_report.txt', import.meta.url), lines.join('\n') + '\n', 'utf8');
+fs.writeFileSync(new URL('./verify_4d_report.txt', import.meta.url), forFile(lines).join('\n') + '\n', 'utf8');
 if (problems.length > 0) process.exitCode = 1;
