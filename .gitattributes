@@ -1,0 +1,32 @@
+# 行尾统一（2026-12-02）
+#
+# 为什么要有这个文件：仓库里原本 72 个文件是 CRLF、502 个是 LF、还有 1 个混合的。
+# 后果不是功能问题，而是三件事：
+#   1. 补丁脚本每次都得自己探行尾 —— 读进来是 \r\n，用 \n 去 assert 就命中 0 次，
+#      整份脚本 abort 且一处都不写（这个坑踩过很多次，见 docs/交接清单-2026-11-28.md §6 第 5 条）。
+#   2. 有人用编辑器把文件存成另一种行尾时，git 认为整份文件每一行都改了。
+#   3. git blame / git log -S 因此失效。
+#
+# 规则只影响「仓库里怎么存」与「检出时怎么还原」，不改工作区里已有的文件内容 ——
+# 存量文件要统一得跑一次 `git add --renormalize .`（2026-12-02 已做，单独一次提交）。
+#
+# 注意 mod/.gitattributes 仍然生效（git 按目录层级就近匹配），那里管 gradlew 与 *.bat。
+
+# 默认：所有文本文件按 LF 存。这条放在最前面，下面的具体规则覆盖它。
+* text=auto eol=lf
+
+# Windows 脚本必须是 CRLF —— cmd.exe 与 PowerShell 5.1 对 LF 的 .bat/.ps1 有兼容问题。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制：不做任何行尾转换，也不做文本 diff。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.mp4 binary
+*.zip binary
+*.jar binary
+*.ico binary
+*.webp binary
