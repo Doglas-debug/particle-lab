@@ -2769,6 +2769,14 @@
     "bench",
     "one"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "bench",
+    "one"
+   ],
    "args": [
     {
      "name": "count",
@@ -2936,7 +2944,7 @@
       "max": 30000000,
       "def": 0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "y",
@@ -2946,7 +2954,7 @@
       "max": 320,
       "def": 64
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "z",
@@ -2997,6 +3005,14 @@
     "particlex",
     "panel",
     "fade"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "tab"
    ],
    "args": []
   },
@@ -3097,6 +3113,14 @@
     "panel",
     "scroll"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "scroll"
+   ],
    "args": [
     {
      "name": "pixels",
@@ -3109,6 +3133,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "panel",
+    "libidx"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3203,6 +3235,14 @@
     "engine",
     "spawn"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "spawn"
+   ],
    "args": [
     {
      "name": "count",
@@ -3268,6 +3308,14 @@
     "engine",
     "clear",
     "all"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "channel"
    ],
    "args": []
   },
@@ -3347,6 +3395,14 @@
     "engine",
     "glow"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "glow"
+   ],
    "args": [
     {
      "name": "layers",
@@ -3359,6 +3415,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "breathe"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3385,6 +3449,14 @@
     "engine",
     "look"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "look"
+   ],
    "args": [
     {
      "name": "size",
@@ -3400,7 +3472,7 @@
      "name": "alpha",
      "type": {
       "kind": "integer",
-      "min": 1,
+      "min": 0,
       "max": 400,
       "def": 0
      },
@@ -3417,6 +3489,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "sprite"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3443,6 +3523,14 @@
     "engine",
     "lum"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "lum"
+   ],
    "args": [
     {
      "name": "percent",
@@ -3455,6 +3543,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "sort"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3481,6 +3577,14 @@
     "engine",
     "maxpx"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "maxpx"
+   ],
    "args": [
     {
      "name": "pixels",
@@ -3500,6 +3604,14 @@
     "engine",
     "atten"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "atten"
+   ],
    "args": [
     {
      "name": "ref",
@@ -3512,6 +3624,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "trail"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3759,6 +3879,14 @@
     "engine",
     "pulse"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "pulse"
+   ],
    "args": [
     {
      "name": "percent",
@@ -3768,7 +3896,7 @@
       "max": 60,
       "def": 0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "speed",
@@ -3788,6 +3916,14 @@
     "engine",
     "pulsewave"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "pulsewave"
+   ],
    "args": [
     {
      "name": "on",
@@ -3800,6 +3936,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "gravity"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3872,6 +4016,14 @@
     "engine",
     "drag"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "drag"
+   ],
    "args": [
     {
      "name": "keep",
@@ -3891,6 +4043,14 @@
     "engine",
     "wind"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "wind"
+   ],
    "args": [
     {
      "name": "x",
@@ -3900,7 +4060,7 @@
       "max": 20.0,
       "def": 0.02
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "y",
@@ -3910,7 +4070,7 @@
       "max": 20.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "z",
@@ -3923,6 +4083,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "wave"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -3959,6 +4127,14 @@
     "engine",
     "attract"
    ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "attract"
+   ],
    "args": [
     {
      "name": "strength",
@@ -3981,6 +4157,14 @@
      "executes": true
     }
    ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "vortex"
+   ],
+   "args": []
   },
   {
    "path": [
@@ -4025,6 +4209,14 @@
    "path": [
     "particlex",
     "engine",
+    "zone"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
     "zone",
     "off"
    ],
@@ -4046,7 +4238,7 @@
       "max": 30000000.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "y",
@@ -4056,7 +4248,7 @@
       "max": 30000000.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "z",
@@ -4066,7 +4258,7 @@
       "max": 30000000.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "radius",
@@ -4207,7 +4399,7 @@
       "max": 100.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "y",
@@ -4217,7 +4409,7 @@
       "max": 100.0,
       "def": 0.0
      },
-     "executes": false
+     "executes": true
     },
     {
      "name": "z",

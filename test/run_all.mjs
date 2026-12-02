@@ -1,7 +1,9 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 二十道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
+// 二十一道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
 //   0. 分支冒烟——168 条命令分支各拼一条样例命令，必须都能 parse → print 回来
+//   0a 最短形式可达——每条路径按「必填喂样例、可选全省略」拼一条最短命令，必须能解析
+//      （`/particlex engine spawn` 曾经跑不了：.executes() 挂错层，而它是指南第 27 行的第一条命令）
 //   0b 命令表同步——重跑一次提取器，与仓库里的 spec.generated.json 逐字节比（模组改了命令忘了重跑会红）
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
@@ -38,6 +40,7 @@ const live = process.argv.includes('--live');
 
 const steps = [
   { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
+  { name: '最短形式可达', file: 'test/spec_noarg.mjs', args: [] },
   { name: '命令表同步', file: 'test/spec_sync.mjs', args: [] },
   { name: 'engine 用法表', file: 'test/check_engine_help.mjs', args: [] },
   { name: '手册参数表', file: 'test/check_manual_params.mjs', args: [] },

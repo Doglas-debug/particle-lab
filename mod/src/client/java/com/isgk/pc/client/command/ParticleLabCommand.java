@@ -426,7 +426,12 @@ public final class ParticleLabCommand {
                                 })))
                 .then(ClientCommands.literal("at")
                         .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
+                                .executes(ctx -> panelAt(
+                                        DefaultedArgumentType.IntArg.get(ctx, "x", 0), 64, 0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
+                                        .executes(ctx -> panelAt(
+                                                DefaultedArgumentType.IntArg.get(ctx, "x", 0),
+                                                DefaultedArgumentType.IntArg.get(ctx, "y", 64), 0))
                                         .then(ClientCommands.argument("z", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                                 .executes(ctx -> panelAt(
                                                         DefaultedArgumentType.IntArg.get(ctx, "x", 0),
@@ -440,6 +445,7 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
                 .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
+                        .executes(ctx -> switchPanelTab(0))
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 8, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
@@ -457,10 +463,15 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.argument("name", StringArgumentType.word())
                                 .executes(ctx -> setPanelGroup(StringArgumentType.getString(ctx, "name")))))
                 .then(ClientCommands.literal("scroll")
+                        .executes(ctx -> scrollPanel(0))
                         .then(ClientCommands.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
                                 .executes(ctx -> scrollPanel(
                                         DefaultedArgumentType.IntArg.get(ctx, "pixels", 0)))))
                 .then(ClientCommands.literal("libidx")
+                        .executes(ctx -> {
+                            ClientMessages.info(EditorScreen.setLibIndexFromCommand(0));
+                            return 1;
+                        })
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 17, 0))
                                 .executes(ctx -> {
                                     ClientMessages.info(EditorScreen.setLibIndexFromCommand(
@@ -756,6 +767,11 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> one =
                 ClientCommands.literal("one")
+                        .executes(ctx -> {
+                            BenchRunner.startOne(1000, 0, 0);
+                            ClientMessages.info("开始单场景：count=1000 chars=0 kind=0（全默认值）");
+                            return 1;
+                        })
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, ParticleCap.MAX, 1000))
                                 .then(ClientCommands.argument("chars", DefaultedArgumentType.IntArg.of(0, 4000, 0))
                                         .then(ClientCommands.argument("kind", DefaultedArgumentType.IntArg.of(0, 5, 0))
@@ -865,8 +881,8 @@ public final class ParticleLabCommand {
                                                 SPAWN_SIZE, SPAWN_LIGHT)))
                                 .executes(ctx -> spawnEngine(
                                         DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
-                                        SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT))
-                        .executes(ctx -> spawnEngine(SPAWN_COUNT, SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT)));
+                                        SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT)))
+                        .executes(ctx -> spawnEngine(SPAWN_COUNT, SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT));
 
         LiteralArgumentBuilder<FabricClientCommandSource> info =
                 ClientCommands.literal("info").executes(ctx -> {
@@ -961,74 +977,41 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> channel =
                 ClientCommands.literal("channel")
+                        .executes(ctx -> applyChannel(0))
                         .then(ClientCommands.argument("id", DefaultedArgumentType.IntArg.of(0, 2, 0))
-                                .executes(ctx -> {
-                                    int id = DefaultedArgumentType.IntArg.get(ctx, "id", 0);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setChannel(id);
-                                    ClientMessages.info(switch (id) {
-                                        case 1 -> "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）";
-                                        case 2 -> "2 加法混合（自编译管线，绕开 Iris）"
-                                                + (com.isgk.pc.client.engine.EnginePipeline.failure() == null
-                                                ? "" : " —— 初始化失败：" + com.isgk.pc.client.engine.EnginePipeline.failure());
-                                        default -> "0 原版 quad（光影下正常，有光照）";
-                                    });
-                                    return id;
-                                }));
+                                .executes(ctx -> applyChannel(DefaultedArgumentType.IntArg.get(ctx, "id", 0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> glow =
                 ClientCommands.literal("glow")
+                        .executes(ctx -> applyGlow(1))
                         .then(ClientCommands.argument("layers", DefaultedArgumentType.IntArg.of(1, 3, 1))
-                                .executes(ctx -> {
-                                    int layers = DefaultedArgumentType.IntArg.get(ctx, "layers", 1);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setGlowLayers(layers);
-                                    ClientMessages.info("柔光层数：" + layers
-                                            + (layers == 1
-                                            ? "（单张 quad，光晕交给光影 bloom）"
-                                            : "（三层同心 quad，不依赖光影也有晕）"));
-                                    return layers;
-                                }));
+                                .executes(ctx -> applyGlow(DefaultedArgumentType.IntArg.get(ctx, "layers", 1))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> breathe =
                 ClientCommands.literal("breathe")
+                        .executes(ctx -> applyBreathe(0))
                         .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 50, 0))
-                                .executes(ctx -> {
-                                    int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
-                                    int n = com.isgk.pc.client.engine.EngineParticles
-                                            .applyBreatheAmplitude(percent / 100.0f);
-                                    ClientMessages.info("呼吸幅度：" + percent + "%（0 = 静止；对场上 "
-                                            + n + " 颗和之后生成的都生效）");
-                                    return percent;
-                                }));
+                                .executes(ctx -> applyBreathe(DefaultedArgumentType.IntArg.get(ctx, "percent", 0))));
 
+        // speed 下界放到 0：写 pulse 0 0 是"关掉脉动"的自然写法，
+        // 原来下界是 1，`pulse 0 0` 会报 "Integer must be between 1 and 40"
+        // 而 percent 已经生效一半，最容易被当成"命令成功了"。
         LiteralArgumentBuilder<FabricClientCommandSource> pulse =
                 ClientCommands.literal("pulse")
+                        .executes(ctx -> applyPulse(0, 5))
                         .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 60, 0))
-                                // speed 下界放到 0：写 pulse 0 0 是"关掉脉动"的自然写法，
-                        // 原来下界是 1，`pulse 0 0` 会报 "Integer must be between 1 and 40"
-                        // 而 percent 已经生效一半，最容易被当成"命令成功了"。
-                        .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(0, 40, 5))
-                                        .executes(ctx -> {
-                                            int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 0);
-                                            int speed = DefaultedArgumentType.IntArg.get(ctx, "speed", 5);
-                                            int n = com.isgk.pc.client.engine.EngineParticles.applyPulse(
-                                                    percent / 100.0f, speed / 100.0f);
-                                            ClientMessages.info("脉动：" + percent + "% ，速度 " + speed
-                                                    + "（0 = 静止；只推半径、不动高度 —— 对场上 " + n
-                                                    + " 颗和之后生成的都生效）");
-                                            return percent;
-                                        })));
+                                .executes(ctx -> applyPulse(
+                                        DefaultedArgumentType.IntArg.get(ctx, "percent", 0), 5))
+                                .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(0, 40, 5))
+                                        .executes(ctx -> applyPulse(
+                                                DefaultedArgumentType.IntArg.get(ctx, "percent", 0),
+                                                DefaultedArgumentType.IntArg.get(ctx, "speed", 5)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> pulsewave =
                 ClientCommands.literal("pulsewave")
+                        .executes(ctx -> applyPulseWave(0))
                         .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 0))
-                                .executes(ctx -> {
-                                    int on = DefaultedArgumentType.IntArg.get(ctx, "on", 0);
-                                    com.isgk.pc.client.engine.EngineParticles.applyPulseWave(on == 1);
-                                    ClientMessages.info(on == 1
-                                            ? "脉动模式：波纹（相位沿角度错开）"
-                                            : "脉动模式：整体呼吸（相位一致）");
-                                    return on;
-                                }));
+                                .executes(ctx -> applyPulseWave(DefaultedArgumentType.IntArg.get(ctx, "on", 0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> range =
                 ClientCommands.literal("range")
@@ -1046,61 +1029,52 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> gravity =
                 ClientCommands.literal("gravity")
+                        .executes(ctx -> applyGravity(0.05))
                         .then(ClientCommands.argument("accel",
                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.05))
-                                .executes(ctx -> {
-                                    double accel = DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05);
-                                    int n = EngineParticles.applyGravity(accel);
-                                    if (n > 0 || !quiet) {
-                                        ClientMessages.info(n == 0
-                                                ? "重力 " + accel + " 已记为默认值，"
-                                                        + "之后铺的粒子会继承（现在场上 0 颗）"
-                                                : "重力 " + accel + " 格/tick²，作用到 " + n + " 颗");
-                                    }
-                                    return n;
-                                }));
+                                .executes(ctx -> applyGravity(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> drag =
                 ClientCommands.literal("drag")
+                        .executes(ctx -> applyDrag(0.96))
                         .then(ClientCommands.argument("keep",
                                         DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.96))
-                                .executes(ctx -> {
-                                    double keep = DefaultedArgumentType.DoubleArg.get(ctx, "keep", 0.96);
-                                    int n = EngineParticles.applyDrag(keep);
-                                    ClientMessages.info("阻力：每 tick 保留 " + keep + "，作用到 " + n + " 颗");
-                                    return n;
-                                }));
+                                .executes(ctx -> applyDrag(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "keep", 0.96))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> wind =
                 ClientCommands.literal("wind")
+                        .executes(ctx -> applyWind(0.02, 0.0, 0.0))
                         .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.02))
+                                .executes(ctx -> applyWind(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02), 0.0, 0.0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
+                                        .executes(ctx -> applyWind(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0), 0.0))
                                         .then(ClientCommands.argument("z",
                                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
-                                                .executes(ctx -> {
-                                                    double x = DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02);
-                                                    double y = DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0);
-                                                    double z = DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0);
-                                                    int n = EngineParticles.applyWind(x, y, z);
-                                                    ClientMessages.info("风场 (" + x + ", " + y + ", " + z
-                                                            + ")，作用到 " + n + " 颗");
-                                                    return n;
-                                                }))));
+                                                .executes(ctx -> applyWind(
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> wave =
                 ClientCommands.literal("wave")
+                        .executes(ctx -> applyWave(0.04, 0.10))
                         .then(ClientCommands.argument("accel",
                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.04))
+                                .executes(ctx -> applyWave(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04), 0.10))
                                 .then(ClientCommands.argument("speed",
                                                 DefaultedArgumentType.DoubleArg.of(0.001, 20.0, 0.10))
                                         .executes(ctx -> applyWave(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10)))
-                                        .executes(ctx -> applyWave(
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04), 0.10)))
-                        .executes(ctx -> applyWave(0.04, 0.10)));
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10)))));
         LiteralArgumentBuilder<FabricClientCommandSource> attract =
                 ClientCommands.literal("attract")
+                        .executes(ctx -> attractTo(0.30, 0.0))
                         .then(ClientCommands.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.30))
                                 // 单参数也要能跑：面板导出的 batch 里就是 "attract 0.4" 一条，
@@ -1115,6 +1089,7 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> vortex =
                 ClientCommands.literal("vortex")
+                        .executes(ctx -> applyVortex(0.40, 4.0, 12.0))
                         .then(ClientCommands.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.40))
                                 .then(ClientCommands.argument("radius",
@@ -1132,14 +1107,26 @@ public final class ParticleLabCommand {
                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40), 4.0, 12.0)));
         LiteralArgumentBuilder<FabricClientCommandSource> zone =
                 ClientCommands.literal("zone")
+                        .executes(ctx -> applyZoneHere(8.0, 0.35))
                         .then(ClientCommands.literal("off").executes(ctx -> applyZoneOff()))
                         .then(ClientCommands.literal("at")
                                 .then(ClientCommands.argument("x",
                                                 DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                        .executes(ctx -> applyZoneAt(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 0.0, 0.0, 8.0, 0.35))
                                         .then(ClientCommands.argument("y",
                                                         DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                                .executes(ctx -> applyZoneAt(
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                        0.0, 8.0, 0.35))
                                                 .then(ClientCommands.argument("z",
                                                                 DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
+                                                        .executes(ctx -> applyZoneAt(
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
+                                                                DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0),
+                                                                8.0, 0.35))
                                                         .then(ClientCommands.argument("radius",
                                                                         DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 8.0))
                                                                 .then(ClientCommands.argument("soft",
@@ -1213,7 +1200,12 @@ public final class ParticleLabCommand {
                         .then(ClientCommands.literal("reset")
                                 .executes(ctx -> applyOrient(0.0, 0.0, 0.0)))
                         .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                .executes(ctx -> applyOrient(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 0.0, 0.0))
                                 .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                        .executes(ctx -> applyOrient(
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0), 0.0))
                                         .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
                                                 .executes(ctx -> applyOrient(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
@@ -1326,8 +1318,13 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> look =
                 ClientCommands.literal("look")
+                        .executes(ctx -> applyLook(100, 0, 12))
                         .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
-                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(1, 400, 0))
+                                .executes(ctx -> applyLook(
+                                        DefaultedArgumentType.IntArg.get(ctx, "size", 100), 0, 12))
+                                // alpha 下界是 0：0 表示「跟随粒子自己的 alpha」，不是"禁止"。
+                                // 原来写 of(1, 400, 0)，默认值 0 低于下界，`look 100 0` 会被 brigadier 拒。
+                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(0, 400, 0))
                                         .then(ClientCommands.argument("whiten",
                                                         DefaultedArgumentType.IntArg.of(0, 100, 12))
                                                 .executes(ctx -> applyLook(
@@ -1341,94 +1338,53 @@ public final class ParticleLabCommand {
                                         DefaultedArgumentType.IntArg.get(ctx, "size", 100), 0, 12)));
         LiteralArgumentBuilder<FabricClientCommandSource> sprite =
                 ClientCommands.literal("sprite")
+                        .executes(ctx -> applySprite(com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))
                         .then(ClientCommands.argument("profile", DefaultedArgumentType.IntArg.of(
                                         0, com.isgk.pc.client.engine.EngineSprite.profileCount() - 1,
                                         com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))
-                                .executes(ctx -> {
-                                    int profile = DefaultedArgumentType.IntArg.get(ctx, "profile",
-                                            com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU);
-                                    com.isgk.pc.client.engine.EngineSprite.setProfile(profile);
-                                    ClientMessages.info("粒子贴图 " + profile + "："
-                                            + com.isgk.pc.client.engine.EngineSprite.profileName(profile));
-                                    return profile;
-                                }));
+                                .executes(ctx -> applySprite(DefaultedArgumentType.IntArg.get(ctx, "profile",
+                                        com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> lum =
                 ClientCommands.literal("lum")
+                        .executes(ctx -> applyLum(80))
                         // 上限开到 400%：光影的 bloom 有阈值，蓝色通道才 0.16 的暖色
                         // 在 100% 时亮度只有 0.55，压不住色调映射；要让它"发光"
                         // 必须能把颜色推到过曝区，剩下的交给 bloom 去扩散。
                         .then(ClientCommands.argument("percent",
                                         DefaultedArgumentType.IntArg.of(1, 4000, 80))
-                                .executes(ctx -> {
-                                    int percent = DefaultedArgumentType.IntArg.get(ctx, "percent", 80);
-                                    com.isgk.pc.client.engine.EngineParticles.setTargetLuminance(percent / 100.0f);
-                                    int applied = com.isgk.pc.client.engine.EngineParticles.applyLuminance();
-                                    ClientMessages.info("配色亮度：" + percent + "%（重设 " + applied
-                                            + " 颗；80 = 原色，越高越容易过曝出发光的白核）");
-                                    return percent;
-                                }));
+                                .executes(ctx -> applyLum(
+                                        DefaultedArgumentType.IntArg.get(ctx, "percent", 80))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> sort =
                 ClientCommands.literal("sort")
+                        .executes(ctx -> applySort(1))
                         .then(ClientCommands.argument("on",
                                         DefaultedArgumentType.IntArg.of(0, 1, 1))
-                                .executes(ctx -> {
-                                    int on = DefaultedArgumentType.IntArg.get(ctx, "on", 1);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setDepthSort(on != 0);
-                                    if (on == 0) {
-                                        ClientMessages.info("深度排序：关（按生成顺序）");
-                                        return 0;
-                                    }
-                                    // 报的是<b>刚发生的那一帧</b>：上一帧排了没有、跳过没有。
-                                    // 只报开关状态会让「四万颗静默不排」看起来和「排了」一模一样。
-                                    int sorted = com.isgk.pc.client.engine.EngineParticleRenderState.lastSorted();
-                                    int skipped = com.isgk.pc.client.engine.EngineParticleRenderState.lastSortSkipped();
-                                    int cap = com.isgk.pc.client.engine.EngineParticleRenderState.maxSortedParticles();
-                                    if (skipped > 0) {
-                                        ClientMessages.warn("深度排序：开，但上一帧 " + skipped
-                                                + " 颗超过上限 " + cap + "，实际没有排序（按生成顺序提交）。"
-                                                + " 想让它生效就分组、把单组压到 " + cap + " 颗以内。");
-                                    } else if (sorted > 0) {
-                                        ClientMessages.info("深度排序：开，上一帧排了 " + sorted + " 颗（上限 " + cap + "）");
-                                    } else {
-                                        ClientMessages.info("深度排序：开，上一帧场上没有可见粒子（上限 " + cap + "）");
-                                    }
-                                    return 1;
-                                }));
+                                .executes(ctx -> applySort(
+                                        DefaultedArgumentType.IntArg.get(ctx, "on", 1))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> trail =
                 ClientCommands.literal("trail")
+                        .executes(ctx -> applyTrail(0))
                         .then(ClientCommands.argument("segments", DefaultedArgumentType.IntArg.of(0, 4, 0))
-                                .executes(ctx -> {
-                                    int segments = DefaultedArgumentType.IntArg.get(ctx, "segments", 0);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setTrailCount(segments);
-                                    ClientMessages.info("拖影：" + segments + " 段（0 = 关）");
-                                    return 1;
-                                }));
+                                .executes(ctx -> applyTrail(
+                                        DefaultedArgumentType.IntArg.get(ctx, "segments", 0))));
         LiteralArgumentBuilder<FabricClientCommandSource> atten =
                 ClientCommands.literal("atten")
+                        .executes(ctx -> applyAtten(12.0))
                         .then(ClientCommands.argument("ref",
                                         DefaultedArgumentType.DoubleArg.of(0.0, 200.0, 12.0))
-                                .executes(ctx -> {
-                                    double ref = DefaultedArgumentType.DoubleArg.get(ctx, "ref", 12.0);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setDepthAtten((float) ref);
-                                    ClientMessages.info(ref <= 0.0
-                                            ? "距离衰减已关闭（远近一样亮）"
-                                            : "距离衰减参考距离 " + ref + " 格（远处按 1/(1+d/" + ref + ") 变暗）");
-                                    return (int) Math.round(ref);
-                                }));
+                                .executes(ctx -> applyAtten(
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "ref", 12.0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> maxpx =
                 ClientCommands.literal("maxpx")
+                        .executes(ctx -> applyMaxpx(40))
                         .then(ClientCommands.argument("pixels",
                                         DefaultedArgumentType.IntArg.of(0, 400, 40))
-                                .executes(ctx -> {
-                                    int pixels = DefaultedArgumentType.IntArg.get(ctx, "pixels", 40);
-                                    com.isgk.pc.client.engine.EngineParticleRenderState.setMaxPixelSize(pixels);
-                                    ClientMessages.info("单颗最大屏幕直径：" + (pixels == 0 ? "不限制" : pixels + " 像素"));
-                                    return pixels;
-                                }));
+                                .executes(ctx -> applyMaxpx(
+                                        DefaultedArgumentType.IntArg.get(ctx, "pixels", 40))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> ring =
                 ClientCommands.literal("ring")
@@ -1851,6 +1807,83 @@ public final class ParticleLabCommand {
     }
 
     /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */
+    /** 渲染通道：0 原版 quad / 1 自建 debugQuads / 2 加法混合。 */
+    private static int applyChannel(int id) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setChannel(id);
+        ClientMessages.info(switch (id) {
+            case 1 -> "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）";
+            case 2 -> "2 加法混合（自编译管线，绕开 Iris）"
+                    + (com.isgk.pc.client.engine.EnginePipeline.failure() == null
+                    ? "" : " —— 初始化失败：" + com.isgk.pc.client.engine.EnginePipeline.failure());
+            default -> "0 原版 quad（光影下正常，有光照）";
+        });
+        return id;
+    }
+
+    /** 柔光层数：1 = 单张 quad，2/3 = 多层同心 quad。 */
+    private static int applyGlow(int layers) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setGlowLayers(layers);
+        ClientMessages.info("柔光层数：" + layers
+                + (layers == 1
+                ? "（单张 quad，光晕交给光影 bloom）"
+                : "（三层同心 quad，不依赖光影也有晕）"));
+        return layers;
+    }
+
+    /** 呼吸幅度：百分比 0 = 静止。 */
+    private static int applyBreathe(int percent) {
+        int n = com.isgk.pc.client.engine.EngineParticles.applyBreatheAmplitude(percent / 100.0f);
+        ClientMessages.info("呼吸幅度：" + percent + "%（0 = 静止；对场上 "
+                + n + " 颗和之后生成的都生效）");
+        return percent;
+    }
+
+    /** 脉动：百分比 + 速度；只推半径、不动高度。 */
+    private static int applyPulse(int percent, int speed) {
+        int n = com.isgk.pc.client.engine.EngineParticles.applyPulse(
+                percent / 100.0f, speed / 100.0f);
+        ClientMessages.info("脉动：" + percent + "% ，速度 " + speed
+                + "（0 = 静止；只推半径、不动高度 —— 对场上 " + n
+                + " 颗和之后生成的都生效）");
+        return percent;
+    }
+
+    /** 脉动模式：0 整体呼吸 / 1 波纹。 */
+    private static int applyPulseWave(int on) {
+        com.isgk.pc.client.engine.EngineParticles.applyPulseWave(on == 1);
+        ClientMessages.info(on == 1
+                ? "脉动模式：波纹（相位沿角度错开）"
+                : "脉动模式：整体呼吸（相位一致）");
+        return on;
+    }
+
+    /** 重力加速度：格/tick²。 */
+    private static int applyGravity(double accel) {
+        int n = EngineParticles.applyGravity(accel);
+        if (n > 0 || !quiet) {
+            ClientMessages.info(n == 0
+                    ? "重力 " + accel + " 已记为默认值，"
+                            + "之后铺的粒子会继承（现在场上 0 颗）"
+                    : "重力 " + accel + " 格/tick²，作用到 " + n + " 颗");
+        }
+        return n;
+    }
+
+    /** 阻力：每 tick 保留的比例。 */
+    private static int applyDrag(double keep) {
+        int n = EngineParticles.applyDrag(keep);
+        ClientMessages.info("阻力：每 tick 保留 " + keep + "，作用到 " + n + " 颗");
+        return n;
+    }
+
+    /** 风场：每 tick 施加的加速度分量。 */
+    private static int applyWind(double x, double y, double z) {
+        int n = EngineParticles.applyWind(x, y, z);
+        ClientMessages.info("风场 (" + x + ", " + y + ", " + z
+                + ")，作用到 " + n + " 颗");
+        return n;
+    }
+
     /** 正弦波（位移式）：{@code accel} 是摆幅、{@code speed} 是角速度。 */
     private static int applyWave(double accel, double speed) {
         int n = EngineParticles.applyWave(accel, speed);
@@ -1874,6 +1907,68 @@ public final class ParticleLabCommand {
                 + " | alpha " + (alpha <= 0 ? "跟随粒子" : alpha + "%")
                 + " | 白化 " + whiten + "%");
         return size;
+    }
+
+    /** 粒子贴图档位。 */
+    private static int applySprite(int profile) {
+        com.isgk.pc.client.engine.EngineSprite.setProfile(profile);
+        ClientMessages.info("粒子贴图 " + profile + "："
+                + com.isgk.pc.client.engine.EngineSprite.profileName(profile));
+        return profile;
+    }
+
+    /** 配色亮度：100 = 原色，越高越容易过曝出发光的白核。 */
+    private static int applyLum(int percent) {
+        com.isgk.pc.client.engine.EngineParticles.setTargetLuminance(percent / 100.0f);
+        int applied = com.isgk.pc.client.engine.EngineParticles.applyLuminance();
+        ClientMessages.info("配色亮度：" + percent + "%（重设 " + applied
+                + " 颗；80 = 原色，越高越容易过曝出发光的白核）");
+        return percent;
+    }
+
+    /** 深度排序开关。报的是刚发生的那一帧：只报开关状态会让「四万颗静默不排」看起来和「排了」一模一样。 */
+    private static int applySort(int on) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setDepthSort(on != 0);
+        if (on == 0) {
+            ClientMessages.info("深度排序：关（按生成顺序）");
+            return 0;
+        }
+        int sorted = com.isgk.pc.client.engine.EngineParticleRenderState.lastSorted();
+        int skipped = com.isgk.pc.client.engine.EngineParticleRenderState.lastSortSkipped();
+        int cap = com.isgk.pc.client.engine.EngineParticleRenderState.maxSortedParticles();
+        if (skipped > 0) {
+            ClientMessages.warn("深度排序：开，但上一帧 " + skipped
+                    + " 颗超过上限 " + cap + "，实际没有排序（按生成顺序提交）。"
+                    + " 想让它生效就分组、把单组压到 " + cap + " 颗以内。");
+        } else if (sorted > 0) {
+            ClientMessages.info("深度排序：开，上一帧排了 " + sorted + " 颗（上限 " + cap + "）");
+        } else {
+            ClientMessages.info("深度排序：开，上一帧场上没有可见粒子（上限 " + cap + "）");
+        }
+        return 1;
+    }
+
+    /** 拖影段数：0 = 关。 */
+    private static int applyTrail(int segments) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setTrailCount(segments);
+        ClientMessages.info("拖影：" + segments + " 段（0 = 关）");
+        return 1;
+    }
+
+    /** 距离衰减参考距离：&lt;=0 关闭。 */
+    private static int applyAtten(double ref) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setDepthAtten((float) ref);
+        ClientMessages.info(ref <= 0.0
+                ? "距离衰减已关闭（远近一样亮）"
+                : "距离衰减参考距离 " + ref + " 格（远处按 1/(1+d/" + ref + ") 变暗）");
+        return (int) Math.round(ref);
+    }
+
+    /** 单颗最大屏幕直径：0 = 不限制。 */
+    private static int applyMaxpx(int pixels) {
+        com.isgk.pc.client.engine.EngineParticleRenderState.setMaxPixelSize(pixels);
+        ClientMessages.info("单颗最大屏幕直径：" + (pixels == 0 ? "不限制" : pixels + " 像素"));
+        return pixels;
     }
 
     /** 竖直涡流，轴过这团粒子自己的中心；{@code reach} 限制只卷这一团。 */
