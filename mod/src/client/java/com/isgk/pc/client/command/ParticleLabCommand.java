@@ -1773,6 +1773,7 @@ public final class ParticleLabCommand {
             {"nebula", "nebula <count> <size>  星云（三维高斯云）"},
             {"heart", "heart <count> <size>  心形"},
             {"star", "star <count> <size>  五角星"},
+            {"lastp", "lastp  最近一次 create() 出来的那颗的读数（排查用）"},
             {"pulse", "pulse <percent> <speed>  脉动（只推半径）"},
             {"pulsewave", "pulsewave <0|1>  脉动相位错开成波纹"},
             {"gravity", "gravity <accel>  重力（整组）"},

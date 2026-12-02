@@ -32,6 +32,7 @@ const live = process.argv.includes('--live');
 const steps = [
   { name: '分支冒烟', file: 'test/spec_smoke.mjs', args: [] },
   { name: '命令表同步', file: 'test/spec_sync.mjs', args: [] },
+  { name: 'engine 用法表', file: 'test/check_engine_help.mjs', args: [] },
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
   { name: 'custom 模式', file: 'test/custom_modes.mjs', args: [] },
