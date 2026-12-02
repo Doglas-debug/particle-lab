@@ -789,10 +789,21 @@ public final class EngineParticles {
      *
      * <p>没有这道半径过滤的话，展示墙上六个形状会被同一个涡流一起卷走；
      * 而没有 pivot 的话，离世界原点远的那个形状会被拉到世界轴上去（见 EngineParticle#setVortex）。
+     *
+     * <p><b>默认值先写、再看场上有没有粒子。</b>批量指令里 {@code vortex} 排在 {@code clear}
+     * 之后、铺点之前 —— 那一刻场上必然 0 颗（新粒子还在待加队列里）。只写场上的话，面板里
+     * 调好的涡流写进方块就整条消失；而预览走的是 {@link #applyVortex(Vec3, double, double)}，
+     * 它一直会记默认值，于是表现成「预览里有涡流、方块上没有」。
+     * {@code pivot} 为 {@code null}（没有粒子可算中心）时同样先记默认值再返回 0。
      */
     public static int applyVortexAround(Vec3 axis, double strength, double radius, Vec3 pivot, double reach) {
+        defVortexStrength = strength;
+        defVortexRadius = radius;
+        defVortexAxisX = axis.x;
+        defVortexAxisY = axis.y;
+        defVortexAxisZ = axis.z;
         EngineParticleGroup group = EngineParticleGroup.current();
-        if (group == null) {
+        if (group == null || pivot == null) {
             return 0;
         }
         double r2 = reach * reach;
@@ -1091,13 +1102,6 @@ public final class EngineParticles {
         if (count <= 0) {
             return 0;
         }
-        // 图集未就绪时 sprite() 返回 null（只有进世界前才会发生），给一个单位矩形占位，
-        // 绝不在这里空指针 —— 那种崩溃点离真正的原因太远。
-        TextureAtlasSprite tex = sprite();
-        float u0 = tex == null ? 0.0f : tex.getU0();
-        float u1 = tex == null ? 1.0f : tex.getU1();
-        float v0 = tex == null ? 0.0f : tex.getV0();
-        float v1 = tex == null ? 1.0f : tex.getV1();
         double golden = Math.PI * (1.0 + Math.sqrt(5.0));
         for (int i = 0; i < count; i++) {
             double k = count == 1 ? 0.0 : (double) i / (count - 1);
@@ -1110,16 +1114,13 @@ public final class EngineParticles {
             double x = center.x + shell * sinPhi * Math.cos(theta);
             double y = center.y + shell * cosPhi;
             double z = center.z + shell * sinPhi * Math.sin(theta);
-            EngineParticle p = new EngineParticle(level, x, y, z, mode);
-            // 每颗粒子绕自己的轴慢慢转，配合平躺/竖立的朝向，这是原版完全做不到的外观
-            p.setRollSpeed((float) ((i % 17) * 0.004 + 0.002));
-            // 赤道附近大而实、两极小而虚：只看一颗球壳也要有前后层次，
-            // 否则两万颗等大等亮的粒子会叠成一块均匀的色斑。
+            // 必须走 create()，不要直接 new：create() 里那一整段才是「新粒子继承当前状态」的地方
+            // （分组、作用域、亮度增益、显示距离、表达式、生命周期、重力/阻力/波动/涡流/引力、UV、贴图自转）。
+            // 直接 new 的后果是「先调力场再铺球壳」一条都不生效 —— 而且不报错，只是粒子不动。
+            EngineParticle p = create(level, x, y, z, mode, sizeScale, lightMode, i);
             // 全壳同尺寸同亮度。之前让赤道大而实、两极小而虚，想做出层次，
             // 实际看着就是"密度不均、有地方凸出来" —— 层次交给颜色和光晕，尺寸一律对齐。
-            p.setSize(0.062f * (float) sizeScale);
-            p.setLightMode(lightMode);
-            p.setUv(u0, u1, v0, v1);
+            // （尺寸、光照、UV、贴图自转现在由 create() 一并给出，这里不再重复设。）
             // 呼吸：每颗粒子沿自己那条半径缓慢进出，相位各不相同。
             // 幅度 9%、周期约 6 秒 —— 只在整体上"涌动"，不会让球壳散架。
             p.setOrbit(center.x, center.y, center.z,
@@ -1172,10 +1173,13 @@ public final class EngineParticles {
             p.setWave(defWaveAccel, defWaveSpeed, (float) (noise(index, 91) * Math.PI * 2.0));
         }
         if (defVortexStrength != 0.0) {
-            // 轴固定世界 Y：setVortex 五参版的枢轴取粒子自己的位置，
-            // 所以每条粒子绕自己脚下转，整团看起来是一起卷。
+            // 枢轴必须是这一批的生成中心（spawnCenter*），不能用五参版那份「粒子自己脚下」：
+            // vortexAngleStep 先算「到轴的垂直距离 rlen」，绕自己转时 rlen≈0 直接返回 0 ——
+            // 手感上就是「先设涡流再铺点，铺出来的粒子一动不动」，而且不报错。
+            // 用生成中心才对得上指令层 applyVortexAround 的语义（轴过整团中心，整团一起卷）。
             p.setVortex(defVortexAxisX, defVortexAxisY, defVortexAxisZ,
-                    defVortexStrength, defVortexRadius);
+                    defVortexStrength, defVortexRadius,
+                    spawnCenterX, spawnCenterY, spawnCenterZ);
         }
         if (defAttractStrength != 0.0) {
             p.setAttractor(spawnCenterX, spawnCenterY, spawnCenterZ, defAttractStrength, attractorCapture);

@@ -2158,14 +2158,17 @@ public final class ParticleLabCommand {
     }
 
     private static int applyVortex(double strength, double radius, double reach) {
+        // 先让引擎记下默认值，再问「场上有没有粒子」——顺序反过来就回到「空场直接 return 0、
+        // 什么都没留下」的老路，而 batch 里 vortex 永远排在铺点之前，等于永远不生效。
         Vec3 pivot = EngineParticles.centerOf();
+        int n = EngineParticles.applyVortexAround(new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
         if (pivot == null) {
             if (!quiet) {
-                ClientMessages.warn("场上没有引擎粒子，先铺一个形状。");
+                ClientMessages.info("涡流 绕Y轴 强度 " + strength + " 半径 " + radius
+                        + " 已记为默认值，之后铺的粒子会继承（现在场上 0 颗）");
             }
             return 0;
         }
-        int n = EngineParticles.applyVortexAround(new Vec3(0.0, 1.0, 0.0), strength, radius, pivot, reach);
         ClientMessages.info("涡流 绕Y轴 强度 " + strength + " 半径 " + radius
                 + " 作用半径 " + reach + "，中心 "
                 + String.format("%.1f,%.1f,%.1f", pivot.x, pivot.y, pivot.z)

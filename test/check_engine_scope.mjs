@@ -2,13 +2,18 @@
 //
 // 用法：node test/check_engine_scope.mjs
 //
-// 查三件事：
+// 查五件事：
 //   1. EngineParticles 里每个「可变的静态字段」，要么被 captureDefaults() 抄走、再由 restoreDefaults()
 //      原样写回，要么在下面的排除名单里并写明理由。以后谁新加一个「生成时继承」的默认值而忘了抄，
 //      这里会直接报出来 —— 那种遗漏的表现是「同一条指令，在生成器方块上和面板预览里长得不一样」。
 //   2. 面板（EditorScreen）里直接调引擎写接口的方法，只能是白名单里那几个 —— 它们都在默认值作用域里。
 //      「两个引擎互相干扰」那一批问题的根因，就是每条滑杆各自去写世界共用的默认值。
 //   3. 生成器重铺（LeaseRegistry.runIn）确实套了作用域。
+//   4. 「会继承给新粒子」的力场入口，写默认值必须在「场上没有粒子就早退」之前 —— 见下面
+//      INHERITED_FORCES 的注释：写晚了的症状是「面板预览里有，写进方块就没了」，而且不报错。
+//   5. 每个 spawn* 形状都必须走 create() 生粒子（或转交给另一个这么做的 spawn*）。直接
+//      new EngineParticle 会绕过整段继承 —— 分组、亮度增益、表达式、生命周期、力场全都不生效，
+//      而且不报错，只是「先调力场再铺点」铺出来的粒子一动不动。
 //
 // 这是文本检查，不是行为测试：它能挡住「忘了抄」「绕过作用域」这两类回归，
 // 但证明不了还原之后的数值真的对 —— 那要进游戏看。
@@ -232,6 +237,144 @@ if (runInAt < 0 || scopeAt < 0 || executeAt < 0 || scopeAt > executeAt) {
 } else {
   console.log('生成器重铺（LeaseRegistry.runIn）：指令执行在作用域内');
 }
+
+// ---------------------------------------------------------------- 4. 力场默认值的写入时机
+//
+// 力场命令是「先记默认值、再打场上粒子」：新粒子在 create() 里继承默认值，所以面板导出的
+// batch 把力场排在铺点之前。那条链上有个很隐蔽的坑 —— 入口先问「场上有没有粒子」，
+// 没有就直接 return 0，默认值一个字都没写。此时不报错、不警告（batch 里是静默状态），
+// 表现是「面板预览里有涡流，写进方块后没有」，而预览走的是另一条入口（applyVortex），
+// 它一直在写默认值 —— 于是两边看起来完全不一致，但没有任何一处报错。
+//
+// 2026-12-02 就是这么漏的：applyVortexAround 整个方法一次都没写 defVortex*。
+const INHERITED_FORCES = new Map([
+  ['applyGravity', '重力：create() 里靠 defGravity 继承'],
+  ['applyDrag', '阻力：靠 defDrag'],
+  ['applyWave', '正弦波：靠 defWaveAccel / defWaveSpeed'],
+  ['applyVortex', '涡流（预览路径，轴过每颗自己）：靠 defVortex*'],
+  ['applyVortexAround', '涡流（指令路径，轴过 pivot）：靠 defVortex*，就是漏过的那个'],
+  ['applyAttractToCenter', '引力点：靠 defAttractStrength（中心不继承，强度要继承）'],
+]);
+
+/** 从剥好的源码里切出每个方法的方法体，返回 {name, body, line}。 */
+function methodBodies(src) {
+  const re = /^ {4}(?:(?:public|private|protected|static|final|synchronized)\s+)+([\w.$<>\[\]]+)\s+(\w+)\s*\(/gm;
+  const out = [];
+  let m;
+  while ((m = re.exec(src))) {
+    const open = src.indexOf('{', m.index);
+    if (open < 0) {
+      continue;
+    }
+    let depth = 0;
+    let i = open;
+    for (; i < src.length; i++) {
+      if (src[i] === '{') {
+        depth++;
+      } else if (src[i] === '}') {
+        depth--;
+        if (depth === 0) {
+          break;
+        }
+      }
+    }
+    out.push({ name: m[2], body: src.slice(open, i + 1), line: src.slice(0, m.index).split('\n').length });
+  }
+  return out;
+}
+
+const methods = methodBodies(engine);
+const byName = new Map();
+for (const mm of methods) {
+  if (!byName.has(mm.name)) {
+    byName.set(mm.name, mm);
+  }
+}
+
+// 4a 通用：任何方法里的 def* 赋值都必须在第一个 return 之前 —— 写在后面等于「只有开心路径才记」。
+const DEF_ASG = /\bdef[A-Z]\w*\s*=/;
+for (const mm of methods) {
+  const at = mm.body.search(DEF_ASG);
+  if (at < 0) {
+    continue;
+  }
+  const ret = mm.body.search(/\breturn\b/);
+  if (ret >= 0 && at > ret) {
+    problems.push(`${mm.name}()（第 ${mm.line} 行）的默认值赋值在第一个 return 之后 —— `
+      + '「场上没粒子」的早退路径就走不到它了');
+  }
+}
+
+// 4b 名单：会继承的力场入口必须真的写默认值（防「整个方法一次都没写」）。
+for (const [name, why] of INHERITED_FORCES) {
+  const mm = byName.get(name);
+  if (!mm) {
+    problems.push(`力场入口 ${name}() 不存在了，把 INHERITED_FORCES 里这一条删掉（${why}）`);
+    continue;
+  }
+  if (mm.body.search(DEF_ASG) < 0) {
+    problems.push(`${name}()（第 ${mm.line} 行）没有写任何 def* 默认值 —— ${why}；`
+      + '新铺的粒子就继承不到它，表现为「面板预览有、写进方块没有」');
+  }
+}
+console.log(`力场默认值入口 ${INHERITED_FORCES.size} 个：都在早退之前写了默认值；`
+  + `写默认值的方法 ${methods.filter((mm) => DEF_ASG.test(mm.body)).length} 个`);
+
+// ---------------------------------------------------------------- 5. 生成形状必须走 create()
+//
+// 2026-12-02 发现：spawnShell 直接 new EngineParticle(...)，绕过 create() 里那一整段「新粒子继承
+// 当前状态」。后果是面板用球壳形状时，力场/表达式/生命周期/亮度增益一条都不生效 —— 而且因为
+// applyGravity 之类对「在场粒子」也写一遍，先在场上有一批粒子时又看不出毛病，极难复现。
+const SPAWN_RE = /^ {4}public static int (spawn\w+)\s*\(/gm;
+const spawnBodies = new Map();
+let sm;
+while ((sm = SPAWN_RE.exec(engine))) {
+  const open = engine.indexOf('{', sm.index);
+  let depth = 0;
+  let i = open;
+  for (; i < engine.length; i++) {
+    if (engine[i] === '{') {
+      depth++;
+    } else if (engine[i] === '}') {
+      depth--;
+      if (depth === 0) {
+        break;
+      }
+    }
+  }
+  spawnBodies.set(sm[1], { body: engine.slice(open, i + 1), line: engine.slice(0, sm.index).split('\n').length });
+}
+
+/** 这个方法自己会不会产出粒子（直接 create，或转交给另一个产出的 spawn*）。 */
+function producesParticles(name, seen = new Set()) {
+  const entry = spawnBodies.get(name);
+  if (!entry || seen.has(name)) {
+    return false;
+  }
+  seen.add(name);
+  if (/\bcreate\(level/.test(entry.body)) {
+    return true;
+  }
+  for (const other of spawnBodies.keys()) {
+    if (other !== name && new RegExp(`\\b${other}\\s*\\(`).test(entry.body)) {
+      if (producesParticles(other, seen)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+for (const [name, entry] of spawnBodies) {
+  if (/new EngineParticle\s*\(/.test(entry.body)) {
+    problems.push(`${name}()（第 ${entry.line} 行）直接 new EngineParticle —— 绕过了 create() 的继承`
+      + '（分组、亮度增益、表达式、生命周期、力场全都不生效），改用 create(...)');
+  } else if (!producesParticles(name)) {
+    problems.push(`${name}()（第 ${entry.line} 行）既没调 create(...)，也没转交给别的 spawn* —— `
+      + '确认它到底产不产粒子');
+  }
+}
+console.log(`生成形状 ${spawnBodies.size} 个：都通过 create() 继承新粒子状态（或转交给这么做的）`);
 
 if (problems.length) {
   console.log('');
