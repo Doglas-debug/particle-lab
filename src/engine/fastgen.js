@@ -20,9 +20,9 @@ import { T } from './lexer.js';
 import { RuntimeException, ArithmeticException } from './errors.js';
 import { selectOverload, mathReturnTypeCode, implOf } from './java_math.js';
 import { toInt } from './matrix.js';
-import { FIELDS, EXTRA_FIELDS } from './codegen.js';
+import { FIELDS, EXTRA_FIELDS, MATRIX_FIELDS } from './codegen.js';
 
-const FIELD_SET = new Set([...FIELDS, ...EXTRA_FIELDS]);
+const FIELD_SET = new Set([...FIELDS, ...EXTRA_FIELDS, ...MATRIX_FIELDS]);
 
 /** 这些名字当局部变量会把生成的 JS 弄坏（`let this=0` 直接 SyntaxError）。 */
 // 生成的 JS 源码里，宿主自己的变量一律加 `$` 前缀（$s/$c/$d/$m/$f/$t0…）。

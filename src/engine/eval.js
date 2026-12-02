@@ -9,7 +9,7 @@
 // 这与原版"运行时用 ASM 生成一个类"等价，而且能让类型在编译期就定死。
 
 import { parse } from './parser.js';
-import { compileBlock, EXTRA_FIELDS } from './codegen.js';
+import { compileBlock, EXTRA_FIELDS, MATRIX_FIELDS } from './codegen.js';
 import { buildFastBlock } from './fastgen.js';
 import { RuntimeException } from './errors.js';
 
@@ -18,6 +18,16 @@ import { RuntimeException } from './errors.js';
  * 它们不参与 PROTOCOL_FIELDS 对拍，只在 custom-* 模式下被表达式读写。
  */
 const EXTRA_DEFAULTS = { size: 1.0, light: 1.0, gravity: 0.0, friction: 1.0 };
+
+/**
+ * m00..m22 的初值：对角三个是 1（单位阵），其余 0。
+ *
+ * 与模组侧 ParticleStruct 的字段初值一一对应。初值必须是单位阵而不是 0，
+ * 否则"只写两三个分量"（手册承诺的用法）会得到行列式为 0 的矩阵 —— 渲染端
+ * 会把这颗判成"不转"，看起来就像表达式没生效。
+ */
+const MATRIX_DEFAULTS = {};
+for (const f of MATRIX_FIELDS) MATRIX_DEFAULTS[f] = (f === 'm00' || f === 'm11' || f === 'm22') ? 1.0 : 0.0;
 
 /** 与 RefMain 协议一致的可变字段顺序（不含常量 PI/E）。 */
 export const PROTOCOL_FIELDS = [
@@ -44,6 +54,7 @@ export class ParticleStruct {
     this.alpha = 1.0;
     // 26.3 的属性字段：初值与模组侧 ParticleStruct 一致
     for (const f of EXTRA_FIELDS) this[f] = EXTRA_DEFAULTS[f];
+    for (const f of MATRIX_FIELDS) this[f] = MATRIX_DEFAULTS[f];
     /** 本次 invoke 的局部变量槽，每次调用重置。 */
     this.__locals = [];
   }

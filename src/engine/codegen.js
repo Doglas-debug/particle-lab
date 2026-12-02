@@ -44,7 +44,23 @@ export const FIELDS = [
  */
 export const EXTRA_FIELDS = ['size', 'light', 'gravity', 'friction'];
 
-const FIELD_SET = new Set([...FIELDS, ...EXTRA_FIELDS]);
+/**
+ * 逐颗朝向矩阵 m00..m22（3x3 行主序，默认单位阵）。
+ *
+ * 与 size/light 那四个同属"26.3 有、1.16.5 没有"的字段，所以走 EXTRA_FIELDS 这条路，
+ * 不能塞进 FIELDS —— FIELDS 是对拍协议的 25 字段布局的变量名来源，动它会把
+ * test/case_gen.mjs 生成的十万条用例一起改掉。
+ *
+ * 不补这九个名字的后果不是报错而是**静默失效**：CodeGen.declare 会把它们当局部变量
+ * 塞进 __locals，写进去立刻丢，下一 tick 读到的还是 undefined。
+ */
+export const MATRIX_FIELDS = [
+  'm00', 'm01', 'm02',
+  'm10', 'm11', 'm12',
+  'm20', 'm21', 'm22',
+];
+
+const FIELD_SET = new Set([...FIELDS, ...EXTRA_FIELDS, ...MATRIX_FIELDS]);
 
 /** Java 的 int 除法/取余：除数为 0 抛 ArithmeticException（JS 的 / 会得 Infinity，必须拦）。 */
 function intDiv(l, r) {

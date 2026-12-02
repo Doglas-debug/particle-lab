@@ -1,6 +1,6 @@
 // 一次跑完全部检查。`npm test` 指向这里。
 //
-// 二十一道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
+// 二十二道关，从便宜到贵（另有一道 `--live` 的实机对拍，要客户端开着才跑）：
 //   0. 分支冒烟——168 条命令分支各拼一条样例命令，必须都能 parse → print 回来
 //   0a 最短形式可达——每条路径按「必填喂样例、可选全省略」拼一条最短命令，必须能解析
 //      （`/particlex engine spawn` 曾经跑不了：.executes() 挂错层，而它是指南第 27 行的第一条命令）
@@ -8,6 +8,7 @@
 //   1. 案例解析——30 条官方指令 parse → print → re-parse 是否结构等价
 //   2. 仿真跑通——每条指令能不能真的推进出粒子，且不抛错
 //   3. custom 模式——custom-* 五种铺点各自的属性字段（size/light/gravity/friction）
+//   3a 逐颗矩阵字段——表达式容器里的 m00..m22 与 Java 一致，写的是字段不是局部变量
 //   4. 造型库——10 个形状生成的指令能解析、能出粒子、不含科学计数法/NaN
 //   5. 场景时间轴——图层/事件/按 tick 触发/clear-particle/静音/JSON 往返/mcfunction
 //   6. 场景存档——localStorage 存读往返、空场景删键、损坏/配额满/无存储时的行为
@@ -47,6 +48,9 @@ const steps = [
   { name: '案例解析', file: 'test/parse_examples.mjs', args: [] },
   { name: '仿真跑通', file: 'test/sim_examples.mjs', args: [] },
   { name: 'custom 模式', file: 'test/custom_modes.mjs', args: [] },
+  // 表达式容器与 Java 的字段表对不对得上。漏一个字段不报错、不警告，
+  // 只是写进去的值下一个 tick 就没了 —— m00..m22 就这么漏过一次。
+  { name: '逐颗矩阵字段', file: 'test/matrix_fields.mjs', args: [] },
   { name: '造型库', file: 'test/shapes_test.mjs', args: [] },
   { name: '场景时间轴', file: 'test/scene_test.mjs', args: [] },
   { name: '场景存档', file: 'test/scene_store_test.mjs', args: [] },
