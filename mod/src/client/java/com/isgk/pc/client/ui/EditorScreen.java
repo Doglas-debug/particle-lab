@@ -1342,10 +1342,12 @@ public final class EditorScreen extends Screen {
         y += 13;
         y = libParams(x, y, w, ParameterShapes.positionParams(), true);
 
+        y += MIN_NOTE_GAP - 1;
         this.line(contentLeft(), y, "通用");
         y += 13;
         y = libParams(x, y, w, ParameterShapes.commonParams(), true);
 
+        y += MIN_NOTE_GAP - 1;
         this.line(contentLeft(), y, "运动");
         y += 13;
         y = libParams(x, y, w, ParameterShapes.motionParams(), true);
