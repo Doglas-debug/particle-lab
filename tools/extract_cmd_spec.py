@@ -1263,7 +1263,10 @@ def main():
         print('命令表与源码一致：%d 条分支 / %d 个参数' % (len(branches), nargs))
         return
 
-    with open(OUT, 'w', encoding='utf-8') as f:
+    # newline='\n' 是必须的：Windows 文本模式默认把 \n 翻成 \r\n，
+    # 而仓库里这份文件按 .gitattributes 统一存 LF —— 不写死的话每跑一次提取器
+    # 工作区就脏一次，spec_sync 那道关会变成「每次都得重新 add」。
+    with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
 
     print('提取完成：%d 条分支 / %d 个参数 → %s' % (len(branches), nargs, OUT))
