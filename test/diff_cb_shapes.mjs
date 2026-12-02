@@ -130,7 +130,7 @@ function compareTables(out) {
   for (const r of rows) {
     if (r[0] !== 'C') continue;
     const shape = shapes.find((s) => s.id === r[1]);
-    const js = defaultValues(shape)[r[2]];
+    const js = defaultValues(shape)[jsKey(r[2])];
     if (!near(js, Number(r[3]))) problems.push(`${r[1]}.${r[2]}：通用默认值不同  JS ${js}  Java ${r[3]}`);
   }
   return problems;
@@ -182,7 +182,13 @@ function ownValues(shape, rng, mode) {
   return out;
 }
 
-/** 搬过来的那三组通用参数，外加粒子 / 颜色 / 透明度 / 寿命 / 组名。 */
+/**
+ * 随机用例的通用参数：外观 + 运动 + 粒子/颜色/透明度/寿命/组名。
+ *
+ * 运动那 21 项是 2026-11-29 才从网页搬进 Java 的（`ParameterShapes.MOTION`）。
+ * 在那之前这段只覆盖外观，所以「搬过去了但拼出来不一样」是查不出来的 ——
+ * 这里按网页 `COMMON_DEFAULTS` 的量程逐项生成，覆盖到才算对拍过。
+ */
 function commonValues(rng, mode) {
   if (mode !== 'random') return {};
   const v = {};
@@ -205,6 +211,28 @@ function commonValues(rng, mode) {
   v.color = rng.pick(COLORS);
   v.alpha = snap(rng.range(0, 1), 0, 0.05);
   v.age = rng.next() < 0.3 ? -1 : (rng.next() < 0.2 ? Number(rng.range(0, 600).toFixed(1)) : rng.int(601));
+
+  // 运动参数：一半按滑杆步长取（面板上真能拉出来的），一半在量程里随便取。
+  // 量程照网页 `shape_ui.js` 那排滑杆，不是照 Java —— 两边不一致时这里会先炸出来。
+  const motion = [
+    ['chaosWobble', 0, 1.5, 0.05], ['chaosSpeed', 0.004, 0.08, 0.002],
+    ['breath', 0, 0.5, 0.02], ['stiff', 0.02, 0.4, 0.01],
+    ['bobAmp', 0, 3, 0.05], ['bobFreq', 0.01, 0.3, 0.01],
+    ['rise', -0.2, 0.2, 0.005], ['drift', -0.2, 0.2, 0.005], ['driftZ', -0.2, 0.2, 0.005],
+    ['spread', 0, 0.2, 0.005], ['spreadRange', 0, 4, 0.1], ['spreadFreq', 0.01, 0.2, 0.01],
+    ['burst', 0, 30, 1], ['burstFreq', 0.02, 0.2, 0.01], ['burstFade', 0, 1, 0.1],
+    ['waveAmp', 0, 6, 0.25], ['waveLen', 1, 30, 0.5], ['waveSpeed', 0, 0.4, 0.01],
+  ];
+  for (const [key, lo, hi, step] of motion) {
+    // 三分之一的概率留默认 0 —— 运动参数全开时表达式很长，留一批「只动一两项」的用例
+    if (rng.next() < 0.34) continue;
+    v[key] = rng.next() < 0.5 ? snap(rng.range(lo, hi), lo, step) : Number(rng.range(lo, hi).toFixed(4));
+  }
+  if (rng.next() < 0.5) v.waveAxis = rng.pick(['x', 'y', 'z']);
+  if (rng.next() < 0.5) v.waveDir = rng.pick(['x', 'y', 'z']);
+  // 生长速度：非 0 会把 parameter 换成 tick-parameter，是唯一改「指令家族」的运动参数，
+  // 必须单独覆盖（网页侧键名是 growRate，Java 侧是 grow）。
+  if (rng.next() < 0.4) v.grow = snap(rng.range(0, 1200), 0, 20);
   return v;
 }
 
@@ -222,6 +250,25 @@ function makeCases() {
     }
   }
   return cases;
+}
+
+// 网页与面板对同一件事的键名不完全一样。这里显式列出差异，别去改任何一边 ——
+// `growRate` 是网页从第一版就用的名字，`grow` 是面板的短名，两边都有人读。
+// 对拍要的是「同一个物理量」，不是「同一个字符串」。
+const KEY_ALIAS = { grow: 'growRate' };
+const jsKey = (javaKey) => KEY_ALIAS[javaKey] || javaKey;
+
+/**
+ * 交给网页侧算指令之前，把键名换过去。
+ *
+ * 只改键名不改值 —— `grow` 在两边都是「每秒几颗」，语义相同。少了这一步，
+ * 网页侧读不到 `growRate` 就会当成 0，于是拼 `polar-parameter` 而不是
+ * `tick-polar-parameter`，两边差的是整个指令家族而不只是一个参数。
+ */
+function toJsValues(values) {
+  const out = {};
+  for (const [k, v] of Object.entries(values)) out[jsKey(k)] = v;
+  return out;
 }
 
 const NUMERIC = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
@@ -252,7 +299,7 @@ function main() {
   const failures = [];
   cases.forEach((c, i) => {
     const row = out[i].split('\t');
-    const js = buildShapeCommand(c.shape.id, c.values).command;
+    const js = buildShapeCommand(c.shape.id, toJsValues(c.values)).command;
     const stat = perShape.get(c.shape.id);
     if (row[0] === 'OK' && row[1] === js) {
       stat.pass++;

@@ -93,6 +93,12 @@ public class ParameterShapesDiff {
         for (Param param : ParameterShapes.commonParams()) {
             out.println(paramLine("-", param));
         }
+        // 运动参数也是「每个形状都能调」的通用项，网页侧那 21 根滑杆就是它。
+        // 漏掉这一半的话，对拍只覆盖外观、不覆盖运动 —— 而运动是后来才搬过来的，
+        // 正是最需要盯的那一半。
+        for (Param param : ParameterShapes.motionParams()) {
+            out.println(paramLine("-", param));
+        }
     }
 
     private static String paramLine(String id, Param param) {

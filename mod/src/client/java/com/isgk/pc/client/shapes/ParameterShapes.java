@@ -1118,9 +1118,11 @@ public final class ParameterShapes {
         String[] rot = {"rx", "ry", "rz"};
         String[] vel = {"vx", "vy", "vz"};
         for (int i = 0; i < 3; i++) {
+            // 不加外层括号：网页侧就是 `vx=(rx-px)+px/rr*vr`，多包一层虽然算出来一样，
+            // 但会让两边拼出来的指令逐字不同（对拍看得见、人看不出）。加法本来就有结合律。
             String body = identity
                     ? axis[i] + "/rr*vr"
-                    : "((" + rot[i] + "-" + axis[i] + ")+" + axis[i] + "/rr*vr)";
+                    : "(" + rot[i] + "-" + axis[i] + ")+" + axis[i] + "/rr*vr";
             out.add(vel[i] + "=" + (additive ? vel[i] + "+" : "") + body);
         }
         return out;
