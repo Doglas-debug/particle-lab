@@ -26,8 +26,9 @@ import net.minecraft.world.phys.Vec3;
  * <p><b>与上游唯一的实质差异是文字怎么变成像素</b>：上游用 MC 字体渲染进
  * {@code TextureTarget} 再 {@code glReadPixels} 回读，这条路在 26.3 已不存在
  * （{@code Font.drawInBatch} 被删、{@code RenderSystem.setProjectionMatrix} 换了签名、
- * 渲染栈换成 renderpearl）。这里改用 {@link TextRenderer} 的纯 JDK 绘制，
- * 好处是命令执行线程里同步完成、不需要碰 GL 状态，代价是字形与游戏内字体不同。
+ * 渲染栈换成 renderpearl）。这里改由 {@link TextRenderer} 直接读 MC 自己的字体资源
+ * （{@code ascii.png} + unifont）拼位图 —— 字形和游戏内一致，且在命令执行线程里同步完成、
+ * 不碰 GL 状态；只有资源读不到时才退回系统字体。
  */
 final class TextCommands {
     private final CommandBuildContext buildContext;
