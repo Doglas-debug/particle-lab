@@ -144,8 +144,35 @@ public final class EditorScreen extends Screen {
     /** 参数只还原一次：切页签会反复走 {@code init()}，每回都还原会把刚拖的值冲掉。 */
     private boolean paramsRestored;
 
-    /** 上一次同步出去的参数行。和 {@link #exportParams()} 不同就说明用户改了东西。 */
+    /**
+     * 上一次同步出去的<b>签名</b>（{@link #paramSignature()}）。和当前签名不同就说明用户改了东西。
+     *
+     * <p>不能直接用 {@link #exportParams()} 那一行：老通道页（轨迹/库）改的是
+     * {@code composeOld()/composeLib()} 拼出来的指令，那两套东西根本不在参数行里，
+     * 于是「参数行当基准、指令当现状」永远不相等 —— 打开面板就被判成改过，方块立刻被覆盖。
+     */
     private String syncedParams = "";
+
+    /**
+     * 最近几次自己发出去的 {@code panel} 行（最多 {@value #SENT_MEMORY} 条）。
+     *
+     * <p>为什么要记住历史而不是只比最后一条：连拖几下或切页时连写两次，两条回声
+     * 到达顺序不定，晚到的旧回声会被当成「服务端有更新」导进界面 ——
+     * 实测现象是 {@code panel libidx 5} 之后界面又跳回上一个形状。
+     */
+    private final java.util.LinkedHashSet<String> sentPanels = new java.util.LinkedHashSet<>();
+
+    /** {@link #sentPanels} 保留几条。面板一次操作最多连写两三下，8 条足够且不会积内存。 */
+    private static final int SENT_MEMORY = 8;
+
+    /**
+     * 上一次和服务端对齐时方块里的 {@code panel} 行。只用来判断回包是不是自己刚写的那份。
+     *
+     * <p>与 {@link #syncedParams} 分开：那个是「我方状态有没有变」，这个是「方块里那份是不是我写的」。
+     * 混用一个字段时，老通道页的签名（{@code sq|…}）永远不等于方块里的参数行，
+     * 每次回包都当成新内容重新导入、重画控件。
+     */
+    private String blockPanel = "";
 
     /** 参数「变了但还没同步」的起点（毫秒），0 表示干净。 */
     private long dirtySince;
@@ -388,7 +415,9 @@ public final class EditorScreen extends Screen {
         super(Component.literal("粒子面板"));
         // 上次关面板停在哪一页就回哪一页。命令行 panel tab 在这之后设置，仍然压得住它。
         this.tab = loadRememberedTab();
-        this.restoreLibState();
+        // 库页不在这里还原：绑着方块时那套数值属于方块，要等 restoreParamsOnce() 从方块里读出来。
+        // 无条件 restoreLibState() 会把全局记忆（上一块方块、上一次开游戏）盖回来 ——
+        // 实测现象是改完库页形状后控件一重建就跳回上一个形状，随后写回又把方块改回去。
     }
 
     @Override
@@ -539,11 +568,15 @@ public final class EditorScreen extends Screen {
         // 静态缓存也要跟着更新：同一个进程里再开面板时 loadRememberedTab() 会直接返回缓存
         // （rememberedTab >= 0 那条短路），不会重读文件 —— 只写文件的话，重开就回到开场那份默认值。
         rememberedTab = this.tab;
-        rememberedLibIndex = this.libIndex;
-        rememberedLibNums.clear();
-        rememberedLibNums.putAll(this.libNums);
-        rememberedLibStrs.clear();
-        rememberedLibStrs.putAll(this.libStrs);
+        // 库页只在「没绑方块」时进全局记忆：绑着方块时那套数值是这块方块的，
+        // 写进全局的话，下次开一块没调过库页的方块会先看到它。
+        if (this.boundPos == null) {
+            rememberedLibIndex = this.libIndex;
+            rememberedLibNums.clear();
+            rememberedLibNums.putAll(this.libNums);
+            rememberedLibStrs.clear();
+            rememberedLibStrs.putAll(this.libStrs);
+        }
         try {
             com.google.gson.JsonObject root = new com.google.gson.JsonObject();
             root.addProperty("tab", this.tab);
@@ -861,8 +894,19 @@ public final class EditorScreen extends Screen {
             return;
         }
         this.commitEdits();
+        // 切页前先把「有没有还没写回的改动」问清楚：commitEdits 刚提交的输入框内容也算改动。
+        boolean pending = this.dirtySince != 0L || !this.paramSignature().equals(this.syncedParams);
         this.tab = index;
         this.scroll = 0;
+        // 切页本身不是改参数：基准跟着「我现在看的是哪一页」走。
+        // 不对齐的话，`paramSignature()` 在两套引擎页上返回的是两种东西（指令 / 参数行），
+        // 光是切一次页就会让 tick() 判成改过，400ms 后整份覆盖方块 ——
+        // 实测过：打开一块 ColorBlock 方块、只切一次页，方块就被换成自研引擎了。
+        // 有改动待写时不能对齐，那份改动要照常写回去。
+        if (!pending) {
+            this.syncedParams = this.paramSignature();
+            this.dirtySince = 0L;
+        }
         this.rebuildWidgets();
         this.saveUiState();
     }
@@ -2271,7 +2315,7 @@ public final class EditorScreen extends Screen {
 
     /** 导入参数之后把「已知状态」对齐，否则 tick() 会把刚导入的东西当成改动写回。 */
     void syncParamsBaseline() {
-        this.syncedParams = exportParams();
+        this.syncedParams = paramSignature();
         this.dirtySince = 0;
     }
 
@@ -2546,10 +2590,17 @@ public final class EditorScreen extends Screen {
         boolean switched = this.blockSynced && this.boundEngine != engine;
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
                 new com.isgk.pc.network.SetBlockParamsPayload(this.boundPos, panel, cmd, engine));
-        this.syncedParams = panel;
+        this.blockPanel = panel;
+        this.sentPanels.add(panel);
+        while (this.sentPanels.size() > SENT_MEMORY) {
+            java.util.Iterator<String> it = this.sentPanels.iterator();
+            it.next();
+            it.remove();
+        }
         this.dirtySince = 0L;
         this.boundEngine = engine;
         this.boundCommand = cmd;
+        this.syncedParams = this.paramSignature();
         this.storeText = cmd;
         if (this.storeBox != null) {
             this.storeBox.setValue(cmd);
@@ -2593,7 +2644,8 @@ public final class EditorScreen extends Screen {
         if (pos == null) {
             return;
         }
-        BLOCK_PANEL.put(pos.asLong(), panel == null ? "" : panel);
+        String line = panel == null ? "" : panel;
+        BLOCK_PANEL.put(pos.asLong(), line);
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.gui.screen() instanceof EditorScreen screen)) {
             return;
@@ -2610,13 +2662,20 @@ public final class EditorScreen extends Screen {
         if (firstSync && screen.boundEngine == 1 && screen.tab == TAB_SHAPE) {
             screen.switchTab(TAB_TRACK);
         }
-        if (screen.syncedParams.equals(panel)) {
+        // 方块里那份就是我刚写出去的：不用再导一遍，否则拖滑杆时会被自己的回声打断
+        if (screen.blockPanel.equals(line)) {
             return;
         }
-        screen.importParams(panel);
+        // 更早那几次写出去的旧回声（到达顺序不定）：也是自己写的，不能当成「别人改了」
+        if (screen.sentPanels.contains(line)) {
+            return;
+        }
+        screen.blockPanel = line;
+        screen.importParams(line);
         // 组名以坐标为准，不让存档里那份旧组名把它盖掉
         screen.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(pos);
-        screen.syncedParams = screen.exportParams();
+        // 基准跟着「导进来的这套状态」走，不是跟着参数行走 —— 见 paramSignature()
+        screen.syncedParams = screen.paramSignature();
         screen.dirtySince = 0L;
         screen.rebuildWidgets();
     }
@@ -2633,20 +2692,28 @@ public final class EditorScreen extends Screen {
         }
         this.paramsRestored = true;
         if (this.boundPos != null) {
+            // 库页先清空再读方块那份：全局记忆（上一块方块、甚至上一次开游戏留下的）
+            // 不能混进来，否则用户看到的就是「打开第二块方块，库页还是第一块的数值」。
+            this.libIndex = 0;
+            this.libNums.clear();
+            this.libStrs.clear();
             this.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(this.boundPos);
             String cached = BLOCK_PANEL.get(this.boundPos.asLong());
             if (cached != null && !cached.isEmpty()) {
                 this.importParams(cached);
                 this.group = com.isgk.pc.block.ParticleBlockEntity.groupFor(this.boundPos);
+                this.blockPanel = cached;
             }
         } else {
+            // 没绑方块：库页用全局记忆（这一份面板没有归属，跟着会话走）
+            this.restoreLibState();
             String saved = lastPanel != null ? lastPanel : PresetStore.lastPanel();
             lastPanel = saved;
             if (saved != null && !saved.isEmpty()) {
                 this.importParams(saved);
             }
         }
-        this.syncedParams = this.exportParams();
+        this.syncedParams = this.paramSignature();
         this.dirtySince = 0L;
     }
 
@@ -2663,16 +2730,30 @@ public final class EditorScreen extends Screen {
         this.syncParams();
     }
 
-    private void syncParams() {
-        // 哪一页就盯哪一套：老通道页的参数行在 exportParams() 里看不到（那是自研引擎那一行），
-        // 只比它的话，在「轨迹」「库」页拖滑杆永远不算「改过」，绑着的 ColorBlock 方块一动不动。
-        // 没绑方块时没有写回目标，签名只用来判断「改过没有」：用不带坐标的那份，别去读 boundPos
-        String now;
+    /**
+     * 当前状态的签名：判断「用户改没改过」只认这一份。
+     *
+     * <p>哪一页就盯哪一套 —— 老通道页（轨迹/库）改的是指令，自研引擎页改的是参数行。
+     * 基准（{@link #syncedParams}）也必须用同一个函数算，否则两边永远不相等：
+     * 曾经基准是参数行、现状是指令，于是「打开面板没动任何东西」被判成改过，
+     * 400ms 后整份覆盖方块（连空方块都被写成默认的 ring 400 颗）。
+     *
+     * <p>没绑方块时没有写回目标，签名只用来判断「改过没有」：用不带坐标的那份，别去读 boundPos。
+     */
+    private String paramSignature() {
         if (this.onOldEngine()) {
-            now = "sq|" + (this.boundPos != null ? this.blockCommandFor(true) : this.composeOld());
-        } else {
-            now = this.exportParams();
+            return "sq|" + (this.boundPos != null ? this.blockCommandFor(true) : this.composeOld());
         }
+        return this.exportParams();
+    }
+
+    private void syncParams() {
+        // 回包还没到：方块里是什么都不知道，这时写回等于拿默认值把人家覆盖掉。
+        // 回包到了 acceptBlockParams() 会把基准对齐，之后才算「用户改过」。
+        if (this.boundPos != null && !this.blockSynced) {
+            return;
+        }
+        String now = this.paramSignature();
         if (!now.equals(this.syncedParams)) {
             this.syncedParams = now;
             this.dirtySince = System.currentTimeMillis();
@@ -2725,7 +2806,7 @@ public final class EditorScreen extends Screen {
         saveUiState();
         // 最后那一下输入还没按回车就被关掉了 —— 不先提交，关面板这一步会把它丢掉
         this.commitEdits();
-        String now = this.exportParams();
+        String now = this.paramSignature();
         boolean changed = this.dirtySince != 0L || !now.equals(this.syncedParams);
         this.syncedParams = now;
         this.dirtySince = 0L;
@@ -2896,6 +2977,51 @@ public final class EditorScreen extends Screen {
     // ================================================================ 参数序列化（紧凑 键=值）
 
     /**
+     * 库页状态压成一行：{@code 形状id.键:值}，用 {@code |} 分隔。
+     *
+     * <p>为什么必须进参数行：库页的数值原来是全局静态的（落盘 {@code particle-lab-ui.json}），
+     * 打开第二块方块时显示的是上一块那套 —— 用户看到的就是「打开就是别人设好的参数」。
+     * 库页也属于「这块方块长什么样」，得跟方块走。
+     *
+     * <p>用 {@code |} 与 {@code :} 而不是逗号：值里有十六进制颜色 {@code #7fd0ff}、
+     * 键里有 {@code .}，都不冲突；外层参数行按 {@code ;} 切，这两层不会互相切碎。
+     */
+    private static String joinLib(java.util.Map<String, ?> map) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, ?> e : new java.util.TreeMap<>(map).entrySet()) {
+            if (sb.length() > 0) {
+                sb.append('|');
+            }
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** 反向：{@link #joinLib} 那行拆回 map。坏片段跳过，不让一处笔误废掉整行。 */
+    private static void splitLib(String text, java.util.Map<String, Double> nums,
+                                 java.util.Map<String, String> strs) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        for (String piece : text.split("\\|")) {
+            int colon = piece.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String key = piece.substring(0, colon).trim();
+            String value = piece.substring(colon + 1).trim();
+            if (key.isEmpty()) {
+                continue;
+            }
+            try {
+                nums.put(key, Double.parseDouble(value));
+            } catch (NumberFormatException notANumber) {
+                strs.put(key, value);
+            }
+        }
+    }
+
+    /**
      * 导出成一整行 {@code 键=值}：面板自己的参数，加两套引擎各自的表单状态。
      *
      * <p>渲染外观（尺寸倍率 / 透明 / 白度 / 像素上限 / 距离衰减 / 拖影 / 贴图）和四维转速不在这里 ——
@@ -2961,7 +3087,11 @@ public final class EditorScreen extends Screen {
                 "attract=" + trim(p.attract),
                 "capture=" + trim(p.capture),
                 "range=" + trim(p.rangeNear),
-                "rangefar=" + trim(p.rangeFar));
+                "rangefar=" + trim(p.rangeFar),
+                // 库页状态：不写进去的话，它只活在全局静态表里，打开第二块方块看到的是上一块的
+                "libidx=" + this.libIndex,
+                "libnum=" + joinLib(this.libNums),
+                "libstr=" + joinLib(this.libStrs));
     }
 
     /**
@@ -3087,6 +3217,18 @@ public final class EditorScreen extends Screen {
                     case "capture" -> p.capture = Double.parseDouble(value);
                     case "range" -> p.rangeNear = Double.parseDouble(value);
                     case "rangefar" -> p.rangeFar = Double.parseDouble(value);
+                    // 库页状态：整行替换而不是合并 —— 方块里没有的键就该回默认，
+                    // 合并的话上一块留下的数值会一直漂在这块方块上。
+                    case "libidx" -> this.libIndex = clampIndex(
+                            (int) Math.round(Double.parseDouble(value)), ParameterShapes.COUNT);
+                    case "libnum" -> {
+                        this.libNums.clear();
+                        splitLib(value, this.libNums, this.libStrs);
+                    }
+                    case "libstr" -> {
+                        this.libStrs.clear();
+                        splitLib(value, this.libNums, this.libStrs);
+                    }
                     default -> { }
                 }
             } catch (NumberFormatException ignored) {
@@ -3869,6 +4011,15 @@ public final class EditorScreen extends Screen {
         screen.scroll = Math.max(0, Math.min(screen.scroll + pixels, max));
         screen.rebuildWidgets();
         return "滚动 " + (int) screen.scroll + "px";
+    }
+
+    /** 无头入口：问一句库页现在是什么形状（只读，不改任何东西）。 */
+    public static String currentLibIndex() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+            return "面板没开（先 /particlex panel）。";
+        }
+        return "库页形状：" + ParameterShapes.name(screen.libIndex);
     }
 
     /** 无头入口：换库页形状（等价于点那颗形状芯片）。 */

@@ -445,7 +445,12 @@ public final class ParticleLabCommand {
                 .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
                 .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
                 .then(ClientCommands.literal("tab")
-                        .executes(ctx -> switchPanelTab(0))
+                        // 不带参数是「问当前在第几页」，不是「切回第一页」——
+                        // 补无参分支时写成 switchPanelTab(0)，看一眼就把页面跳走了。
+                        .executes(ctx -> {
+                            ClientMessages.info("面板页：" + EditorScreen.tabName());
+                            return 1;
+                        })
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 8, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
@@ -468,8 +473,9 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> scrollPanel(
                                         DefaultedArgumentType.IntArg.get(ctx, "pixels", 0)))))
                 .then(ClientCommands.literal("libidx")
+                        // 同上：无参是查询。写成 setLibIndexFromCommand(0) 会把库页跳回第一个形状。
                         .executes(ctx -> {
-                            ClientMessages.info(EditorScreen.setLibIndexFromCommand(0));
+                            ClientMessages.info(EditorScreen.currentLibIndex());
                             return 1;
                         })
                         .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 17, 0))
