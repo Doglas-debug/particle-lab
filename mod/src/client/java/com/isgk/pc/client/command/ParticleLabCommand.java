@@ -851,17 +851,21 @@ public final class ParticleLabCommand {
      * spawn 的默认参数。定义处和 run 体的回落值必须用同一组常量 ——
      * 这里踩过两次：参数链上少传一层会静默回落成写死的旧值，命令回显说一套、实际跑另一套。
      *
-     * <p>size 2.5 不是随手写的：1.0 时每颗在屏幕上只有 2~3 像素，bloom 降采样后摊平，
-     * 一点光晕都没有；2.5 左右亮核才够到 bloom 的采集尺度，和原版 end_rod 观感接近。
+     * <p>size 1.5：默认大小是给"看形状"用的，不是给"看粒子"用的。屏幕投影与 size 成正比，
+     * 所以它正好是原来 3.0 的一半 —— 3.0 时一片 400 颗的环带粒子会互相压叠，形状轮廓糊成
+     * 一坨；减半后颗粒感还在、轮廓清楚。要更亮更糊可以手动调大 size，或用 engine look
+     * 单独放尺寸（后者不改变各个造型的默认值）。
      */
     private static final int SPAWN_COUNT = 200;
     private static final int SPAWN_MODE = EngineParticles.MODE_BILLBOARD;
     /**
-     * 3.0 是"整张径向渐变能在屏幕上铺开"的下限：粒子在屏幕上约 18 像素宽，
-     * 中心的亮核够 bloom 采集，边缘那段渐变也还看得出柔和；
-     * 再小就缩成一个硬点（1.0 时只有 2~3 像素），再大就开始互相压叠。
+     * 1.5 是"形状轮廓还看得出、粒子之间不互相压叠"的平衡点：正好是原来 3.0 的一半投影，
+     * 中心的亮核仍够 bloom 采集。再小就缩成一个硬点（1.0 时屏幕上只剩几个像素），
+     * 再大颗粒会叠成一片糊。实测 3.0 → 1.5 之后同一片环带的粒子之间有了空隙。
      */
-    private static final double SPAWN_SIZE = 3.0;
+    private static final double SPAWN_SIZE = 1.5;
+    /** 六种造型共用的默认粒子大小，与 {@link #SPAWN_SIZE} 保持一致。 */
+    private static final double SHAPE_SIZE = 1.5;
     private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
@@ -1394,74 +1398,74 @@ public final class ParticleLabCommand {
 
         LiteralArgumentBuilder<FabricClientCommandSource> ring =
                 ClientCommands.literal("ring")
-                        .executes(ctx -> spawnShape("ring", 400, 3.0, 1))
+                        .executes(ctx -> spawnShape("ring", 400, SHAPE_SIZE, 1))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 400))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("ring",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 400),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE),
                                                 1)))
                                 .executes(ctx -> spawnShape("ring",
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 400), 3.0, 1)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 400), SHAPE_SIZE, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> spiral =
                 ClientCommands.literal("spiral")
-                        .executes(ctx -> spawnShape("spiral", 600, 3.0, 3))
+                        .executes(ctx -> spawnShape("spiral", 600, SHAPE_SIZE, 3))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 600))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .then(ClientCommands.argument("turns",
                                                         DefaultedArgumentType.IntArg.of(1, 12, 3))
                                                 .executes(ctx -> spawnShape("spiral",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 600),
-                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE),
                                                         DefaultedArgumentType.IntArg.get(ctx, "turns", 3))))
                                         .executes(ctx -> spawnShape("spiral",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 600),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0), 3)))
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE), 3)))
                                 .executes(ctx -> spawnShape("spiral",
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 600), 3.0, 3)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 600), SHAPE_SIZE, 3)));
         LiteralArgumentBuilder<FabricClientCommandSource> nebula =
                 ClientCommands.literal("nebula")
-                        .executes(ctx -> spawnShape("nebula", 700, 3.0, 1))
+                        .executes(ctx -> spawnShape("nebula", 700, SHAPE_SIZE, 1))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("nebula",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE),
                                                 1)))
                                 .executes(ctx -> spawnShape("nebula",
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 1)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> heart =
                 ClientCommands.literal("heart")
-                        .executes(ctx -> spawnShape("heart", 700, 3.0, 5))
+                        .executes(ctx -> spawnShape("heart", 700, SHAPE_SIZE, 5))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("heart",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE),
                                                 5)))
                                 .executes(ctx -> spawnShape("heart",
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 5)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 5)));
         LiteralArgumentBuilder<FabricClientCommandSource> star =
                 ClientCommands.literal("star")
-                        .executes(ctx -> spawnShape("star", 700, 3.0, 5))
+                        .executes(ctx -> spawnShape("star", 700, SHAPE_SIZE, 5))
                         .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                 .then(ClientCommands.argument("size",
-                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .then(ClientCommands.argument("points",
                                                         DefaultedArgumentType.IntArg.of(3, 12, 5))
                                                 .executes(ctx -> spawnShape("star",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700),
-                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE),
                                                         DefaultedArgumentType.IntArg.get(ctx, "points", 5))))
                                         .executes(ctx -> spawnShape("star",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
-                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0), 5)))
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE), 5)))
                                 .executes(ctx -> spawnShape("star",
-                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0, 5)));
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 5)));
         LiteralArgumentBuilder<FabricClientCommandSource> lastp = ClientCommands.literal("lastp")
                 .executes(ctx -> {
                     EngineParticle p = EngineParticles.lastCreated;
@@ -1480,18 +1484,18 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
                 ClientCommands.literal("prim")
                         .then(ClientCommands.argument("kind", EnumArgumentType.shapeKind())
-                                .executes(ctx -> spawnPrim(EnumArgumentType.get(ctx, "kind"), 700, 3.0))
+                                .executes(ctx -> spawnPrim(EnumArgumentType.get(ctx, "kind"), 700, SHAPE_SIZE))
                                 .then(ClientCommands.argument("count",
                                                 DefaultedArgumentType.IntArg.of(1, 100000, 700))
                                         .then(ClientCommands.argument("size",
-                                                        DefaultedArgumentType.DoubleArg.of(0.05, 64.0, 3.0))
+                                                        DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                                 .executes(ctx -> spawnPrim(
                                                         EnumArgumentType.get(ctx, "kind"),
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700),
-                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", 3.0))))
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE))))
                                         .executes(ctx -> spawnPrim(
                                                 EnumArgumentType.get(ctx, "kind"),
-                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700), 3.0))));
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> probe =
                 ClientCommands.literal("probe")

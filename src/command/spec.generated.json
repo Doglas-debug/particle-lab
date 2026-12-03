@@ -3270,7 +3270,7 @@
       "kind": "double",
       "min": 0.1,
       "max": 20.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     },
@@ -3691,7 +3691,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     }
@@ -3728,7 +3728,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     },
@@ -3775,7 +3775,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     }
@@ -3812,7 +3812,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     }
@@ -3849,7 +3849,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     },
@@ -4827,7 +4827,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 3.0
+      "def": 1.5
      },
      "executes": true
     }

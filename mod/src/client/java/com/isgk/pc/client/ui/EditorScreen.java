@@ -285,7 +285,7 @@ public final class EditorScreen extends Screen {
     private int shapeIndex = 1;      // 默认环带：正对镜头、看得出在转
     private int primIndex = 0;
     private int count = 400;
-    private double sizeScale = 3.0;
+    private double sizeScale = 1.5;
     /**
      * 生成中心偏移（格）：铺的时候加在中心上，相对「生成本来在哪」偏一段。
      *

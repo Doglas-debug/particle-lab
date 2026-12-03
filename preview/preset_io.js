@@ -665,21 +665,21 @@ export function parseEngineCommands(text) {
         // spawn 走的是 shell，半径因子 1.0。
         state.shape = 'shell';
         state.count = numAt(a, 0) ?? 200;
-        const size = numAt(a, 2) ?? 3.0;
+        const size = numAt(a, 2) ?? 1.5;
         state.radius = clamp(shellRadius(state.count) * Math.sqrt(size), 2, 30);
         break;
       }
       case 'ring': case 'spiral': case 'nebula': case 'heart': case 'star': {
         state.shape = head;
         state.count = numAt(a, 0) ?? 700;
-        const size = numAt(a, 1) ?? 3.0;
+        const size = numAt(a, 1) ?? 1.5;
         state.radius = clamp(shellRadius(state.count) * Math.sqrt(size) * 1.6, 2, 30);
         break;
       }
       case 'prim': {
         state.shape = a[0] || 'circle';
         state.count = numAt(a, 1) ?? 700;
-        const size = numAt(a, 2) ?? 3.0;
+        const size = numAt(a, 2) ?? 1.5;
         state.radius = clamp(shellRadius(state.count) * Math.sqrt(size) * 1.6, 2, 30);
         break;
       }
