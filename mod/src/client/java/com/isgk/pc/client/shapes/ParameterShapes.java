@@ -1349,8 +1349,12 @@ public final class ParameterShapes {
      * 流光的四套相位。全部只写 {@code alpha}（外加一点 {@code size}），不碰几何。
      *
      * <p>骨架都一样：先算一个 0..1 的亮带系数，再用「暗部基线 + 亮带增益」换出 alpha。
-     * 暗部基线必须随强度一起抬——{@code amt=0.9} 时是 0.45，否则整团只剩一条亮带、
+     * 暗部基线必须随强度一起抬——{@code amt=0.9} 时是 0.56，否则整团只剩一条亮带、
      * 其余几乎看不见（这个坑 2026-11-17 踩过）。
+     *
+     * <p>基线在 2026-12-04 又整体抬了 0.10（{@code 0.15→0.25}）：用户看过四种流光之后说
+     * 「那些基础亮度的粒子提亮一点」。抬的是常数项不是斜率，所以暗部每一档都 +0.10，
+     * 亮部本来就顶到 1.0 不变，层次只是从 0.61 收到 0.51。
      *
      * <p>四者的差别只有相位来源，也就是「什么东西决定一颗粒子此刻亮不亮」：
      * 形状坐标（flow）、方位角（sweep）、到中心的距离（ripple）、什么都不看（pulse）。
@@ -1358,7 +1362,7 @@ public final class ParameterShapes {
      * @param phase flow 专用的相位片段（{@code flp=...}）；其他模式传 {@code null} 即可
      */
     private static String flowLines(String phase, double amt, double speed, String mode) {
-        double base = 0.15 + 0.34 * amt;
+        double base = 0.25 + 0.34 * amt;
         if ("sweep".equals(mode)) {
             // 方位角 s1 是出生时的 atan2(z,x)，不随自转更新 —— 亮带因此留在原始方位，
             // 粒子从它下面转过去。这正是密度波的样子，不是 bug。
@@ -1384,10 +1388,16 @@ public final class ParameterShapes {
         if ("pulse".equals(mode)) {
             // 没有任何空间项：整团同亮同暗。尺寸一个字节都不动 —— 这就是给
             // 「半径小、粒子一变大都挤在一起」准备的那一档。
-            return "flq=sin(t*" + fmt(speed * 2.0) + ")"
-                    + ";flq=max(flq,0)"
-                    + ";flq=flq*flq"
-                    + ";alpha=min(" + fmt(base) + "+" + fmt(0.85 * amt) + "*flq,1)";
+            //
+            // 曲线是「抬起来的一半正弦」，不是 max(sin,0)^2：后者一半周期被夹在 0、
+            // 另一半从 0 突然爬起来，两端都是折角，呼吸看起来像开关（用户 2026-12-04
+            // 「呼吸流光之间的衔接缓一点，有点生硬」）。抬起来之后全程可导，最暗只碰
+            // 一个瞬间，最亮同样是一个瞬间，中间是纯粹的缓入缓出。
+            // 增益取 1-base 而不是 0.85*amt：整团同时到峰值，一旦超出 1 就会被
+            // min(...,1) 压成一段平顶，那又是一处折角（实测峰值连着三个采样点都是 1.0）。
+            // 取 1-base 之后峰值正好碰到 1.0，全程是一个完整的正弦，没有任何夹断。
+            return "flq=0.5+0.5*sin(t*" + fmt(speed * 2.0) + ")"
+                    + ";alpha=" + fmt(base) + "+" + fmt(1.0 - base) + "*flq";
         }
         // flow：原来的那套，一个字都没动。
         return phase

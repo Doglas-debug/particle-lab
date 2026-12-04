@@ -479,7 +479,9 @@ function appendFlow(command, phase, amt, speed, mode) {
  * @param {string} mode flow | sweep | ripple | pulse
  */
 function flowLines(phase, amt, rate, mode) {
-  const base = fmt(0.15 + 0.34 * amt);
+  // 暗部基线：常数项 2026-12-04 从 0.15 抬到 0.25（用户「那些基础亮度的粒子提亮一点」）。
+  // 抬常数不抬斜率，暗部每一档都 +0.10，亮部顶到 1.0 不变。
+  const base = fmt(0.25 + 0.34 * amt);
   if (mode === 'sweep') {
     // 方位角 s1 是出生时的 atan2(z,x)，不随自转更新——亮带因此留在原始方位，
     // 粒子从它下面转过去。这正是密度波的样子，不是 bug。
@@ -504,10 +506,12 @@ function flowLines(phase, amt, rate, mode) {
   if (mode === 'pulse') {
     // 没有任何空间项：整团同亮同暗。尺寸一个字节都不动——这就是给
     // 「半径小、粒子一变大都挤在一起」准备的那一档。
-    return 'flq=sin(t*' + fmt(rate * 2.0) + ')'
-      + ';flq=max(flq,0)'
-      + ';flq=flq*flq'
-      + `;alpha=min(${base}+${fmt(0.85 * amt)}*flq,1)`;
+    // 曲线是「抬起来的一半正弦」，不是 max(sin,0)^2：后者一半周期被夹在 0、
+    // 另一半从 0 突然爬起来，两端都是折角，呼吸看起来像开关。
+    // 增益取 1-base：整团同时到峰值，超出 1 会被 min(...,1) 压成一段平顶，
+    // 那又是一处折角。取 1-base 之后峰值正好碰到 1.0，全程是一个完整正弦。
+    return 'flq=0.5+0.5*sin(t*' + fmt(rate * 2.0) + ')'
+      + `;alpha=${base}+${fmt(1 - Number(base))}*flq`;
   }
   // flow：原来的那套，一个字都没动。
   return [
