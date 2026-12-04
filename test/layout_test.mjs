@@ -376,6 +376,34 @@ for (const id of ['shape-panel', 'id="command"']) {
   else bad('组名输入框挂到面板', '组名参数必须真的渲染出来');
 }
 
+// --- 流光方式 --------------------------------------------------------------
+
+{
+  // 四种流光是 2026-12-04 加的（用户 m11395「保留现有的。添加新的，看看效果。三个都看」）。
+  // 断言的重点是**默认仍然是 flow**：glowMode 一旦换了默认值，18 个形状的默认指令
+  // 全变，老场景与文档例子全部对不上，而那种改动不会让任何测试报错。
+  const shapes = readFileSync(path.join(ROOT, 'web/shapes.js'), 'utf8');
+  const ui = readFileSync(path.join(ROOT, 'web/shape_ui.js'), 'utf8');
+  const code = shapes.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+
+  if (/^\s*glowMode:\s*'flow',/m.test(code)) ok("glowMode 默认 'flow'");
+  else bad("glowMode 默认 'flow'", '默认一换，18 个形状的默认指令全变');
+
+  for (const m of ['flow', 'sweep', 'ripple', 'pulse']) {
+    if (new RegExp(`\\|\\s*'${m}'|'${m}',`).test(code) || code.includes(`'${m}'`)) ok(`流光方式含 ${m}`);
+    else bad(`流光方式含 ${m}`, '四种里少一种，面板上就选不到');
+  }
+
+  // 面板上必须有入口，否则 COMMON_DEFAULTS 里加了字段也改不了，而且不会报错。
+  if (/_select\('glowMode'/.test(ui)) ok('流光方式挂到面板');
+  else bad('流光方式挂到面板', '加了参数没挂控件，用户永远选不到');
+
+  // 涟漪的相位不能是纯 dis：球面/球壳上每颗的 dis 都等于半径，会退化成 pulse。
+  if (/flr=sin\(\(dis\+[\d.]+\*dy\)/.test(code)) ok('涟漪相位带纵向项');
+  else bad('涟漪相位带纵向项', '纯 dis 在球面上恒为一个值，涟漪会退化成整体呼吸');
+}
+
 // --- 正弦波与球面填充 ------------------------------------------------------
 
 {
