@@ -47,12 +47,13 @@
       <div id="timeline-wrap" hidden>
         <div class="timeline-bar">
           <span class="timeline-label">时间轴</span>
+          <span class="sel-label" id="tl-sel"></span>
           <button class="mini" id="tl-add-layer">+ 图层</button>
           <button class="mini" id="tl-shape">造型…</button>
-          <button class="mini" id="tl-add-event">把当前指令加到选中图层</button>
-          <button class="mini" id="tl-apply">替换选中事件</button>
-          <button class="mini danger" id="tl-del-event">删掉选中事件</button>
-          <button class="mini" id="tl-retime">事件挪到播放头</button>
+          <button class="mini" id="tl-add-event">加一条事件</button>
+          <button class="mini" id="tl-apply" disabled>替换选中事件</button>
+          <button class="mini danger" id="tl-del-event" disabled>删掉选中事件</button>
+          <button class="mini" id="tl-retime" disabled>事件挪到播放头</button>
           <span class="spacer"></span>
           <button class="mini" id="tl-export-json">导出场景 JSON</button>
           <button class="mini" id="tl-export-mc">导出 mcfunction</button>

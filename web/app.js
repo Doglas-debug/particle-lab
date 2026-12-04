@@ -974,13 +974,12 @@ $('tl-add-event').onclick = () => {
     return;
   }
   const scene = sceneUI.getScene();
-  const target = sceneUI.selected
+  let target = sceneUI.selected
     ? scene.layers.find((l) => l.id === sceneUI.selected.layerId)
     : scene.layers[0];
-  if (!target) {
-    addNotice('还没有图层，先点「+ 图层」。', true);
-    return;
-  }
+  // 一个图层都没有时直接建一个：用户点「加一条事件」的意思就是要放一条进去，
+  // 让他先点「+ 图层」再回来点一次，纯属多一道门。
+  if (!target) target = sceneUI.newLayer();
   sceneUI.addEventToLayer(target.id, upgradeLegacyCommand(cmd));
 };
 
@@ -1082,6 +1081,7 @@ function download(name, text, mime) {
   sceneUI = new SceneUI({
     listEl: $('scene-list'),
     canvasEl: $('timeline'),
+    selEl: $('tl-sel'),
     onPickCommand: (cmd) => {
       commandBox.value = cmd;
       if (!sceneMode) run(cmd);
@@ -1092,6 +1092,13 @@ function download(name, text, mime) {
   sceneUI.onSeek = (tick) => seekScene(tick);
   // 替换选中事件后的重播路径：只回到当前播放头，不重新对准相机。
   sceneUI.onPreviewCommand = () => {
+    replaySceneToTick();
+  };
+  // 拖动改事件时间 / 寿命：只存盘 + 从当前播放头重播，不重新对准相机
+  // （镜头在编辑过程中被甩回去是最烦的一种打断）。
+  sceneUI.onEdit = () => {
+    const saved = saveScene(sceneUI.getScene());
+    if (!saved.ok) addNotice(saved.error, true);
     replaySceneToTick();
   };
 

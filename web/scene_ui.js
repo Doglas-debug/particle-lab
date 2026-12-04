@@ -4,6 +4,11 @@
 //   左栏 = 图层树（哪个图层、哪些事件、第几 tick）
 //   下栏 = 时间轴（同一些事件，横轴是 tick，一行一个图层）
 // 点时间轴上的事件 = 把那条指令灌进命令框；点空白 = 把播放头挪过去。
+// 拖事件点 = 改它什么时候开始；拖生命线的右端 = 改它活多久（改的是指令里的 age）。
+//
+// 事件点后面那条淡色横条是「生命线」：从事件 tick 画到 tick + age。以前只画点，
+// 用户看不出这条指令是闪一下就没还是一直挂着——寿命其实早就写在指令的 age 里
+// （见 src/scene/lifespan.js），只是没画出来。
 //
 // 为什么时间轴用 canvas 而不是 DOM：一行一个图层、每个事件一个标记，DOM 方案在
 // 几百个事件时会产生几百个绝对定位元素，每次拖动播放头都要重排。canvas 只重绘。
@@ -13,6 +18,7 @@ import {
   sceneDuration, sceneStats, toMcfunctions, toPlaybackFunction, sceneToJSON, sceneFromJSON,
   LAYER_COLORS,
 } from '../src/scene/scene.js';
+import { eventLifespan, withLifespan, sceneReach } from '../src/scene/lifespan.js';
 
 const ROW_H = 22;
 const AXIS_H = 18;
@@ -22,6 +28,12 @@ const EVENT_R = 4.5;
 // 轴的最小跨度（tick）。没有它的话，一条 tick 0 的指令会让整条轴只有 20 tick 宽，
 // 点哪儿都是 0~20，想把第二条事件放到第 40 tick 就没法点了。
 const MIN_AXIS = 120;
+// 生命线右端的抓取半径（像素）：小于它算「拖条尾改寿命」，否则算「拖点改时间」。
+// 4 太小、8 太大会把点本身盖掉，5 与事件点半径 4.5 相当。
+const EDGE_GRAB = 5;
+// 拖拽判定阈值：按下后移动不到这么多像素就当作点击，不改 tick。
+// 没有它的话，每次「点一下选中」都会因为手抖把事件挪歪一两格。
+const DRAG_THRESHOLD = 3;
 
 export class SceneUI {
   /**
@@ -33,13 +45,15 @@ export class SceneUI {
    * @param {() => boolean} [opts.onPreviewCommand] 「替换选中事件」预览时调用：
    *        返回 true 表示已经就地替换、只重播当前层（不必整场从 0 重跑）
    */
-  constructor({ listEl, canvasEl, onPickCommand, onChange }) {
+  constructor({ listEl, canvasEl, onPickCommand, onChange, selEl }) {
     this.listEl = listEl;
     this.canvas = canvasEl;
     this.ctx = canvasEl.getContext('2d');
     this.onPickCommand = onPickCommand;
     this.onChange = onChange || (() => {});
+    this.selEl = selEl || null;      // 工具栏里那行「正在编辑哪条」
     this.onPreviewCommand = null;   // 由 app.js 注入，见 replaySelected / hasSelection
+    this.onEdit = null;             // 拖动改时间/寿命后走这条（存盘 + 重播到当前 tick）
     this.scene = { version: 1, layers: [] };
     this.playhead = 0;
     this.selected = null; // { layerId, index }
@@ -196,6 +210,7 @@ export class SceneUI {
 
   render() {
     this.listEl.innerHTML = '';
+    this._syncSelLabel();
     const stats = sceneStats(this.scene);
     const head = el('div', 'scene-head');
     head.appendChild(el('span', 'scene-stat', `${stats.layers} 图层 / ${stats.events} 事件`));
@@ -285,17 +300,75 @@ export class SceneUI {
     this.drawTimeline();
   }
 
+  /** 选中事件（不是只选图层）时返回 {layer, event, index}，否则 null。 */
+  _selection() {
+    if (!this.selected || this.selected.index < 0) return null;
+    const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+    if (!layer) return null;
+    const event = layer.events[this.selected.index];
+    if (!event) return null;
+    return { layer, event, index: this.selected.index };
+  }
+
+  /**
+   * 工具栏那行「正在编辑：图层 1 · t20 · 活 60」。
+   *
+   * 以前选中只表现为时间轴上一个加白边的点，用户点完不知道「现在改的到底是哪条」，
+   * 而命令框里的内容又随时在变——这是「点不明白」的主要来源之一。
+   */
+  /**
+   * 把「现在能点什么」同步到工具栏。
+   *
+   * 三个按钮（替换 / 删掉 / 挪到播放头）都要求先选中一条事件，但以前它们永远
+   * 可点，点了只弹一句「先在时间轴上点一个事件」——用户分不清是自己没选中还是
+   * 功能坏了。置灰之后，「不能点」本身就是说明。
+   */
+  _syncToolbar() {
+    const has = this.hasSelection();
+    for (const id of ['tl-apply', 'tl-del-event', 'tl-retime']) {
+      const btn = document.getElementById(id);
+      if (btn) btn.disabled = !has;
+    }
+  }
+
+  _syncSelLabel() {
+    this._syncToolbar();
+    if (!this.selEl) return;
+    const sel = this._selection();
+    if (!sel) {
+      this.selEl.textContent = '未选中事件（点时间轴上的圆点选中，拖圆点改时间，拖条尾改寿命）';
+      this.selEl.classList.remove('on');
+      return;
+    }
+    const span = eventLifespan(sel.event.command);
+    let life;
+    if (!span) life = '无寿命参数';
+    else if (span.infinite) life = '无限';
+    else life = `活 ${span.ticks} tick`;
+    this.selEl.textContent = `正在编辑：${sel.layer.name} · t${sel.event.tick} · ${life}`;
+    this.selEl.classList.add('on');
+  }
+
   // -------------------------------------------------------------------------
   // 渲染：时间轴
   // -------------------------------------------------------------------------
 
   _bindCanvas() {
-    // 按下即定位，之后按住拖动就一路跟随——这是「拖播放头」的直觉含义。
-    // 拖拽期间把移动合并到下一个动画帧再发 seek：seek 是从 0 重跑整段场景，
-    // 一次拖动会经过几十个 tick，逐个都重跑会把主线程塞满。
-    let dragging = false;
+    // 这块画布现在有三种拖法，按下时先判是哪一种：
+    //   拖空白  → 挪播放头（seek）
+    //   拖圆点  → 改事件在哪个 tick 发生（改 event.tick）
+    //   拖条尾  → 改这条事件活多久（改指令里的 age）
+    // 后两种只在「拖到超过阈值」之后才真正开始改：否则每次点一下选中都会因为
+    // 手抖把事件挪歪一两格。
+    let dragging = false;        // 正在拖播放头
     let pendingTick = null;
     let raf = 0;
+    let evDrag = null;           // 正在拖事件：见 pointerdown 里的构造
+
+    const posOf = (clientX, clientY) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    };
 
     const xToTick = (clientX) => {
       const rect = this.canvas.getBoundingClientRect();
@@ -311,17 +384,50 @@ export class SceneUI {
       this.onSeek?.(tick);
     };
 
+    /** 把事件挪到新 tick 并重排；返回事件在新数组里的下标。 */
+    const retimeEvent = (layer, event, tick) => {
+      event.tick = Math.max(0, Math.trunc(tick));
+      layer.events.sort((a, b) => a.tick - b.tick);
+      return layer.events.indexOf(event);
+    };
+
     this.canvas.addEventListener('pointerdown', (e) => {
-      const rect = this.canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const { x, y } = posOf(e.clientX, e.clientY);
+
+      // 先判「选中事件的条尾」：它画在条的右端，可能离圆点很远，必须先于 _hitTest
+      const sel = this._selection();
+      if (sel) {
+        const span = eventLifespan(sel.event.command);
+        if (span && !span.infinite && span.ticks > 0) {
+          const rowY = AXIS_H + this.scene.layers.indexOf(sel.layer) * ROW_H + ROW_H / 2;
+          const edgeX = Math.min(this.width - PAD_R, this._tickToX(sel.event.tick + span.ticks));
+          if (Math.abs(y - rowY) <= 6 && Math.abs(x - edgeX) <= EDGE_GRAB) {
+            evDrag = {
+              layer: sel.layer, event: sel.event, index: sel.index,
+              mode: 'resize', startX: x, startY: y, startAge: span.age > 0 ? span.age : span.ticks,
+            };
+            this._freezeAxis();
+            this.canvas.setPointerCapture?.(e.pointerId);
+            return;
+          }
+        }
+      }
+
       const hit = this._hitTest(x, y);
       if (hit && hit.event) {
         this.selected = { layerId: hit.layer.id, index: hit.index };
         this.render();
         this.onPickCommand?.(hit.event.command);
+        // 选中之后允许继续拖它：按住圆点往左右挪就是改时间
+        evDrag = {
+          layer: hit.layer, event: hit.event, index: hit.index,
+          mode: 'pending', startX: x, startY: y, startTick: hit.event.tick,
+        };
+        this._freezeAxis();
+        this.canvas.setPointerCapture?.(e.pointerId);
         return;
       }
+
       dragging = true;
       this.canvas.setPointerCapture?.(e.pointerId);
       const tick = xToTick(e.clientX);
@@ -329,10 +435,42 @@ export class SceneUI {
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
+      const { x, y } = posOf(e.clientX, e.clientY);
+
+      if (evDrag) {
+        const dx = x - evDrag.startX;
+        if (evDrag.mode === 'pending') {
+          if (Math.hypot(dx, y - evDrag.startY) < DRAG_THRESHOLD) return;
+          evDrag.mode = 'move';
+        }
+        if (evDrag.mode === 'move') {
+          const tick = Math.round(this._xToTick(x));
+          if (!Number.isFinite(tick)) return;
+          evDrag.index = retimeEvent(evDrag.layer, evDrag.event, tick);
+          this.selected = { layerId: evDrag.layer.id, index: evDrag.index };
+          this._syncSelLabel();
+          this.drawTimeline();
+          this.canvas.style.cursor = 'grabbing';
+          return;
+        }
+        if (evDrag.mode === 'resize') {
+          const tick = Math.round(this._xToTick(x));
+          if (!Number.isFinite(tick)) return;
+          const age = Math.max(1, tick - evDrag.event.tick);
+          const text = withLifespan(evDrag.event.command, age);
+          if (!text) return;
+          evDrag.event.command = text;
+          this._syncSelLabel();
+          this.drawTimeline();
+          this.canvas.style.cursor = 'ew-resize';
+          return;
+        }
+        return;
+      }
+
       if (!dragging) {
         // 不拖的时候给个可拖的提示，比默认箭头更能说明这块能做什么
-        const rect = this.canvas.getBoundingClientRect();
-        this.canvas.style.cursor = (e.clientY - rect.top) < AXIS_H ? 'ew-resize' : 'default';
+        this.canvas.style.cursor = this._cursorAt(x, y);
         return;
       }
       pendingTick = xToTick(e.clientX);
@@ -341,6 +479,19 @@ export class SceneUI {
     });
 
     const endDrag = (e) => {
+      if (evDrag) {
+        const wasEdit = evDrag.mode === 'move' || evDrag.mode === 'resize';
+        evDrag = null;
+        this._thawAxis();
+        if (wasEdit) {
+          this.render();       // 左栏的 tN 与指令文本要跟着更新
+          // 不走 onChange：那是「整场从 0 重跑 + 重新对准相机」，拖动改时间不该
+          // 把镜头甩回去。onEdit 是「存盘 + 从当前播放头重播」，与替换指令同一条路径。
+          if (this.onEdit) this.onEdit();
+          else this.onChange();
+        }
+        return;
+      }
       if (!dragging) return;
       dragging = false;
       if (raf) {
@@ -355,7 +506,7 @@ export class SceneUI {
     this.canvas.addEventListener('pointercancel', endDrag);
 
     this.canvas.addEventListener('dblclick', (e) => {
-      // 双击事件 = 跳到那个 tick 并把指令灌进命令框（快速「从这里接着编」）
+      // 双击事件 = 跳到那个 tick（快速「从这里接着编」）
       const rect = this.canvas.getBoundingClientRect();
       const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top);
       if (hit && hit.event) this.onSeek?.(hit.event.tick);
@@ -397,9 +548,26 @@ export class SceneUI {
     // 实际是个自我指涉的陷阱：点一下时间轴 → 播放头移动 → 轴重新缩放 → 事件的
     // x 坐标全都变了，于是「点哪儿」和「跳哪儿」对不上，实测点 40 却跳到 7。
     // 轴固定之后，坐标映射在整个会话里是稳定的。
-    const d = Math.max(MIN_AXIS, sceneDuration(this.scene));
+    // 轴长还要装得下最长的一条生命线：一条 tick 0、age 200 的指令，如果轴只画到 0，
+    // 用户看不到它还在跑。sceneReach 只算场景内容（同样不看播放头），所以不会
+    // 触发下面注释里那个自我指涉的坑。
+    //
+    // 拖动期间必须冻结（见 _freezeAxis）：轴长本身取决于事件 tick 与 age，而拖动
+    // 又在改它们 —— 不冻结就是一个正反馈：拖条尾 → age 变大 → 轴变长 → 同一个
+    // 像素位置算出更大的 tick → age 更大。实测把 age 从 40 拖一下变成 429。
+    if (this._frozenAxis) return this._frozenAxis;
+    const d = Math.max(MIN_AXIS, sceneDuration(this.scene), sceneReach(this.scene));
     const step = niceTickStep(d);
     return Math.ceil(d / step) * step + step;
+  }
+
+  /** 开始拖事件时冻住轴长；松手后放开并按新内容重算。 */
+  _freezeAxis() {
+    if (!this._frozenAxis) this._frozenAxis = this._axisMax();
+  }
+
+  _thawAxis() {
+    this._frozenAxis = 0;
   }
 
   drawTimeline() {
@@ -449,21 +617,11 @@ export class SceneUI {
         ctx.fillRect(PAD_L, AXIS_H + i * ROW_H, width - PAD_L - PAD_R, ROW_H);
       }
 
-      for (const event of layer.events) {
-        const x = this._tickToX(event.tick);
+      layer.events.forEach((event, index) => {
         const isSel = this.selected && this.selected.layerId === layer.id
-          && this.selected.index === layer.events.indexOf(event);
-        ctx.beginPath();
-        ctx.arc(x, y, isSel ? EVENT_R + 1.6 : EVENT_R, 0, Math.PI * 2);
-        ctx.fillStyle = layer.muted ? '#4a5563' : layer.color;
-        ctx.fill();
-        if (isSel) {
-          ctx.strokeStyle = '#fff';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.lineWidth = 1;
-        }
-      }
+          && this.selected.index === index;
+        this._drawEvent(ctx, layer, event, y, isSel, width);
+      });
     });
 
     // 播放头
@@ -475,6 +633,82 @@ export class SceneUI {
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,120,120,0.95)';
     ctx.fillRect(px - 1, 0, 3, 3);
+  }
+
+  /**
+   * 画一条事件：生命线条 + 圆点 + 右端抓手。
+   *
+   * 条从事件 tick 画到 tick+age，颜色是图层色但透明度低——它表示「这段有粒子」，
+   * 不该比「这条指令在这儿被触发」的圆点更抢眼。
+   */
+  _drawEvent(ctx, layer, event, y, isSel, width) {
+    const x0 = this._tickToX(event.tick);
+    const span = eventLifespan(event.command);
+    const color = layer.muted ? '#4a5563' : layer.color;
+    const right = width - PAD_R;
+
+    if (span && span.ticks > 0) {
+      // 无限寿命：画到右边缘 + 一个箭头，不能真的画无穷长
+      const x1 = span.infinite ? right : Math.min(right, this._tickToX(event.tick + span.ticks));
+      if (x1 > x0 + 1) {
+        ctx.fillStyle = hexAlpha(color, layer.muted ? 0.10 : (isSel ? 0.34 : 0.20));
+        ctx.fillRect(x0, y - 3, x1 - x0, 6);
+        if (span.streaming) {
+          // 逐刻家族是「边生成边活」，生成期用虚线区分：这段不是同批粒子在活
+          ctx.save();
+          ctx.strokeStyle = hexAlpha(color, 0.5);
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x0, y - 3.5);
+          ctx.lineTo(x1, y - 3.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (span.infinite) {
+          // 箭头：告诉用户这条不会自己停
+          ctx.fillStyle = hexAlpha(color, 0.55);
+          ctx.beginPath();
+          ctx.moveTo(right - 5, y - 4);
+          ctx.lineTo(right, y);
+          ctx.lineTo(right - 5, y + 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (isSel && !span.infinite) {
+          // 选中时把右端抓手画出来：这是「拖这里改寿命」的唯一提示
+          ctx.fillStyle = hexAlpha(color, 0.9);
+          ctx.fillRect(x1 - 1.5, y - 4.5, 3, 9);
+        }
+      }
+    }
+
+    ctx.beginPath();
+    ctx.arc(x0, y, isSel ? EVENT_R + 1.6 : EVENT_R, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (isSel) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+
+  /** 鼠标形状：能拖什么就给什么提示。 */
+  _cursorAt(x, y) {
+    if (y < AXIS_H) return 'ew-resize';
+    const sel = this._selection();
+    if (sel) {
+      const span = eventLifespan(sel.event.command);
+      if (span && !span.infinite && span.ticks > 0) {
+        const rowY = AXIS_H + this.scene.layers.indexOf(sel.layer) * ROW_H + ROW_H / 2;
+        const edgeX = Math.min(this.width - PAD_R, this._tickToX(sel.event.tick + span.ticks));
+        if (Math.abs(y - rowY) <= 6 && Math.abs(x - edgeX) <= EDGE_GRAB) return 'ew-resize';
+      }
+    }
+    const hit = this._hitTest(x, y);
+    if (hit && hit.event) return 'grab';
+    return 'crosshair';
   }
 
   _hitTest(x, y) {
@@ -495,6 +729,14 @@ export class SceneUI {
 }
 
 // ---------------------------------------------------------------------------
+
+/** `#4ea1ff` + alpha → `rgba(...)`。canvas 的 fillStyle 不认 8 位 hex 的简写。 */
+function hexAlpha(hex, a) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return `rgba(120,150,190,${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);

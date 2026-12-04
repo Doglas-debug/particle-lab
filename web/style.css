@@ -616,6 +616,20 @@ input[type="range"] { width: 150px; accent-color: var(--accent); }
   letter-spacing: 0.05em;
 }
 
+/* 选中提示：以前选中只体现在时间轴上一个加白边的点，用户点完不知道「改的是哪条」。
+ * 这行把「图层 · 第几 tick · 活多久」写出来，并且随拖动实时更新。 */
+.sel-label {
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sel-label.on { color: #8fc4ff; }
+
 button.mini {
   padding: 3px 8px;
   font-size: 11.5px;
@@ -628,6 +642,14 @@ button.mini {
 }
 
 button.mini:hover { background: #1c2634; }
+/* 置灰 = 「这条现在做不了」，比点一下弹提示更早地告诉用户。
+ * 之前三个按钮永远可点，点了只回一句「先在时间轴上点一个事件」，
+ * 分不清是没选中还是功能坏了。 */
+button.mini:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
 button.mini.on { background: #1d4f86; border-color: #2b6cae; }
 button.mini.danger:hover { background: #3a1a1f; border-color: #6b2a2a; color: #ffb3b3; }
 button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }

@@ -53,6 +53,7 @@ const steps = [
   { name: '逐颗矩阵字段', file: 'test/matrix_fields.mjs', args: [] },
   { name: '造型库', file: 'test/shapes_test.mjs', args: [] },
   { name: '场景时间轴', file: 'test/scene_test.mjs', args: [] },
+  { name: '事件寿命', file: 'test/lifespan_test.mjs', args: [] },
   { name: '场景存档', file: 'test/scene_store_test.mjs', args: [] },
   { name: 'ExFunctions 差分', file: 'test/diff_exfunctions.mjs', args: [] },
   { name: 'WebGL 投影矩阵', file: 'test/webgl_mvp_test.mjs', args: [] },
