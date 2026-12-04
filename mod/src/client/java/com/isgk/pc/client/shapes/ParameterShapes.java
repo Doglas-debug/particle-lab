@@ -127,6 +127,24 @@ public final class ParameterShapes {
     private static final Param P_FACING = num("facing", "朝向", -180, 180, 5, 0);
     private static final Param P_GLOW = num("glow", "流光", 0, 1, 0.05, 0);
     private static final Param P_GLOW_SPEED = num("glowSpeed", "流光速度", -0.5, 0.5, 0.01, 0.05);
+    /**
+     * 流光的方式。四种都在「不改几何、只改亮度」这条线上，区别只在**相位从哪来**：
+     *
+     * <ul>
+     *   <li>{@code flow} 形状自己的相位函数（球面经度、立方体斜向平面波…）——
+     *       亮带贴着图案走，同时把亮部粒子放大，是 2026-11 之前唯一的一种；</li>
+     *   <li>{@code sweep} 方位角——一条竖直亮带绕着中心转，像灯塔；</li>
+     *   <li>{@code ripple} 到中心的距离——同心环由内向外扩散，像水面涟漪；</li>
+     *   <li>{@code pulse} 没有空间项——整团一起亮暗，像呼吸。</li>
+     * </ul>
+     *
+     * <p>后三种**只动 alpha、几乎不动 size**。这不是偷懒：{@code flow} 让亮部的粒子
+     * 同时放大到 3.3 倍，半径 5 的球上那一片会挤成一块光斑；只改亮度的流光在小形状
+     * 上反而更清楚。默认仍是 {@code flow}，老指令一个字节都不变。
+     */
+    private static final Param P_GLOW_MODE = choice("glowMode", "流光方式",
+            new String[] {"flow", "sweep", "ripple", "pulse"},
+            new String[] {"流动亮带（默认）", "绕圈灯塔", "同心涟漪", "整体呼吸"}, 0);
     /** 生长：每秒长出来的颗数。0 = 一次性铺完（默认）。>0 时整条换成 tick 家族。 */
     private static final Param P_GROW = num("grow", "生长速度", 0, 1200, 20, 0);
     // 着色：让每颗自己算颜色。选非单色会换子命令（parameter → rgba-parameter），
@@ -185,7 +203,7 @@ public final class ParameterShapes {
     private static final Param P_OFF_Z = num("offZ", "偏移 Z", -16, 16, 0.25, 0);
 
     private static final List<Param> COMMON = List.of(P_PARTICLE, P_COLOR, P_ALPHA, P_AGE,
-            P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED,
+            P_TILT_X, P_TILT_Y, P_TILT_Z, P_STAND, P_FACING, P_GLOW, P_GLOW_SPEED, P_GLOW_MODE,
             P_TINT, P_COLOR2, P_TINT_SPREAD, P_TINT_LOOP, P_TINT_ANIM, P_GROW);
 
     /** 运动参数：顺序就是面板上的顺序。 */
@@ -477,8 +495,11 @@ public final class ParameterShapes {
         String command = cmd(p, body, pos, group);
         String phase = FLOW_PHASE[shape];
         double glow = p.n("glow");
-        if (phase != null && glow > 0) {
-            command = appendFlow(command, phase, glow, p.n("glowSpeed"));
+        String mode = p.s("glowMode");
+        // flow 靠形状自己的相位函数，没有相位的形状（光的旋臂那种自带亮度逻辑的）
+        // 就还是不给它开；另外三种不依赖相位，任何形状都能用。
+        if (glow > 0 && (phase != null || !"flow".equals(mode))) {
+            command = appendFlow(command, phase, glow, p.n("glowSpeed"), mode);
         }
         return new Result(command, body.points);
     }
@@ -1296,7 +1317,7 @@ public final class ParameterShapes {
      * 表现是组名被截短、或者整条指令解析报错。{@link #build} 与面板拼的组名一律不加引号，
      * 正常路径碰不到；这条只是给「自己往这个函数里塞指令」的人留个醒。
      */
-    private static String appendFlow(String command, String phase, double amt, double speed) {
+    private static String appendFlow(String command, String phase, double amt, double speed, String mode) {
         int lastStart = -1;
         int lastEnd = -1;
         String lastInner = null;
@@ -1319,7 +1340,57 @@ public final class ParameterShapes {
             return command;
         }
         String seed = lastInner.equals("null") ? "vx=0;vy=0;vz=0" : lastInner;
-        String lines = phase
+        String lines = flowLines(phase, amt, speed, mode);
+        return command.substring(0, lastStart) + "\"" + seed + ";" + lines + "\""
+                + command.substring(lastEnd + 1);
+    }
+
+    /**
+     * 流光的四套相位。全部只写 {@code alpha}（外加一点 {@code size}），不碰几何。
+     *
+     * <p>骨架都一样：先算一个 0..1 的亮带系数，再用「暗部基线 + 亮带增益」换出 alpha。
+     * 暗部基线必须随强度一起抬——{@code amt=0.9} 时是 0.45，否则整团只剩一条亮带、
+     * 其余几乎看不见（这个坑 2026-11-17 踩过）。
+     *
+     * <p>四者的差别只有相位来源，也就是「什么东西决定一颗粒子此刻亮不亮」：
+     * 形状坐标（flow）、方位角（sweep）、到中心的距离（ripple）、什么都不看（pulse）。
+     *
+     * @param phase flow 专用的相位片段（{@code flp=...}）；其他模式传 {@code null} 即可
+     */
+    private static String flowLines(String phase, double amt, double speed, String mode) {
+        double base = 0.15 + 0.34 * amt;
+        if ("sweep".equals(mode)) {
+            // 方位角 s1 是出生时的 atan2(z,x)，不随自转更新 —— 亮带因此留在原始方位，
+            // 粒子从它下面转过去。这正是密度波的样子，不是 bug。
+            return "flw=sin(s1+t*" + fmt(speed) + ")"
+                    + ";flw=max(flw,0)"
+                    + ";flw=flw*flw*flw"
+                    + ";alpha=min(" + fmt(base) + "+" + fmt(0.78 * amt) + "*flw,1)"
+                    // 尺寸只给一点：绕圈灯塔的看点是「亮带扫过去」，不是「粒子胀大」。
+                    + ";size=" + fmt(0.9 + 0.2 * amt) + "+" + fmt(0.35 * amt) + "*flw";
+        }
+        if ("ripple".equals(mode)) {
+            // 相位取「到中心的距离 + 一点纵向偏移」，不是纯 dis：
+            // 球面/球壳上每颗的 dis 都等于半径，纯 dis 会退化成整团一起亮暗（与 pulse 撞车，
+            // 实测 200 颗只有 1 种 alpha）。加上 dy 之后平面形状上仍是同心环，
+            // 球面上纵向也有变化（同一球面实测 31 种 alpha）。
+            // 环间距 = 2π/1.6 ≈ 3.9 格，与形状尺寸无关；半径越大环越多，本来就该这样。
+            return "flr=sin((dis+1.2*dy)*1.6-t*" + fmt(speed * 2.0) + ")"
+                    + ";flr=max(flr,0)"
+                    + ";flr=flr*flr*flr"
+                    + ";alpha=min(" + fmt(base) + "+" + fmt(0.78 * amt) + "*flr,1)"
+                    + ";size=" + fmt(0.9 + 0.2 * amt) + "+" + fmt(0.35 * amt) + "*flr";
+        }
+        if ("pulse".equals(mode)) {
+            // 没有任何空间项：整团同亮同暗。尺寸一个字节都不动 —— 这就是给
+            // 「半径小、粒子一变大都挤在一起」准备的那一档。
+            return "flq=sin(t*" + fmt(speed * 2.0) + ")"
+                    + ";flq=max(flq,0)"
+                    + ";flq=flq*flq"
+                    + ";alpha=min(" + fmt(base) + "+" + fmt(0.85 * amt) + "*flq,1)";
+        }
+        // flow：原来的那套，一个字都没动。
+        return phase
                 + ";fls=sin(flp+t*" + fmt(speed) + ")"
                 + ";flb=max(fls,0)"
                 + ";flb=flb*flb*flb"
@@ -1328,9 +1399,7 @@ public final class ParameterShapes {
                 + ";flh=sin(flh*6.283185+t*" + fmt(speed * 2.7) + ")"
                 + ";flh=max(flh,0)"
                 + ";flh=flh*flh"
-                + ";alpha=min(" + fmt(0.15 + 0.34 * amt) + "+" + fmt(0.78 * amt) + "*flb+" + fmt(0.62 * amt) + "*flh,1)"
+                + ";alpha=min(" + fmt(base) + "+" + fmt(0.78 * amt) + "*flb+" + fmt(0.62 * amt) + "*flh,1)"
                 + ";size=" + fmt(0.8 + 0.4 * amt) + "+" + fmt(1.5 * amt) + "*flb+" + fmt(1.0 * amt) + "*flh";
-        return command.substring(0, lastStart) + "\"" + seed + ";" + lines + "\""
-                + command.substring(lastEnd + 1);
     }
 }

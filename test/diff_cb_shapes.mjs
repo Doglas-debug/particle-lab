@@ -205,6 +205,9 @@ function commonValues(rng, mode) {
     v.facing = 5 * rng.int(73) - 180;
   }
   if (rng.next() < 0.5) v.glow = snap(rng.range(0.05, 1), 0, 0.05);
+  // 流光的四种方式必须都覆盖到：flow 走形状自己的相位函数，另外三种不依赖它，
+  // 走的是完全不同的表达式分支，只测 flow 等于三种新写法一次都没对拍过。
+  v.glowMode = rng.pick(['flow', 'flow', 'sweep', 'ripple', 'pulse']);
   v.glowSpeed = rng.next() < 0.5 ? snap(rng.range(-0.5, 0.5), 0, 0.01)
     : Number(rng.range(-0.5, 0.5).toFixed(3));
   v.particle = rng.pick(PARTICLES);

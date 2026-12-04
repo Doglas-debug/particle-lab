@@ -419,6 +419,28 @@ public class EngineParticle extends Particle {
     private float exprOrientZ;
     private float exprOrientW = 1.0f;
     private boolean expressionCenterSet;
+    /**
+     * 这颗粒子的表达式原点：<b>形状中心</b>，不是它自己的位置。
+     *
+     * <p>两个坑叠在一起，缺一条都会让 {@code x/y/z/dx/dis/s1/s2} 读成 0：
+     * <ol>
+     *   <li>{@link com.isgk.pc.expr.ClassExpression} 按源码缓存，整组粒子共享同一个
+     *       {@code ParticleStruct} —— 原点必须逐颗存、每 tick 写回，不能只写一次；</li>
+     *   <li>原点不能取「粒子第一 tick 的位置」：环带/螺旋在 {@code create()} 之后立刻
+     *       {@code setSpin()} 把粒子挪到圆环上，那时取到的已经是它自己的位置，相减恒为 0。
+     *       形状中心由 {@code EngineParticles.create()} 从 {@code spawnCenter*} 注入。</li>
+     * </ol>
+     */
+    private double exprCenterX;
+    private double exprCenterY;
+    private double exprCenterZ;
+
+    /** 由 {@code EngineParticles.create()} 注入形状中心；之后表达式里的 x/y/z 都是相对它的偏移。 */
+    public void setExprCenter(double x, double y, double z) {
+        this.exprCenterX = x;
+        this.exprCenterY = y;
+        this.exprCenterZ = z;
+    }
 
     /** 表达式每 tick 调一次，结果写回速度/尺寸/颜色。 */
     private void applyExpression() {
@@ -428,10 +450,13 @@ public class EngineParticle extends Particle {
         com.isgk.pc.expr.ParticleStruct data = this.expression.getData();
         if (!this.expressionCenterSet) {
             this.expressionCenterSet = true;
-            data.cx = this.baseX;
-            data.cy = this.baseY;
-            data.cz = this.baseZ;
         }
+        // 中心必须每 tick 写回，不能只在第一 tick 写一次：编译好的表达式是**按源码缓存共享**的
+        // （ClassExpression 一个实例一个 struct），只写一次的话，后 tick 的粒子会读到前一颗的中心，
+        // 于是 x/y/z/dx/dis/s1/s2 全都算错 —— 而最后一颗恰好读到自己的，看起来又像「这些字段恒为 0」。
+        data.cx = this.exprCenterX;
+        data.cy = this.exprCenterY;
+        data.cz = this.exprCenterZ;
         data.vx = this.velX;
         data.vy = this.velY;
         data.vz = this.velZ;

@@ -283,6 +283,10 @@ export const COMMON_DEFAULTS = {
   // 默认 0.035），同名会被它的 params 覆盖掉，于是「关掉流光」反而把水停下。
   // 这是实测发现的——第一版叫 flow，跑出来 15 个形状里只有波纹面的指令变了。
   glow: 0,          // 流光：亮带对比度，0 = 不启用
+  // 流光的方式：相位从哪来。四种都只改亮度、不改几何，差别只在「什么东西决定
+  // 一颗粒子此刻亮不亮」——形状坐标 / 方位角 / 到中心的距离 / 什么都不看。
+  // 后三种几乎不动 size，专门给「半径小、粒子一放大就挤成一团」的形状用。
+  glowMode: 'flow',
   // 流动快慢：**弧度/tick**，与光的旋臂的 `pattern` 同一量纲（那个是 0.05）。
   //
   // 第一版写成「每秒几圈」，默认 0.25 → 0.25*2π*20 = 31.4 弧度/秒，
@@ -410,6 +414,11 @@ const FLOW_PHASE = {
  * 置灰比藏起来好——藏起来用户会以为「这个形状没做流光」，置灰加一句说明才是
  * 真相：它有自己的那一套。
  */
+/** 流光的四种方式在 note 里怎么写。 */
+export const GLOW_NOTE = {
+  flow: '流光', sweep: '绕圈灯塔', ripple: '同心涟漪', pulse: '整体呼吸',
+};
+
 export function hasFlowPhase(shapeId) {
   return Boolean(FLOW_PHASE[shapeId]);
 }
@@ -437,7 +446,7 @@ export function hasFlowPhase(shapeId) {
  * @param {number} speed 流动快慢
  * @returns {string} 拼好流光段的指令
  */
-function appendFlow(command, phase, amt, speed) {
+function appendFlow(command, phase, amt, speed, mode) {
   const matches = [...command.matchAll(/"([^"]*)"/g)];
   if (matches.length < 2) return command;   // 至少 expr + speed 两段
   const last = matches[matches.length - 1];
@@ -451,8 +460,57 @@ function appendFlow(command, phase, amt, speed) {
   // 暗部基线随 amt 一起抬：amt=0.9 时 base=0.45。这是 2026-11-17 改的，之前固定
   // 0.10，用户看到的是「球只剩一条亮环、其余几乎看不见」。球面上相邻粒子的亮度
   // 差必须留出层次，但整团得一直在——否则看不出是个球。
+  const lines = flowLines(phase, amt, rate, mode);
+  const speedExpr = `"${seed};${lines}"`;
+  return command.slice(0, last.index) + speedExpr
+    + command.slice(last.index + last[0].length);
+}
+
+/**
+ * 流光的四套相位。全部只写 alpha（外加一点 size），不碰几何。
+ *
+ * <p>骨架一致：先算一个 0..1 的亮带系数，再用「暗部基线 + 亮带增益」换出 alpha。
+ * 暗部基线必须随强度一起抬——amt=0.9 时是 0.45，否则整团只剩一条亮带、
+ * 其余几乎看不见。
+ *
+ * @param {string|null} phase flow 专用的相位片段（`flp=...`）
+ * @param {number} amt 强度 0..1
+ * @param {number} rate 弧度/tick
+ * @param {string} mode flow | sweep | ripple | pulse
+ */
+function flowLines(phase, amt, rate, mode) {
   const base = fmt(0.15 + 0.34 * amt);
-  const lines = [
+  if (mode === 'sweep') {
+    // 方位角 s1 是出生时的 atan2(z,x)，不随自转更新——亮带因此留在原始方位，
+    // 粒子从它下面转过去。这正是密度波的样子，不是 bug。
+    return 'flw=sin(s1+t*' + fmt(rate) + ')'
+      + ';flw=max(flw,0)'
+      + ';flw=flw*flw*flw'
+      + `;alpha=min(${base}+${fmt(0.78 * amt)}*flw,1)`
+      // 尺寸只给一点：绕圈灯塔的看点是「亮带扫过去」，不是「粒子胀大」。
+      + `;size=${fmt(0.9 + 0.2 * amt)}+${fmt(0.35 * amt)}*flw`;
+  }
+  if (mode === 'ripple') {
+    // 相位取「到中心的距离 + 一点纵向偏移」，不是纯 dis：
+    // 球面/球壳上每颗的 dis 都等于半径，纯 dis 会退化成整团一起亮暗（与 pulse 撞车）。
+    // 加上 dy 之后平面形状上仍是同心环，球面上纵向也有变化。
+    // 环间距 = 2π/1.6 ≈ 3.9 格，与形状尺寸无关；半径越大环越多，本来就该这样。
+    return 'flr=sin((dis+1.2*dy)*1.6-t*' + fmt(rate * 2.0) + ')'
+      + ';flr=max(flr,0)'
+      + ';flr=flr*flr*flr'
+      + `;alpha=min(${base}+${fmt(0.78 * amt)}*flr,1)`
+      + `;size=${fmt(0.9 + 0.2 * amt)}+${fmt(0.35 * amt)}*flr`;
+  }
+  if (mode === 'pulse') {
+    // 没有任何空间项：整团同亮同暗。尺寸一个字节都不动——这就是给
+    // 「半径小、粒子一变大都挤在一起」准备的那一档。
+    return 'flq=sin(t*' + fmt(rate * 2.0) + ')'
+      + ';flq=max(flq,0)'
+      + ';flq=flq*flq'
+      + `;alpha=min(${base}+${fmt(0.85 * amt)}*flq,1)`;
+  }
+  // flow：原来的那套，一个字都没动。
+  return [
     phase,
     `fls=sin(flp+t*${fmt(rate)})`,
     'flb=max(fls,0)',
@@ -476,10 +534,7 @@ function appendFlow(command, phase, amt, speed) {
     `alpha=min(${base}+${fmt(0.78 * amt)}*flb+${fmt(0.62 * amt)}*flh,1)`,
     // 尺寸跟着亮度走，亮部才显得大。上限 4.0：再大 WebGL 里会裁成方块。
     `size=${fmt(0.8 + 0.4 * amt)}+${fmt(1.5 * amt)}*flb+${fmt(1.0 * amt)}*flh`,
-  ];
-  const speedExpr = `"${seed};${lines.join(';')}"`;
-  return command.slice(0, last.index) + speedExpr
-    + command.slice(last.index + last[0].length);
+  ].join(';');
 }
 
 /**
@@ -2892,9 +2947,12 @@ export function buildShapeCommand(shapeId, values) {
   // 流光在形状生成完之后再挂上去：它只改亮度与尺寸，不碰几何，所以不需要
   // 每个形状的 build 里都写一遍。相位表见 FLOW_PHASE。
   const phase = FLOW_PHASE[shape.id];
-  if (phase && p.glow > 0) {
-    command = appendFlow(command, phase(p), p.glow, p.glowSpeed);
-    note = [note, '流光'].filter(Boolean).join(' · ');
+  const mode = p.glowMode || 'flow';
+  // flow 靠形状自己的相位函数，没有相位的形状（光的旋臂那种自带亮度逻辑的）
+  // 就还是不给它开；另外三种不依赖相位，任何形状都能用。
+  if (p.glow > 0 && (phase || mode !== 'flow')) {
+    command = appendFlow(command, phase ? phase(p) : null, p.glow, p.glowSpeed, mode);
+    note = [note, GLOW_NOTE[mode] || '流光'].filter(Boolean).join(' · ');
   }
   return { command, note: [note, motionHint(p)].filter(Boolean).join(' · '), shape };
 }

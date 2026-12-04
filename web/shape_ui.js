@@ -82,7 +82,7 @@ const KEY_GROUP = {
   chaosWobble: 'motion', chaosSpeed: 'motion', breath: 'motion', stiff: 'motion',
   stand: 'orient', facing: 'orient', tiltX: 'orient', tiltY: 'orient', tiltZ: 'orient',
   bobAmp: 'motion', bobFreq: 'motion', rise: 'motion', drift: 'motion', driftZ: 'motion',
-  glow: 'motion', glowSpeed: 'motion',
+  glow: 'motion', glowSpeed: 'motion', glowMode: 'motion',
   tint: 'look', color2: 'look', tintSpread: 'look', tintAnim: 'look', growRate: 'look',
   spread: 'motion', burst: 'motion', burstFreq: 'motion', burstFade: 'motion',
   waveAmp: 'motion', waveLen: 'motion', waveSpeed: 'motion', waveAxis: 'motion', waveDir: 'motion',
@@ -717,17 +717,35 @@ export class ShapeUI {
     // 的 alpha，所以它没有相位函数——那两个滑杆在它身上置灰并写明原因。置灰比
     // 藏起来好：藏起来会让人以为「这个形状没做流光」。
     const glowOk = hasFlowPhase(shape.id);
-    const glowHint = glowOk ? '' : '（这个形状自带亮度逻辑，不用通用流光）';
+    const glowHint = glowOk ? '' : '（这个形状自带亮度逻辑，「流动亮带」用不了，另三种可以）';
     const glowWrap = this._slider('glow', { label: '流光' + glowHint, min: 0, max: 1, step: 0.05 });
     const glowSpeedWrap = this._slider('glowSpeed', { label: '流动快慢', min: 0.01, max: 0.3, step: 0.01 });
+    // 四种方式都在「只改亮度」这条线上，区别只在相位从哪来。后三种不依赖
+    // 形状自己的相位函数，所以任何形状都能用——这就是它们存在的理由：
+    // 「流动亮带」会把亮部粒子同时放大到 3.3 倍，半径小的时候挤成一块光斑。
+    const glowModeWrap = this._select('glowMode', {
+      label: '流光方式',
+      options: [
+        ['flow', '流动亮带'],
+        ['sweep', '绕圈灯塔'],
+        ['ripple', '同心涟漪'],
+        ['pulse', '整体呼吸'],
+      ],
+      value: 'flow',
+    });
     if (!glowOk) {
-      for (const w of [glowWrap, glowSpeedWrap]) {
-        const r = w.querySelector('input[type=range]');
-        if (r) { r.disabled = true; r.style.opacity = '0.45'; }
-      }
+      // 只置灰「流动亮带」那一项，不是整组：另外三种在这个形状上是能用的。
+      const sel = glowModeWrap.querySelector('select');
+      const opt = sel && sel.querySelector('option[value=flow]');
+      if (opt) { opt.disabled = true; opt.textContent = '流动亮带（此形状不可用）'; }
+      if (sel && sel.value === 'flow') sel.value = 'sweep';
+      if (sel && sel.value === 'sweep' && this.values.glowMode === 'flow') this.values.glowMode = 'sweep';
     }
+    // 「整体呼吸」没有空间项，尺寸一点都不动，所以「流动快慢」对它只是速度——
+    // 灰掉会让人以为它不生效，这里不动它。
     add('motion', glowWrap);
     add('motion', glowSpeedWrap);
+    add('motion', glowModeWrap);
 
     // ---- 朝向 ----
     // 默认全 0 = 躺在 xz 平面上（和以前完全一样），「tiltX 90」就是把它竖起来

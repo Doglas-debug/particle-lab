@@ -1151,6 +1151,9 @@ public final class EngineParticles {
         lastCreated = p;
         // 新粒子继承当前分组：这样「先切组再生成」的粒子一定落在目标组里。
         p.setGroup(currentGroup);
+        // 表达式原点是「形状中心」，不是粒子自己的出生点：环带/螺旋在 create() 之后
+        // 立刻 setSpin 把粒子挪到圆环上，用那时的位置当原点，x/y/z 相减恒为 0。
+        p.setExprCenter(spawnCenterX, spawnCenterY, spawnCenterZ);
         // 新粒子继承当前作用域：否则「先开作用域再生成」的那批粒子会不受限制。
         p.setZone(zoneOn, zoneX, zoneY, zoneZ, zoneRadius, zoneSoft);
         p.setRollSpeed((float) ((index % 17) * 0.004 + 0.002));
