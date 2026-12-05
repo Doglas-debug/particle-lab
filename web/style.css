@@ -705,6 +705,20 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 .panel-title { font-size: 13px; font-weight: 600; }
 .panel-note { color: var(--dim); font-size: 11.5px; }
 
+/* 参数面板顶部的那句「这组参数是哪来的」。
+ * 只在参数不是用户自己调出来的时候出现（选中一条手改过的事件之类），
+ * 用偏黄的提示色与普通说明文字区分开：它讲的是「别信下面的数值」。 */
+.panel-hint {
+  margin: 6px 0 2px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid #4a3d1f;
+  background: #221d10;
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 /* 参数分组：每组一个折叠头 + 一片网格。
  *
  * 头的 padding 比参数行大一点，是为了让「点它折叠」这件事看起来可点——

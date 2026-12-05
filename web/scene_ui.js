@@ -16,6 +16,7 @@
 import {
   addLayer, removeLayer, addEvent, removeEvent,
   sceneDuration, sceneStats, toMcfunctions, toPlaybackFunction, sceneToJSON, sceneFromJSON,
+  setEventShape, eventShape,
   LAYER_COLORS,
 } from '../src/scene/scene.js';
 import { eventLifespan, withLifespan, sceneReach } from '../src/scene/lifespan.js';
@@ -55,6 +56,8 @@ export class SceneUI {
     this.selEl = selEl || null;      // 工具栏里那行「正在编辑哪条」
     this.onPreviewCommand = null;   // 由 app.js 注入，见 replaySelected / hasSelection
     this.onEdit = null;             // 拖动改时间/寿命后走这条（存盘 + 重播到当前 tick）
+    this.onSelectEvent = null;      // 选中的事件换了人时走这条（把参数面板切过去）
+    this._notified = null;          // 上一次通知出去的是哪条 '图层|序号'
     this.scene = { version: 1, layers: [] };
     this.playhead = 0;
     this.selected = null; // { layerId, index }
@@ -105,13 +108,15 @@ export class SceneUI {
    * 往指定图层加一条事件。tick 缺省用当前播放头——这是「在播放头位置插入」的
    * 直接含义，也省得用户每次手填。
    */
-  addEventToLayer(layerId, command, tick) {
+  addEventToLayer(layerId, command, tick, shape) {
     const layer = this.scene.layers.find((l) => l.id === layerId);
     if (!layer) return null;
     const event = addEvent(layer, tick === undefined ? this.playhead : tick, command);
+    if (shape) setEventShape(event, shape);
     this.selected = { layerId, index: layer.events.indexOf(event) };
     this.render();
     this.onChange();
+    this.onSelectEvent?.(event);
     return event;
   }
 
@@ -133,11 +138,17 @@ export class SceneUI {
    * 对准相机」，编辑指令时每敲一个字都那样重建一次太贵，也没必要。静默替换后
    * 由调用方决定怎么重播（见 applyToSelected）。
    */
-  replaceSelectedCommand(command, { silent = false } = {}) {
+  replaceSelectedCommand(command, { silent = false, shape } = {}) {
     if (!this.selected || this.selected.index < 0) return false;
     const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
     if (!layer || !layer.events[this.selected.index]) return false;
-    layer.events[this.selected.index].command = command;
+    const event = layer.events[this.selected.index];
+    event.command = command;
+    // 换了指令就必须重算旁注：stamp 是「生成时那条指令」的指纹，不跟着改
+    // 就会永久失配，面板再也回填不出参数。调用方没给 shape 就说明这次改动
+    // 不是从参数面板来的（手改命令框、导入），旧旁注已经不对了，直接清掉。
+    if (shape) setEventShape(event, shape);
+    else delete event.shape;
     this.render();
     if (!silent) this.onChange();
     return true;
@@ -164,9 +175,9 @@ export class SceneUI {
    * 的行为）。替换本身是静默的，重播交给 onPreviewCommand：它保存播放头位置
    * 重跑一遍，不重新对准相机，比整场 restart 便宜得多。
    */
-  applyToSelected(command) {
+  applyToSelected(command, { shape } = {}) {
     if (!this.hasSelection()) return false;
-    if (!this.replaceSelectedCommand(command, { silent: true })) return false;
+    if (!this.replaceSelectedCommand(command, { silent: true, shape })) return false;
     if (this.onPreviewCommand) this.onPreviewCommand();
     else this.onChange();
     return true;
@@ -288,6 +299,7 @@ export class SceneUI {
           this.selected = { layerId: layer.id, index };
           this.render();
           this.onPickCommand?.(event.command);
+          this.onSelectEvent?.(event);
         };
         evBox.appendChild(item);
       });
@@ -430,6 +442,7 @@ export class SceneUI {
         this.selected = { layerId: hit.layer.id, index: hit.index };
         this.render();
         this.onPickCommand?.(hit.event.command);
+        this.onSelectEvent?.(hit.event);
         // 选中之后允许继续拖它：按住圆点往左右挪就是改时间
         evDrag = {
           layer: hit.layer, event: hit.event, index: hit.index,
@@ -472,6 +485,10 @@ export class SceneUI {
           const text = withLifespan(evDrag.event.command, age);
           if (!text) return;
           evDrag.event.command = text;
+          // 改 age 也是改指令：旁注里的 stamp 是生成当时那串文本，不改就
+          // 永久失配。这里直接清掉——重新反解只认得出形状、参数回落默认，
+          // 但「静默显示一组错参数」更糟。
+          delete evDrag.event.shape;
           this._syncSelLabel();
           this.drawTimeline();
           this.canvas.style.cursor = 'ew-resize';

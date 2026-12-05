@@ -4,7 +4,11 @@
 //
 //   Scene  { version, layers: [ Layer ] }
 //   Layer  { id, name, color, muted, events: [ Event ] }
-//   Event  { tick, command }
+//   Event  { tick, command, shape? }
+//
+// `shape` 是可选旁注（见 normalizeShape）：记录这条指令当初是从哪个造型、
+// 哪组参数生成的，只用于把参数面板回填成上次的样子。它不是第二份真值——
+// 指令本身仍然是真值，旁注里的 stamp 与指令对不上就整块作废。
 //
 // 与架构文档原稿的两处差异，都是有意收敛的：
 //
@@ -79,11 +83,92 @@ export function removeEvent(layer, index) {
   return true;
 }
 
+/**
+ * 事件旁注：这条指令当初是从哪个造型、哪组参数生成的。
+ *
+ * <p>它不是第二份真值，`command` 仍然是唯一的真值——旁注只用来把参数面板
+ * 回填成用户上次的样子，`stamp`（写入时那条指令的原文）与当前指令对不上就
+ * 整块丢掉。于是「用户手改了指令」和「旁注过期」是同一件事，不需要另外写
+ * 失效逻辑：读取方只要确认 `stamp === command` 就能放心用。
+ *
+ * <p>为什么不能从指令反推参数：参数经过 fmt() 六位小数、quantizedPoints 的
+ * 定点迭代、seqIndex 取整，多对一严重；实测参数值只有 70% 会字面出现在指令
+ * 里（rings、depth、count、phase 这类基本都不出现），反推会大面积猜错。
+ */
+function normalizeShape(side) {
+  if (!side || typeof side !== 'object') return null;
+  const id = typeof side.id === 'string' ? side.id.trim() : '';
+  if (!id) return null;
+  const values = {};
+  if (side.values && typeof side.values === 'object' && !Array.isArray(side.values)) {
+    for (const [k, v] of Object.entries(side.values)) {
+      if (typeof v === 'number' ? Number.isFinite(v) : (typeof v === 'string' || typeof v === 'boolean')) {
+        values[k] = v;
+      }
+    }
+  }
+  return { id, values, stamp: typeof side.stamp === 'string' ? side.stamp : '' };
+}
+
+/**
+ * 给事件挂上/清掉造型旁注。
+ * @param {object} event
+ * @param {{id: string, values?: object}|null} shape 传 null 清掉
+ */
+export function setEventShape(event, shape) {
+  if (!event) return false;
+  if (!shape) {
+    delete event.shape;
+    return false;
+  }
+  const side = normalizeShape({ ...shape, stamp: canonicalCommand(event.command) });
+  if (!side) {
+    delete event.shape;
+    return false;
+  }
+  event.shape = side;
+  return true;
+}
+
 function normalizeEvent(e) {
-  return {
+  const out = {
     tick: Math.max(0, Math.trunc(Number(e.tick) || 0)),
     command: String(e.command || '').trim(),
   };
+  const shape = normalizeShape(e.shape);
+  if (shape) out.shape = shape;
+  return out;
+}
+
+/**
+ * 旁注里的 `stamp` 与指令放在同一个口径上比：场景保存时指令会被 printer
+ * 重新打印（每个参数加引号、`1` 变 `1.0`），拿原始文本比永远对不上。
+ * 规范化是幂等的（实测 18/18 造型指令二次规范化逐字相同），所以写入时存
+ * 规范化文本、读取时再规范化一次比，两边一致。
+ */
+function canonicalCommand(text) {
+  const upgraded = upgradeLegacyCommand(text);
+  try {
+    return printCommand(parseCommand(upgraded));
+  } catch {
+    // 解析不了就保留原文——场景不该因为一条坏指令就整个打不开。
+    return upgraded;
+  }
+}
+
+/**
+ * 旁注是否仍然对得上这条指令。
+ *
+ * <p>用户手改过指令、或者指令来自导入的 JSON 而旁注是旧的，都算失效：
+ * 失效就返回 null，面板按「只认得出形状、参数回落默认」处理，绝不把
+ * 一组对不上的参数显示成「这就是你这条事件的参数」。
+ */
+export function eventShape(event) {
+  if (!event || !event.shape) return null;
+  const side = normalizeShape(event.shape);
+  if (!side) return null;
+  if (side.stamp !== canonicalCommand(event.command)) return null;
+  return side;
 }
 
 /**
@@ -97,14 +182,11 @@ export function normalizeScene(scene) {
   for (const layer of scene.layers) {
     const events = [];
     for (const e of layer.events) {
-      const text = upgradeLegacyCommand(e.command);
-      let command = text;
-      try {
-        command = printCommand(parseCommand(text));
-      } catch {
-        // 解析不了就保留原文——场景不该因为一条坏指令就整个打不开。
-      }
-      events.push({ tick: e.tick, command });
+      const command = canonicalCommand(e.command);
+      const next = { tick: e.tick, command };
+      const shape = normalizeShape(e.shape);
+      if (shape) next.shape = shape;
+      events.push(next);
     }
     events.sort((a, b) => a.tick - b.tick);
     out.layers.push({

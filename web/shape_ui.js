@@ -107,8 +107,23 @@ export class ShapeUI {
     // 混在一个对象里以后想清理谁都说不清）。
     this.familyOpen = Object.fromEntries(FAMILIES.map((f) => [f.id, f.open]));
 
+    this._hint = '';
     this._renderList();
     this.select(this.shapeId);
+  }
+
+  /**
+   * 面板顶部那句「这组参数是哪来的」。
+   *
+   * <p>只在「参数不是用户自己调出来的」时才有内容：比如选中一条手改过指令的
+   * 事件，形状认得出、参数只能给默认值——不说清楚，用户会以为自己上次调好的
+   * 数值被代码改回去了。
+   */
+  setHint(text) {
+    const next = String(text || '');
+    if (next === this._hint) return;
+    this._hint = next;
+    this._renderPanel();
   }
 
   _renderList() {
@@ -176,6 +191,23 @@ export class ShapeUI {
     // 展开时不必重画。
     this.cancelThumbs?.();
     this.cancelThumbs = paintThumbs(thumbs);
+  }
+
+  /**
+   * 把面板切到「某个已存在的事件」上：形状 + 参数都按事件里记的来。
+   *
+   * <p>与 `select()` 的区别是**不 emit**。`select()` 代表「用户在列表里挑了一个
+   * 形状」这个动作，场景模式下会直接落一条事件；而这里是「用户点了已有事件」，
+   * 再生一条就成了复制。真正把新参数写回事件，靠用户接着拖滑杆时的那次 emit。
+   */
+  loadFrom(id, values) {
+    const shape = findShape(id);
+    this.shapeId = shape.id;
+    this.values = { ...defaultValues(shape), ...(values || {}) };
+    for (const n of this.listEl.querySelectorAll('.item')) {
+      n.classList.toggle('on', n.dataset.shape === this.shapeId);
+    }
+    this._renderPanel();
   }
 
   select(id) {
@@ -432,6 +464,7 @@ export class ShapeUI {
     head.appendChild(el('span', 'panel-title', shape.name));
     head.appendChild(el('span', 'panel-note', shape.note));
     this.panelEl.appendChild(head);
+    if (this._hint) this.panelEl.appendChild(el('div', 'panel-hint', this._hint));
 
     // 先建好四组容器，再把每个参数 append 进它该去的那组。
     // 用字典而不是按 GROUPS 顺序 push，是因为同一个控件在不同条件下

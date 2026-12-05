@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   emptyScene, addLayer, addEvent, normalizeScene, validateScene,
   sceneDuration, sceneStats, toMcfunctions, toPlaybackFunction, sceneToJSON, sceneFromJSON,
+  setEventShape, eventShape,
 } from '../src/scene/scene.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
 
@@ -303,4 +304,91 @@ test('toPlaybackFunction 对空场景与自定义 objective 宽容', () => {
   assert.equal((body.match(/# tick /g) || []).length, 0, '没有事件就没有帧');
   assert.equal((body.match(/run particlex/g) || []).length, 0);
   assert.equal((body.match(/^\/+/gm) || []).length, 0);
+});
+
+// ── 事件旁注：形状 + 参数快照 ────────────────────────────────────────
+//
+// 为什么要有这一块：参数没法从指令反解（数字被 fmt 六位小数、点数是
+// quantizedPoints 定点迭代出来的，70% 的参数根本不以字面出现），所以想
+// 「点中一条事件就调它的参数」，只能在生成时把参数留一份旁注。
+// 旁注不是第二份真值：command 一旦被改（手改指令、拖条尾改寿命），stamp
+// 对不上就整块作废，宁可回落到默认值也不显示一组错的数值。
+
+test('旁注：写进去能原样读出来', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  assert.equal(setEventShape(ev, { id: 'sphere', values: { radius: 5, count: 2000 } }), true);
+
+  const side = eventShape(ev);
+  assert.equal(side.id, 'sphere');
+  assert.deepEqual(side.values, { radius: 5, count: 2000 });
+  assert.equal(typeof side.stamp, 'string');
+  assert.ok(side.stamp.length > 0);
+});
+
+test('旁注：command 被改过就作废', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  setEventShape(ev, { id: 'sphere', values: { radius: 5 } });
+  assert.ok(eventShape(ev), '没改之前应该还在');
+
+  ev.command = CMD_RING;
+  assert.equal(eventShape(ev), null, 'command 换了，旁注必须失效');
+});
+
+test('旁注：只是数值格式不同不算改（规范化幂等）', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  setEventShape(ev, { id: 'sphere', values: { radius: 5 } });
+
+  // 同一个命令换个写法（多空格、整数写成 1.0）经规范化后文本相同。
+  ev.command = CMD_BALL.replace(/ 1 /g, ' 1.0 ');
+  assert.ok(eventShape(ev), '规范化后文本没变，旁注不该失效');
+});
+
+test('旁注：null 是删除', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  setEventShape(ev, { id: 'sphere', values: {} });
+  assert.equal(setEventShape(ev, null), false);
+  assert.equal(ev.shape, undefined);
+  assert.equal(eventShape(ev), null);
+});
+
+test('旁注：values 只留能存 JSON 的标量', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  setEventShape(ev, {
+    id: 'sphere',
+    values: { a: 1, b: 'x', c: true, d: NaN, e: Infinity, f: { nested: 1 }, g: null },
+  });
+  assert.deepEqual(eventShape(ev).values, { a: 1, b: 'x', c: true });
+});
+
+test('旁注：没有 id 就不写', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 0, CMD_BALL);
+  assert.equal(setEventShape(ev, { values: { radius: 5 } }), false);
+  assert.equal(ev.shape, undefined);
+});
+
+test('旁注：跟着场景存档一起往返，序列化稳定', () => {
+  const scene = emptyScene();
+  const layer = addLayer(scene, { name: 'A' });
+  const ev = addEvent(layer, 10, CMD_BALL);
+  setEventShape(ev, { id: 'sphere', values: { radius: 5, count: 2000 } });
+
+  const json = sceneToJSON(scene);
+  const back = sceneFromJSON(JSON.parse(json));
+  const side = eventShape(back.layers[0].events[0]);
+  assert.ok(side, '存档读回来旁注还得在');
+  assert.equal(side.id, 'sphere');
+  assert.deepEqual(side.values, { radius: 5, count: 2000 });
+  assert.equal(sceneToJSON(back), json, '第二次序列化必须逐字相同');
 });

@@ -17,7 +17,8 @@ import { SceneUI } from './scene_ui.js';
 import { ShapeUI } from './shape_ui.js';
 import { DocUI } from './doc_ui.js';
 import { ScenePlayer, sceneBounds } from '../src/scene/player.js';
-import { addLayer, emptyScene, normalizeScene, validateScene } from '../src/scene/scene.js';
+import { addLayer, emptyScene, normalizeScene, validateScene, eventShape } from '../src/scene/scene.js';
+import { identifyShape } from './shape_id.js';
 import { paintThumbs } from './shape_thumb.js';
 import { clearScene, loadScene, saveScene } from './scene_store.js';
 
@@ -724,7 +725,7 @@ function onSceneChanged() {
  * 为什么不是加事件：加事件会在同一个 tick 留下第二条，旧的那条还在跑，
  * 用户看到的是「改了没反应」。这也正是修之前的行为。
  */
-function applyCommandToSelected(cmd, { strict = true } = {}) {
+function applyCommandToSelected(cmd, { strict = true, shape = null } = {}) {
   if (!sceneMode) return false;
   if (!sceneUI.hasSelection()) {
     if (strict) addNotice('先在时间轴上点一个事件，再改指令或点「替换选中事件」。', true);
@@ -745,7 +746,11 @@ function applyCommandToSelected(cmd, { strict = true } = {}) {
     if (strict) addNotice(`指令还不完整：${e.message}`, true);
     return false;
   }
-  if (!sceneUI.applyToSelected(upgraded)) {
+  // 从参数面板来的改动要带上旁注，否则每次调参都会把旁注清掉、下次选中
+  // 事件就回填不出参数；从命令框来的改动没有旁注，等于用户手改了指令，
+  // 旧旁注已经对不上，replaceSelectedCommand 会自己清掉。
+  const side = shape ? { id: shape.id, values: { ...shapeUI.values } } : null;
+  if (!sceneUI.applyToSelected(upgraded, { shape: side })) {
     addNotice('替换失败：选中的事件已经不在了。', true);
     return false;
   }
@@ -784,7 +789,10 @@ function addShapeEvent(cmd, shape) {
   const pick = sceneUI.selected ? current.layers.find((l) => l.id === sceneUI.selected.layerId) : null;
   let target = pick || current.layers[0];
   if (!target) target = sceneUI.newLayer();
-  const event = sceneUI.addEventToLayer(target.id, text);
+  // 旁注记下「这条是哪个造型、哪组参数生成的」，见 src/scene/scene.js
+  // 的 setEventShape：它不是第二份真值，stamp 与指令对不上就整块作废。
+  const side = shape ? { id: shape.id, values: { ...shapeUI.values } } : null;
+  const event = sceneUI.addEventToLayer(target.id, text, undefined, side);
   if (!event) {
     addNotice('没能加进图层。', true);
     return false;
@@ -1156,6 +1164,29 @@ function download(name, text, mime) {
     },
     onChange: () => onSceneChanged(),
   });
+  // 点中一条事件 → 右栏参数面板切到它自己的参数。
+  //
+  // 以前点事件只把指令灌进命令框，面板还停在上一次挑的形状上，用户想调参数
+  // 只能回造型列表重新找一遍——而「重新找一遍」还得先把形状参数从头调对，
+  // 等于把已经做过的工作再手工复现一次。现在优先用事件上的旁注（生成时的
+  // 形状 + 参数）；没有旁注（手改过指令、旧场景、导入）就按指令反解出形状、
+  // 参数回落默认，并在面板顶部注明「数值是默认的」，不假装知道。
+  sceneUI.onSelectEvent = (event) => {
+    if (!shapeUI) return;
+    const side = eventShape(event);
+    if (side) {
+      shapeUI.loadFrom(side.id, side.values);
+      shapeUI.setHint('');
+      return;
+    }
+    const guess = identifyShape(event.command);
+    if (guess) {
+      shapeUI.loadFrom(guess.id, null);
+      shapeUI.setHint('这条事件没记住参数（指令被手改过或来自导入），下面显示的是默认值。');
+    } else {
+      shapeUI.setHint('认不出这条指令是哪个造型，参数面板保持原样。');
+    }
+  };
   sceneUI.onRequestCommand = () => commandBox.value.trim();
   sceneUI.onSeek = (tick) => seekScene(tick);
   // 替换选中事件后的重播路径：只回到当前播放头，不重新对准相机。
@@ -1196,7 +1227,9 @@ function download(name, text, mime) {
       // 每次松手都落一条会让场景迅速堆满重复事件。
       if (sceneMode) {
         if (sceneUI.hasSelection()) {
-          applyCommandToSelected(cmd);
+          // 带上 shape：applyCommandToSelected 会把形状 + 当前面板参数一起
+          // 写进事件旁注，这样再点回这条事件时面板能回到刚才的样子。
+          applyCommandToSelected(cmd, { shape: info?.shape || null });
           if (info?.source === 'select') {
             addNotice(`已换成「${info.shape?.name || '这个造型'}」，拖右栏滑杆继续调。`, false);
           }
