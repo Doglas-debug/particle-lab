@@ -756,6 +756,48 @@ function applyCommandToSelected(cmd, { strict = true } = {}) {
 }
 
 /**
+ * 在造型列表里点了一个形状 → 直接落一条事件。
+ *
+ * 以前这条路要走四步：点「造型…」把左栏换成形状列表 → 挑形状 → 拖参数 →
+ * 回时间轴点「加一条事件」。中间任何一步忘了都会停在「点了没反应」的状态，
+ * 因为场景模式下没选中事件时滑杆是静默的。现在挑形状这一个动作就落事件，
+ * 剩下的调参再走命令框预览那条老路。
+ *
+ * 落点规则和时间轴上的「加一条事件」一致：有选中的图层就用它，否则第一个
+ * 图层，一个图层都没有才新建。落地后自动选中并切回图层树，让用户看得见。
+ */
+function addShapeEvent(cmd, shape) {
+  const text = upgradeLegacyCommand(String(cmd || '').trim());
+  if (!text) {
+    addNotice('这个造型没有生成指令。', true);
+    return false;
+  }
+  // 造型库生成的指令理论上一定能解析，解析不了说明造型本身坏了——宁可报错也
+  // 不要往场景里写一条跑不起来的指令。
+  try {
+    parseCommand(text);
+  } catch (e) {
+    addNotice(`这个造型的指令解析不了：${e.message}`, true);
+    return false;
+  }
+  const current = sceneUI.getScene();
+  const pick = sceneUI.selected ? current.layers.find((l) => l.id === sceneUI.selected.layerId) : null;
+  let target = pick || current.layers[0];
+  if (!target) target = sceneUI.newLayer();
+  const event = sceneUI.addEventToLayer(target.id, text);
+  if (!event) {
+    addNotice('没能加进图层。', true);
+    return false;
+  }
+  const saved = saveScene(sceneUI.getScene());
+  if (!saved.ok) addNotice(saved.error, true);
+  setShapePanel(false);           // 切回图层树，让新事件露出来
+  commandBox.value = text;
+  addNotice(`已加到「${target.name}」的 t${event.tick}：${shape?.name || '造型'}。拖右栏滑杆继续调。`, false);
+  return true;
+}
+
+/**
  * 命令框在场景模式下改字的防抖入口。
  *
  * 250ms 的理由：一次敲键到下一次通常 100ms 以内，250ms 能合掉一串连打；
@@ -1003,17 +1045,28 @@ $('tl-add-event').onclick = () => {
 //
 // 以前它还要管 #shape-panel 的显示隐藏；面板搬进右栏后那件事消失了，
 // 只剩左栏两个列表的互斥。
+/**
+ * 左栏在「图层树」和「造型列表」之间切换。
+ *
+ * 抽成函数是因为有两个地方要翻它：工具条上的「造型…」按钮，以及在造型列表里
+ * 挑中一个形状之后自动切回图层树。不切回去的话，点完形状左栏还停在列表上，
+ * 看不到刚多出来的那条事件，用户又会以为「点了没反应」。
+ */
+function setShapePanel(open) {
+  sceneShapeOpen = open;
+  $('shape-panel').classList.toggle('scene-mode', open);
+  $('shape-list').hidden = !open;
+  $('scene-list').hidden = open;
+}
+
 $('tl-shape').onclick = () => {
-  sceneShapeOpen = !sceneShapeOpen;
-  $('shape-panel').classList.toggle('scene-mode', sceneShapeOpen);
-  $('shape-list').hidden = !sceneShapeOpen;
-  $('scene-list').hidden = sceneShapeOpen;
+  setShapePanel(!sceneShapeOpen);
   if (sceneShapeOpen && shapeUI) {
     shapeUI.emit(false);   // 把当前造型的指令填进命令框，用户再决定加/替换
     addNotice(
       sceneUI.hasSelection()
         ? '选好造型后点「替换选中事件」，或改滑杆会即时预览。'
-        : '选好造型后点「把当前指令加到选中图层」，或在时间轴上点一个事件再替换。',
+        : '在造型列表里点一下就落一条事件；或先在时间轴上点一个事件再换。',
       false,
     );
   }
@@ -1132,14 +1185,24 @@ function download(name, text, mime) {
   shapeUI = new ShapeUI({
     listEl: $('shape-list'),
     panelEl: $('shape-panel'),
-    onCommand: (cmd, runNow) => {
+    onCommand: (cmd, runNow, info) => {
       commandBox.value = cmd;
       if (!runNow) return;
-      // 场景模式下造型面板是「给当前事件换效果」的入口：选中了事件就直接替换
-      // 并预览；没选中就什么都不做（让用户先点一个事件），绝不悄悄改成单指令
-      // 仿真——那会把正在播的场景顶掉。
+      // 场景模式下造型面板是「给当前事件换效果」的入口：
+      //   选着事件 → 就地替换并预览；
+      //   在列表里挑了一个形状 → 直接落一条事件，然后切回图层树让用户看见它；
+      //   只是在拖滑杆 → 什么都不做，绝不悄悄换成单指令仿真（那会把正在播的场景顶掉）。
+      // 第三与第二条的区别靠 info.source：挑形状是明确动作，拖滑杆是连续调参，
+      // 每次松手都落一条会让场景迅速堆满重复事件。
       if (sceneMode) {
-        if (sceneUI.hasSelection()) applyCommandToSelected(cmd);
+        if (sceneUI.hasSelection()) {
+          applyCommandToSelected(cmd);
+          if (info?.source === 'select') {
+            addNotice(`已换成「${info.shape?.name || '这个造型'}」，拖右栏滑杆继续调。`, false);
+          }
+          return;
+        }
+        if (info?.source === 'select') addShapeEvent(cmd, info.shape);
         return;
       }
       run(cmd);

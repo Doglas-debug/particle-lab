@@ -194,7 +194,9 @@ export class ShapeUI {
       n.classList.toggle('on', n.dataset.shape === this.shapeId);
     }
     this._renderPanel();
-    this.emit(true);
+    // 传 'select'：场景模式下这是「点了一个形状」这个动作本身，外面据此
+    // 直接落一条事件，用户不必再回时间轴点一次「加一条事件」。
+    this.emit(true, 'select');
   }
 
   /**
@@ -779,12 +781,18 @@ export class ShapeUI {
     this.panelEl.appendChild(this.scaleNote);
   }
 
-  /** 生成一次指令。run=true 时才真的交给外面去跑。 */
-  emit(runNow) {
-    const { command, note } = buildShapeCommand(this.shapeId, this.values);
+  /**
+   * 生成一次指令。run=true 时才真的交给外面去跑。
+   *
+   * `source` 说明这次是「在列表里挑了一个形状」（select）还是「在拖参数」
+   * （tune）。场景模式要区分这两件事：挑形状是一次明确的动作，可以直接落一条
+   * 事件；拖滑杆则是连续调参，每松一次手都落一条会让场景迅速变成垃圾堆。
+   */
+  emit(runNow, source = 'tune') {
+    const { command, note, shape } = buildShapeCommand(this.shapeId, this.values);
     this.lastCommand = command;
     if (this.scaleNote) this.scaleNote.textContent = note || '';
-    this.onCommand?.(command, runNow);
+    this.onCommand?.(command, runNow, { shape, source });
   }
 
   /** 界面上的「换一组随机的参数」，用来快速碰运气找形状。 */

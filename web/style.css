@@ -586,6 +586,21 @@ input[type="range"] { width: 150px; accent-color: var(--accent); }
   font-variant-numeric: tabular-nums;
 }
 
+.event-shape {
+  flex: none;
+  color: #8fc4ff;
+  font-size: 11px;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.event-shape + .event-cmd {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .event-cmd {
   color: var(--dim);
   font-size: 11px;

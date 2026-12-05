@@ -19,6 +19,7 @@ import {
   LAYER_COLORS,
 } from '../src/scene/scene.js';
 import { eventLifespan, withLifespan, sceneReach } from '../src/scene/lifespan.js';
+import { identifyShape } from './shape_id.js';
 
 const ROW_H = 22;
 const AXIS_H = 18;
@@ -274,8 +275,15 @@ export class SceneUI {
         const isSel = this.selected && this.selected.layerId === layer.id && this.selected.index === index;
         if (isSel) item.classList.add('on');
         item.appendChild(el('span', 'event-tick', `t${event.tick}`));
+        // 事件行只显示 "parameter / end_rod / …"，两个不同造型长得一模一样，
+        // 加完分不清哪个是玫瑰线哪个是银河旋臂。形状是从指令反解出来的
+        // （见 web/shape_id.js），不额外存字段，所以导入的旧场景也认得出。
+        const shapeName = shapeLabel(event.command);
+        if (shapeName) item.appendChild(el('span', 'event-shape', shapeName));
         item.appendChild(el('span', 'event-cmd', shortCommand(event.command)));
-        item.title = '点一下把指令载入命令框；改完点「替换选中事件」或直接 Ctrl+回车';
+        item.title = shapeName
+          ? `「${shapeName}」\n${event.command}\n点一下把指令载入命令框；改完点「替换选中事件」或直接 Ctrl+回车`
+          : `点一下把指令载入命令框；改完点「替换选中事件」或直接 Ctrl+回车`;
         item.onclick = () => {
           this.selected = { layerId: layer.id, index };
           this.render();
@@ -345,7 +353,11 @@ export class SceneUI {
     if (!span) life = '无寿命参数';
     else if (span.infinite) life = '无限';
     else life = `活 ${span.ticks} tick`;
-    this.selEl.textContent = `正在编辑：${sel.layer.name} · t${sel.event.tick} · ${life}`;
+    // 形状名放在最前面：选中一条事件后最想确认的是「我选的是哪个形状」，
+    // 它比图层名和 tick 都更难从指令里看出来。
+    const shapeName = shapeLabel(sel.event.command);
+    const head = shapeName ? `${shapeName} · ` : '';
+    this.selEl.textContent = `正在编辑：${head}${sel.layer.name} · t${sel.event.tick} · ${life}`;
     this.selEl.classList.add('on');
   }
 
@@ -767,6 +779,18 @@ function el(tag, cls, text) {
 function clip(s, n) {
   const str = String(s);
   return str.length <= n ? str : str.slice(0, n - 1) + '…';
+}
+
+/**
+ * 事件对应的形状名。
+ *
+ * 认不出时返回空串（手写指令、老场景里的自定义参数都可能认不出），而不是猜一个
+ * 名字——猜错比不显示更糟：用户会照着错名字去找，然后在造型库里找不到。
+ * 缓存做在 shape_id.js 里（按指令原文），这里每次重绘全量问一遍也不心疼。
+ */
+function shapeLabel(command) {
+  const hit = identifyShape(command);
+  return hit ? hit.name : '';
 }
 
 function shortCommand(cmd) {
