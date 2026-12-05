@@ -530,14 +530,28 @@ export class SceneUI {
     this.height = h;
   }
 
+  /**
+   * 当前这次绘制用的轴长。
+   *
+   * 不能直接在 `_tickToX` 里调 `_axisMax()`：它要遍历全场景算 sceneReach，
+   * 200 条事件是 0.8ms，而画一次时间轴要转 400 多次坐标（每条事件三次），
+   * 合计 1.7 秒——拖播放头时整页卡死。轴长在一次 drawTimeline 里是常量，
+   * 算一次存下来即可；命中测试也必须用同一份，否则「点哪儿跳哪儿」会错位。
+   */
+  _span() {
+    if (this._axisNow) return this._axisNow;
+    this._axisNow = Math.max(20, this._axisMax());
+    return this._axisNow;
+  }
+
   /** tick → 画布 x。轴范围留一点余量，最后一个事件不贴着右边缘。 */
   _tickToX(tick) {
-    const span = Math.max(20, this._axisMax());
+    const span = this._span();
     return PAD_L + ((this.width - PAD_L - PAD_R) * tick) / span;
   }
 
   _xToTick(x) {
-    const span = Math.max(20, this._axisMax());
+    const span = this._span();
     return ((x - PAD_L) / Math.max(1, this.width - PAD_L - PAD_R)) * span;
   }
 
@@ -564,20 +578,25 @@ export class SceneUI {
   /** 开始拖事件时冻住轴长；松手后放开并按新内容重算。 */
   _freezeAxis() {
     if (!this._frozenAxis) this._frozenAxis = this._axisMax();
+    this._axisNow = this._frozenAxis;
   }
 
   _thawAxis() {
     this._frozenAxis = 0;
+    this._axisNow = 0;   // 松手后按新内容重算
   }
 
   drawTimeline() {
     this._layout();
+    // 本次绘制的轴长定下来：下面所有坐标换算都用它（见 _span 的注释）。
+    const frozen = this._frozenAxis;
+    this._axisNow = frozen || Math.max(20, this._axisMax());
     const { ctx, width, height } = this;
     ctx.fillStyle = '#0e141c';
     ctx.fillRect(0, 0, width, height);
 
     const layers = this.scene.layers;
-    const axisMax = this._axisMax();
+    const axisMax = this._axisNow;
     const rows = Math.max(1, layers.length);
 
     // 刻度

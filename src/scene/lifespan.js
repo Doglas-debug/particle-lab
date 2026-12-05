@@ -44,6 +44,24 @@ function defaultLifetime(particleName) {
  *   解析失败或这条指令没有 age 参数时返回 null。
  */
 export function eventLifespan(command) {
+  // 时间轴每次重绘都要对每条事件调一次（拖播放头时一秒重绘十几次，200 条事件
+  // 就是几千次解析，实测单次 1.3ms、整轮 1.7 秒）。结果只取决于指令原文，
+  // 直接按原文缓存最省事——指令一改文本就变了，缓存天然失效，不需要版本号。
+  const key = String(command || '');
+  if (lifespanCache.has(key)) return lifespanCache.get(key);
+  const value = computeLifespan(key);
+  // 上限只是防「用户一路拖条尾，每帧生成一条新指令」把内存堆起来。
+  // 到上限就整体清空：这些值重算一次也就几毫秒，比维护 LRU 划算。
+  if (lifespanCache.size >= LIFESPAN_CACHE_MAX) lifespanCache.clear();
+  lifespanCache.set(key, value);
+  return value;
+}
+
+/** 缓存上限。1000 条指令原文 × 每个对象几十字节，几 MB 量级。 */
+const LIFESPAN_CACHE_MAX = 1000;
+const lifespanCache = new Map();
+
+function computeLifespan(command) {
   let cmd;
   try {
     cmd = parseCommand(upgradeLegacyCommand(String(command || '')));

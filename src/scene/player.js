@@ -179,6 +179,90 @@ export class ScenePlayer {
     return flat.every(({ layer, index }) => this.fired.has(`${layer.id}#${index}`));
   }
 
+  /**
+   * 取出当前进度快照。
+   *
+   * 快照只记「还会被后续 tick 读到的量」，不记 scene 本身——scene 是外部改的，
+   * 存进快照就等于存了第二份真值，改完事件后旧快照还能用，错得很隐蔽。调用方
+   * 自己负责在场景变了之后丢掉快照。
+   *
+   * 有仿真还在异步铺点（图片/文字/视频）时返回 null：那一刻的状态还没定。
+   */
+  snapshot() {
+    const sims = [];
+    for (const r of this.running) {
+      if (r.sim) {
+        const s = r.sim.snapshot();
+        if (!s) return null;
+        sims.push({ layerId: r.layerId, index: sims.length, sim: s });
+      } else {
+        sims.push({ layerId: r.layerId, index: sims.length, sim: null });
+      }
+    }
+    return {
+      tick: this.tick,
+      fired: Array.from(this.fired),
+      control: this.control,
+      errors: this.errors.slice(),
+      warnings: this.warnings.slice(),
+      // running 的顺序就是渲染顺序，必须原样保留
+      running: this.running.map((r, i) => ({
+        layerId: r.layerId,
+        layerName: r.layerName,
+        color: r.color,
+        tick: r.tick,
+        command: r.command,
+        startedAt: r.startedAt,
+        sim: sims[i].sim,
+      })),
+    };
+  }
+
+  /**
+   * 把快照写回来。
+   *
+   * 仿真的不可变部分（cmd / spec / exe）从「按同一条指令新建出来的仿真」上继承，
+   * 所以还原要先把指令重新解析一遍。解析失败就跳过那一条，不让一条坏指令毁掉
+   * 整次还原——它本来在正向播放里也只是进 errors 然后不跑。
+   */
+  restore(snap) {
+    if (!snap) return this;
+    this.tick = snap.tick;
+    this.fired = new Set(snap.fired);
+    this.control = snap.control;
+    this.errors = snap.errors.slice();
+    this.warnings = snap.warnings.slice();
+    this.running = [];
+    for (const r of snap.running) {
+      let sim = null;
+      if (r.sim) {
+        let parsed;
+        try {
+          parsed = parseCommand(upgradeLegacyCommand(r.command));
+        } catch (e) {
+          this.errors.push(`${r.layerName} · tick ${r.tick}：快照还原时指令解析失败`);
+          continue;
+        }
+        try {
+          sim = createSimulation(parsed, { origin: this.origin, seed: this.seed });
+          sim.restore(r.sim);
+        } catch (e) {
+          this.errors.push(`${r.layerName} · tick ${r.tick}：快照还原失败（${(e && e.message) || e}）`);
+          continue;
+        }
+      }
+      // 还原出来的 RunningEvent 只要 layer 的 id/name/color，不需要真图层对象
+      const ev = new RunningEvent(
+        { id: r.layerId, name: r.layerName, color: r.color },
+        { tick: r.tick, command: r.command },
+        sim,
+      );
+      ev.startedAt = r.startedAt;
+      this.running.push(ev);
+    }
+    return this;
+  }
+
   /** 场景总时长估算：最后一个事件的 tick + 该事件的粒子寿命上界。 */
   estimateTicks() {
     const flat = ScenePlayer.flatten(this.scene);

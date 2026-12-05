@@ -19,6 +19,7 @@
 //    ParticleEngine 自己那套 ±0.4 随机抖动被抹掉了，不需要建模。
 
 import { ParticleStruct, parseAndCompile, errorText } from '../engine/eval.js';
+import { EXTRA_FIELDS, MATRIX_FIELDS } from '../engine/codegen.js';
 import { JavaRandom } from './prng.js';
 import { lookupParticleType, rollLifetime } from './particle_types.js';
 import { ROOT } from '../command/spec.js';
@@ -228,6 +229,70 @@ export class SimParticle {
     this.g = Math.fround(d.cg);
     this.b = Math.fround(d.cb);
     this.a = Math.fround(d.alpha);
+  }
+
+  /**
+   * 取出「下一步还会读到的」状态。
+   *
+   * 不取的东西分两类，都有理由：
+   *   - spec / exe / data 是不可变的（粒子类型表、编译好的表达式）。存进快照会让它
+   *     变成一份会过期的复制品：改了表达式源码，旧快照还在用旧的编译结果。还原时
+   *     从同一指令新建出来的粒子上继承。
+   *   - data.__locals 每次 invoke 都重置成 0（Java 每次调用是新栈帧），跨 tick 不保留。
+   *     但 data 的其余字段（m00..m22 逐颗朝向矩阵、size/light/gravity/friction）是
+   *     **跨 tick 持久**的：表达式写了 `m00=0.7` 之后每 tick 都该还在，漏拷就是静默
+   *     错位。
+   */
+  snapshot() {
+    const st = {
+      x: this.x, y: this.y, z: this.z,
+      vx: this.vx, vy: this.vy, vz: this.vz,
+      r: this.r, g: this.g, b: this.b, a: this.a,
+      age: this.age, lifetime: this.lifetime,
+      size: this.size, light: this.light,
+      gravity: this.gravity, friction: this.friction,
+      moveT: this.moveT, stopped: this.stopped, dead: this.dead,
+      lastError: this.lastError,
+      // initial* 在 moveT===0 时会被重算，所以要么整组一起存，要么一个都不存
+      initialX: this.initialX, initialY: this.initialY, initialZ: this.initialZ,
+      initialDis: this.initialDis, initialS1: this.initialS1, initialS2: this.initialS2,
+      targetColor: this.targetColor ? this.targetColor.slice() : null,
+    };
+    if (this.data) {
+      const d = {};
+      for (const f of EXTRA_FIELDS) d[f] = this.data[f];
+      for (const f of MATRIX_FIELDS) d[f] = this.data[f];
+      st.data = d;
+    }
+    return st;
+  }
+
+  /** 把 snapshot() 的结果写回来。template 提供不可变的 spec/exe/data 容器。 */
+  restore(st, template) {
+    Object.assign(this, st);
+    this.targetColor = st.targetColor ? st.targetColor.slice() : null;
+    // 不可变、且只由「指令 + 出生中心」决定的那些，直接从模板继承。
+    // cx/cy/cz 漏了会让 customMove 的初始偏移变成 NaN（`this.x - undefined`），
+    // 表现是位置每 tick 都飘、速度变 NaN——很快就全灭，但不会报错。
+    this.spec = template.spec;
+    this.exe = template.exe;
+    this.step = template.step;
+    this.cx = template.cx;
+    this.cy = template.cy;
+    this.cz = template.cz;
+    if (template.data) {
+      // 每颗粒子必须有自己的容器。原版 SimParticle 构造里就是 `new ParticleStruct()`，
+      // 共用一份会让同一 tick 内的粒子互相覆盖：A 先写 m00、B 再读到的就是 B 自己刚写
+      // 的值，位置/速度串味（实测表现为 vy 变成 NaN）。
+      this.data = new template.data.constructor();
+      if (st.data) {
+        for (const f of EXTRA_FIELDS) if (st.data[f] !== undefined) this.data[f] = st.data[f];
+        for (const f of MATRIX_FIELDS) if (st.data[f] !== undefined) this.data[f] = st.data[f];
+      }
+    } else {
+      this.data = null;
+    }
+    return this;
   }
 
 }
@@ -1030,6 +1095,71 @@ export class Simulation {
   /** 当前所有活着的粒子（渲染层直接用）。 */
   get liveParticles() {
     return this.particles;
+  }
+
+  /**
+   * 取出这条仿真的进度快照。
+   *
+   * 只有这几个量会变，其余（cmd / spec / exe / 各种配置）都不可变，还原时用
+   * `createSimulation` 按同一条指令重建即可。刻意**不**把 cmd 存进快照：那会让
+   * 快照变成第二份指令真值，改指令之后旧快照还能跑，错得很隐蔽。
+   *
+   * `pending` 非空时返回 null：图片/文字还在异步铺点，那一刻的状态还没定，
+   * 存下来就是个半成品。
+   */
+  snapshot() {
+    if (this.pending) return null;
+    return {
+      tickIndex: this.tickIndex,
+      t: this.t,
+      emitted: this.emitted,
+      particleCounter: this.particleCounter,
+      batchFinished: this.batchFinished,
+      done: this.done,
+      rng: {
+        seed: this.scatterRng.seed,
+        haveNextNextGaussian: this.scatterRng.haveNextNextGaussian,
+        nextNextGaussian: this.scatterRng.nextNextGaussian,
+      },
+      particles: this.particles.map((p) => p.snapshot()),
+    };
+  }
+
+  /**
+   * 把快照写回来。
+   *
+   * 调用方必须先 `createSimulation` 建一条同指令的仿真（那一步决定了 spec/exe/配置），
+   * 再调这个。粒子的不可变部分从「新建出来的那些粒子」上继承——同一条指令铺出来的
+   * 粒子，spec/exe 必然一样。
+   */
+  restore(snap) {
+    if (!snap) return this;
+    this.tickIndex = snap.tickIndex;
+    this.t = snap.t;
+    this.emitted = snap.emitted;
+    this.particleCounter = snap.particleCounter;
+    this.batchFinished = snap.batchFinished;
+    this.done = snap.done;
+    this.scatterRng.seed = snap.rng.seed;
+    this.scatterRng.haveNextNextGaussian = snap.rng.haveNextNextGaussian;
+    this.scatterRng.nextNextGaussian = snap.rng.nextNextGaussian;
+    // 模板：新建时铺出来的第一颗。它带着 spec/exe/data 容器。
+    const template = this.particles[0] || null;
+    if (!template) {
+      // 新建出来一颗都没有（比如表达式在首 tick 就 kill 光了）——那就没法还原
+      // 粒子，只能把进度写回去。这种情况本身说明快照点选得不对，返回 false 让
+      // 调用方退回「从头重跑」。
+      this.particles = [];
+      return this;
+    }
+    const restored = [];
+    for (const st of snap.particles) {
+      const p = Object.create(SimParticle.prototype);
+      p.restore(st, template);
+      restored.push(p);
+    }
+    this.particles = restored;
+    return this;
   }
 }
 

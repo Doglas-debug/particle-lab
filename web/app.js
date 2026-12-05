@@ -653,6 +653,7 @@ function restartScene() {
 
   player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
   simTicks = 0;
+  seekKeys.clear();
   sceneUI.setPlayhead(0);
   statusEl.innerHTML = `场景 · <span class="n">0</span> 粒子`;
   tickbox.textContent = 'tick 0 / ~0';
@@ -696,6 +697,7 @@ function advanceScene() {
   }
   player.step();
   simTicks = player.tick;
+  storeSeekKey(player);   // 正常播放也在存：第二次拖回同一段能直接续跑
   sceneUI.setPlayhead(player.tick);
   const n = player.particles.length;
   statusEl.innerHTML = `场景 · <span class="n">${n}</span> 粒子 · ${player.running.length} 个仿真`;
@@ -712,6 +714,7 @@ function onSceneChanged() {
   // 不需要防抖；而「忘了保存」这个失败模式比多写几次代价大得多。
   const saved = saveScene(sceneUI.getScene());
   if (!saved.ok) addNotice(saved.error, true);
+  dropSeekKeys();
   restartScene();
 }
 
@@ -781,14 +784,26 @@ async function replaySceneToTick() {
   const target = Math.max(0, simTicks);
   const my = ++seekSeq;
   const scene = sceneUI.getScene();
+  const hit = findSeekKey(target);
   player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
   simTicks = 0;
-  for (let t = 0; t < target; t++) {
+  if (hit) {
+    try {
+      player.restore(hit.entry);
+      simTicks = player.tick;
+    } catch (e) {
+      seekKeys.clear();
+      player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+      simTicks = 0;
+    }
+  }
+  while (player.tick < target) {
     const pend = player.pending;
     if (pend) await pend;
     if (my !== seekSeq) return;
     if (player.finished) break;
     player.step();
+    storeSeekKey(player);
   }
   const pend = player.pending;
   if (pend) await pend;
@@ -1099,6 +1114,7 @@ function download(name, text, mime) {
   sceneUI.onEdit = () => {
     const saved = saveScene(sceneUI.getScene());
     if (!saved.ok) addNotice(saved.error, true);
+    dropSeekKeys();
     replaySceneToTick();
   };
 
@@ -1162,27 +1178,89 @@ function download(name, text, mime) {
 /**
  * 把场景播放头挪到指定 tick。
  *
- * 实现方式是「从 0 重新跑到目标 tick」而不是「往前跳」——因为场景里的指令会生成
- * 粒子，粒子状态无法从某一帧直接算出（每颗都带着自己的 moveT 与 RNG 派生种子）。
- * 目标 tick 通常就在播放头附近，重跑几十上百 tick 是毫秒级的事。
+ * 做法是「从最近的存档点接着跑」，而不是每次都从 0 重跑：粒子状态无法从某一帧
+ * 直接算出（每颗都带着自己的 moveT 与 RNG 派生种子），但整个播放器的状态可以被
+ * 完整取出（`ScenePlayer.snapshot()/restore()`）。
+ *
+ * 为什么值得这么做：2 万颗粒子的场景从 0 跑到 tick 300 是几百毫秒，而拖动播放头
+ * 时这种重跑一秒会发几十次。存档后每次只需补跑「上一个存档点到目标」之间那几 tick。
+ *
+ * 存档点按 SEEK_KEY_STEP 分格存在 `seekKeys` 里。格子用「目标 tick / 步长」取整，
+ * 于是往回拖和往前拖都能命中同一批存档，命中率随拖动距离上升。
+ *
+ * 场景内容一变就全丢：存档里没有 scene 本身（那是第二份真值），场景改过之后旧
+ * 存档的语义就不再成立。用 `sceneEpoch` 这个世代号来作废旧存档。
  */
-// 拖动播放头时会连续发很多次 seek，而每次 seek 都要从 0 重跑。用一个代际号让
-// 后来者作废前面的：否则一次拖动排队的十几个 seek 会依次跑完才轮到最后一个，
-// 用户看到的是「松手后画面还在慢慢追」。
+// 拖动播放头时会连续发很多次 seek。用一个代际号让后来者作废前面的：否则一次拖动
+// 排队的十几个 seek 会依次跑完才轮到最后一个，用户看到的是「松手后画面还在慢慢追」。
 let seekSeq = 0;
+
+/** 每多少 tick 存一个档。太小则存档开销吃掉收益，太大则每次要多跑一截。 */
+const SEEK_KEY_STEP = 30;
+/** 最多保留多少个存档点（每格一份，粒子多的场景一份不小）。 */
+const SEEK_KEY_LIMIT = 24;
+
+let sceneEpoch = 0;
+let seekKeys = new Map();
+
+/** 场景内容变了：丢掉所有存档。调用点在各处 onChange 之后。 */
+function dropSeekKeys() {
+  sceneEpoch++;
+  seekKeys.clear();
+}
+
+/** 找「不晚于 target 的最近一个存档点」，没有就返回 null（从头跑）。 */
+function findSeekKey(target) {
+  let best = null;
+  for (const [tick, entry] of seekKeys) {
+    if (tick <= target && (best === null || tick > best.tick)) best = { tick, entry };
+  }
+  return best;
+}
+
+/** 存一份档，顺手把太远的丢掉（按 tick 距离，保留离播放头近的）。 */
+function storeSeekKey(player) {
+  const tick = player.tick;
+  if (tick % SEEK_KEY_STEP !== 0) return;
+  const snap = player.snapshot();
+  if (!snap) return; // 还在异步铺点（图片/文字），状态没定
+  seekKeys.set(tick, snap);
+  if (seekKeys.size <= SEEK_KEY_LIMIT) return;
+  const keep = Array.from(seekKeys.keys()).sort((a, b) => Math.abs(a - tick) - Math.abs(b - tick));
+  for (const k of keep.slice(SEEK_KEY_LIMIT)) seekKeys.delete(k);
+}
 
 async function seekScene(target) {
   if (!sceneMode) return;
   const my = ++seekSeq;
   const scene = sceneUI.getScene();
+
+  // 从最近的存档点起跑。存档点比目标还靠后就退回从头——那种情况说明用户往回拖得
+  // 比任何一个存档都远，重跑反而更省事。
+  const hit = findSeekKey(target);
+  const epoch = sceneEpoch;
   player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
   simTicks = 0;
-  for (let t = 0; t < target; t++) {
+  if (hit) {
+    try {
+      player.restore(hit.entry);
+      simTicks = player.tick;
+    } catch (e) {
+      // 存档和当前实现不兼容（改过仿真器）。不声张：退回从头跑，结果一样只是慢。
+      seekKeys.clear();
+      player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+      simTicks = 0;
+    }
+  }
+
+  while (player.tick < target) {
     const pend = player.pending;
     if (pend) await pend;
     if (my !== seekSeq) return;      // 有更新的一次 seek 在跑，这次直接放弃
     if (player.finished) break;
     player.step();
+    if (sceneEpoch !== epoch) return; // 等待期间场景被改了，这次结果已过期
+    storeSeekKey(player);
   }
   const pend = player.pending;
   if (pend) await pend;
