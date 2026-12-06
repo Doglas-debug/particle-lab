@@ -146,7 +146,7 @@ public final class EngineSprite {
         try {
             textureId(index);
             TYPES[index] = EnginePipeline.create(
-                    "particlex_engine_dot_" + index, false, !noDepthEnabled);
+                    "particlex_engine_dot_" + index, !noDepthEnabled);
         } catch (Throwable t) {
             TYPES[index] = RenderType.translucentParticle(TextureAtlas.LOCATION_PARTICLES);
         }
@@ -194,6 +194,19 @@ public final class EngineSprite {
 
     public static boolean noDepthEnabled() {
         return noDepthEnabled;
+    }
+
+    /**
+     * 切换混合方式（{@link EnginePipeline#BLEND_ALPHA_OVER} / {@code BLEND_LIGHTNING} /
+     * {@code BLEND_ADDITIVE}）。混合因子编在 RenderType 里，所以整批作废重建。
+     */
+    public static void setBlend(int mode) {
+        EnginePipeline.setBlend(mode);
+        java.util.Arrays.fill(TYPES, null);
+    }
+
+    public static int blend() {
+        return EnginePipeline.blend();
     }
 
     public static void setProfile(int profile) {

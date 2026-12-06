@@ -23,8 +23,25 @@ import org.slf4j.LoggerFactory;
  * <p>所以这里改成"用原版 {@code particle} 着色器 + 自建状态组合"：
  * 顶点格式仍是 {@code DefaultVertexFormat.PARTICLE}（Position/UV0/Color/UV2），
  * 贴图是我们自己生成的白色圆盘（{@link EngineSprite}），
- * 唯一被替换的是<b>混合方式</b>：{@code TRANSLUCENT_TRANSPARENCY}（alpha-over）
- * 换成 {@code ADDITIVE_TRANSPARENCY}（src + dst）。
+ * 唯一被替换的是<b>混合方式</b>。
+ *
+ * <h2>为什么要从 alpha-over 换成"按 alpha 加光"</h2>
+ * 26.x 的透明粒子走 OIT（{@code SingleQuadParticle.Layer} 的四参构造带
+ * {@code RenderPipelines.OIT_PARTICLE}，原版 {@code TRANSLUCENT} / {@code TRANSLUCENT_TERRAIN}
+ * 全都带），三个阶段是 depthBounds → transmittance → accumulate：重叠的粒子按透射率
+ * <b>累积</b>而不是互相遮挡，所以叠得越多越亮。1.21.4 没有 OIT，只有单趟 alpha-over，
+ * {@code dst = src*a + dst*(1-a)} —— 每颗粒子都被前一颗的 {@code (1-a)} 压住，
+ * 满屏光点叠起来的亮度上限就是背景色加一层颜色，永远到不了"发光"。
+ *
+ * <p>单趟里能近似 OIT 累积的只有加光混合。两种可用因子：
+ * <ul>
+ *   <li>{@code ADDITIVE_TRANSPARENCY} = {@code (ONE, ONE)}：{@code dst += rgb}，
+ *       <b>完全不看 alpha</b>，quad 里 alpha≈0 的角也会全额加光，淡尾变大白团；</li>
+ *   <li>{@code LIGHTNING_TRANSPARENCY} = {@code (SRC_ALPHA, ONE)}：{@code dst += rgb*a}，
+ *       按 alpha 加权加光。这正是 OIT 累积阶段的单趟形式，也是这里的默认。</li>
+ * </ul>
+ * 代价：加法混合不可逆，亮背景（白天天空）上粒子的对比度会下降，多色叠加会朝白走 ——
+ * 这和 26.x 的 OIT 是同一类行为，不是失真。
  *
  * <p>光照图不参与：顶点里的 UV2 一律写 {@code 0x00F000F0}（满亮），
  * 原版 {@code particle} 着色器用它 {@code texelFetch} 出来的就是纯白，乘上去不改变颜色。
@@ -69,11 +86,43 @@ public final class EnginePipeline {
     private EnginePipeline() {
     }
 
+    /** {@code (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)}：标准 alpha-over，26.x 之前的老观感。 */
+    public static final int BLEND_ALPHA_OVER = 0;
+    /** {@code (SRC_ALPHA, ONE)}：按 alpha 加光，OIT 累积的单趟近似。<b>默认。</b> */
+    public static final int BLEND_LIGHTNING = 1;
+    /** {@code (ONE, ONE)}：全额加光，不看 alpha，最容易过曝成白团。 */
+    public static final int BLEND_ADDITIVE = 2;
+
+    private static final String[] BLEND_NAMES = {"alpha-over（叠起来发灰）", "按 alpha 加光", "全额加光（易过曝）"};
+
+    private static int blend = BLEND_LIGHTNING;
+
+    public static int blend() {
+        return blend;
+    }
+
+    public static String blendName() {
+        return BLEND_NAMES[Math.max(0, Math.min(BLEND_NAMES.length - 1, blend))];
+    }
+
+    /** 切换混合方式；已有 RenderType 编死了状态，调用方要同时作废 {@link EngineSprite} 的缓存。 */
+    public static void setBlend(int mode) {
+        blend = Math.max(BLEND_ALPHA_OVER, Math.min(BLEND_ADDITIVE, mode));
+    }
+
+    private static RenderStateShard.TransparencyStateShard transparency() {
+        return switch (blend) {
+            case BLEND_ALPHA_OVER -> RenderStateShard.TRANSLUCENT_TRANSPARENCY;
+            case BLEND_ADDITIVE -> RenderStateShard.ADDITIVE_TRANSPARENCY;
+            default -> RenderStateShard.LIGHTNING_TRANSPARENCY;
+        };
+    }
+
     public static RenderType additive() {
         if (!additiveTried) {
             additiveTried = true;
             try {
-                additive = create("particlex_engine_additive", true, true);
+                additive = create("particlex_engine_additive", true);
             } catch (Throwable t) {
                 failure = t.getClass().getSimpleName() + ": " + t.getMessage();
                 LOG.error("引擎粒子加法通道初始化失败，回落原版半透明通道", t);
@@ -91,7 +140,7 @@ public final class EnginePipeline {
         if (!noDepthTried) {
             noDepthTried = true;
             try {
-                noDepth = create("particlex_engine_nodepth", false, false);
+                noDepth = create("particlex_engine_nodepth", false);
             } catch (Throwable t) {
                 noDepthFailure = t.getClass().getSimpleName() + ": " + t.getMessage();
                 LOG.error("引擎粒子无深度通道初始化失败，回落原版半透明通道", t);
@@ -124,17 +173,14 @@ public final class EnginePipeline {
      * 用当前档位的贴图建一条 RenderType。
      *
      * @param name      RenderType 名（调试与 Iris 日志里会显示）
-     * @param additive  true = 加法混合，false = 标准 alpha-over
-     * @param writeDepth 是否写深度
+     * @param writeDepth 是否写深度；混合方式由 {@link #setBlend(int)} 决定，不从这里传
      */
-    static RenderType create(String name, boolean additive, boolean writeDepth) throws Exception {
+    static RenderType create(String name, boolean writeDepth) throws Exception {
         ResourceLocation texture = EngineSprite.textureId(EngineSprite.profile());
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setTextureState(new RenderStateShard.TextureStateShard(texture, TriState.DEFAULT, false))
                 .setShaderState(RenderStateShard.PARTICLE_SHADER)
-                .setTransparencyState(additive
-                        ? RenderStateShard.ADDITIVE_TRANSPARENCY
-                        : RenderStateShard.TRANSLUCENT_TRANSPARENCY)
+                .setTransparencyState(transparency())
                 .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
                 .setCullState(RenderStateShard.NO_CULL)
                 .setLightmapState(RenderStateShard.LIGHTMAP)

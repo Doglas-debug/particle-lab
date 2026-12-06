@@ -1552,6 +1552,12 @@ public final class ParticleLabCommand {
         }
         batch.then(batchArg);
 
+        LiteralArgumentBuilder<FabricClientCommandSource> blend =
+                ClientCommandManager.literal("blend")
+                        .then(ClientCommandManager.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, 1))
+                                .executes(ctx -> setBlend(DefaultedArgumentType.IntArg.get(ctx, "mode", 1))))
+                        .executes(ctx -> setBlend(1));
+
         LiteralArgumentBuilder<FabricClientCommandSource> nodepth =
                 ClientCommandManager.literal("nodepth")
                         .then(ClientCommandManager.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
@@ -1565,7 +1571,7 @@ public final class ParticleLabCommand {
                         .then(ring).then(spiral).then(nebula).then(heart).then(star).then(lastp).then(pulse).then(pulsewave)
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
-                        .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
+                        .then(life).then(rot4d).then(expr).then(blend).then(nodepth).then(collide).then(prim)
                         .then(image).then(imageText).then(imageVideo)
                         .then(origin).then(batch).then(probe);
         root.then(ClientCommandManager.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
@@ -1757,6 +1763,7 @@ public final class ParticleLabCommand {
             {"life", "life <ticks> [fadeIn] [fadeOut] [endScale]  生命周期"},
             {"rot4d", "rot4d <percent>  四维转速（100 = 原速）"},
             {"expr", "expr <step> <表达式> | expr mode <delta|offset|world> | expr clear"},
+            {"blend", "blend <0|1|2>  混合方式：0=alpha-over 1=按alpha加光（默认）2=全额加光"},
             {"nodepth", "nodepth <0|1>  不写深度的管线"},
             {"collide", "collide <on>  与方块碰撞"},
             {"prim", "prim <形状> <count> <size>  线框图元：cube/tetra/torus/ball/wave/crystal/…"},
@@ -1803,6 +1810,13 @@ public final class ParticleLabCommand {
      * <p>{@code on = 0} 回到原版 {@code TRANSLUCENT_PARTICLE}（写深度，会出暗斑），
      * 用来在同一帧、同一相机下做 A/B —— 跨构建比较会因为相机与相位不同而失效。
      */
+    private static int setBlend(int mode) {
+        com.isgk.pc.client.engine.EngineSprite.setBlend(mode);
+        ClientMessages.info("粒子混合：" + com.isgk.pc.client.engine.EnginePipeline.blendName()
+                + "（立即生效，不需要重新生成粒子）");
+        return 1;
+    }
+
     private static int setNoDepth(int on) {
         com.isgk.pc.client.engine.EngineSprite.setNoDepth(on != 0);
         String state = on != 0 ? "开（不写深度）" : "关（原版写深度）";
