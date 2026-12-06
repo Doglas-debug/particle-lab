@@ -3664,6 +3664,70 @@
    "path": [
     "particlex",
     "engine",
+    "radius"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "radius"
+   ],
+   "args": [
+    {
+     "name": "cells",
+     "type": {
+      "kind": "double",
+      "min": 0.0,
+      "max": 256.0,
+      "def": 0.0
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "shell"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "shell"
+   ],
+   "args": [
+    {
+     "name": "count",
+     "type": {
+      "kind": "integer",
+      "min": 1,
+      "max": 100000,
+      "def": 400
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 1.5
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
     "ring"
    ],
    "args": []

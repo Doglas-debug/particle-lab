@@ -207,6 +207,25 @@ public final class EngineParticles {
         return 3.5 + 0.9 * Math.sqrt(Math.max(1, count) / 500.0);
     }
 
+    /**
+     * 形状半径的显式值（格），0 = 未指定、由各形状按 {@code size} 自动推。
+     *
+     * <p>为什么要单独存一份：一条形状指令只有一个 {@code size}，它同时决定半径
+     * （{@code shellRadius·√size·1.6}）和每颗粒子大小；面板里这两样是两根独立的滑杆。
+     * 写进方块 / 租约时以前只能按「半径优先」反解 {@code size}，于是方块跑出来的每颗
+     * 都比面板预览小（400 颗时差 4.3 倍）。有了这个显式值，半径与粒子大小才解耦。</p>
+     */
+    private static double shapeRadius = 0.0;
+
+    public static double shapeRadius() {
+        return shapeRadius;
+    }
+
+    /** 0 或负数 = 交回按 size 自动推；其余夹到 0.5..256 格（面板滑杆是 2..60）。 */
+    public static void setShapeRadius(double radius) {
+        shapeRadius = radius <= 0.0 ? 0.0 : Math.max(0.5, Math.min(256.0, radius));
+    }
+
     // ------------------------------------------------------------------ P5 力场 / P4 生命周期
 
     /** 力场对「已铺好的粒子」生效：返回实际改到的颗数，0 表示场上没粒子。 */
@@ -668,7 +687,8 @@ public final class EngineParticles {
             int expressionMode, double expressionStep,
             boolean orientFixed, double orientX, double orientY, double orientZ,
             String currentGroup,
-            float targetLuminance) {
+            float targetLuminance,
+            double shapeRadius) {
     }
 
     /** 抄下全部默认值与当前组。与 {@link #restoreDefaults} 成对，只由 {@code EngineDefaults.scope} 调。 */
@@ -691,7 +711,8 @@ public final class EngineParticles {
                 expressionMode, expressionStep,
                 orientFixed, orientX, orientY, orientZ,
                 currentGroup,
-                targetLuminance);
+                targetLuminance,
+                shapeRadius);
     }
 
     /** 把 {@link #captureDefaults} 抄的那份还回去。直接写字段而不走各个 setter：setter 会顺带推给在场粒子。 */
@@ -741,6 +762,7 @@ public final class EngineParticles {
         orientZ = d.orientZ();
         currentGroup = d.currentGroup();
         targetLuminance = d.targetLuminance();
+        shapeRadius = d.shapeRadius();
     }
 
     /**
@@ -1901,9 +1923,12 @@ public final class EngineParticles {
             // 坐标走 IParticle：Particle 的 x/y/z 是 protected，只有实现类内部能直接读
             // 双重转型：IParticle 是 mixin 补到 Particle 上的，编译期 EngineParticle 没声明实现它
             com.isgk.pc.client.IParticle ip = (com.isgk.pc.client.IParticle) (Object) p;
+            // size 是世界半边长，life 是生命周期曲线给它乘的倍率。渲染出来的屏幕上大小
+            // 还要再乘 lookSizeMul 与透视 —— 把这三层拆开报，才能分清「重铺后变了」是哪一层变的。
             out.add(String.format(java.util.Locale.ROOT,
-                    "pos=(%.3f, %.3f, %.3f) alpha=%.3f",
-                    ip.getPosX(), ip.getPosY(), ip.getPosZ(), p.lifeAlpha()));
+                    "pos=(%.3f, %.3f, %.3f) size=%.4f life=%.3f alpha=%.3f",
+                    ip.getPosX(), ip.getPosY(), ip.getPosZ(),
+                    p.size(), p.lifeScale(), p.lifeAlpha()));
         });
         if (alive[0] == 0) {
             out.add("组 '" + name + "' 里没有活着的引擎粒子。");

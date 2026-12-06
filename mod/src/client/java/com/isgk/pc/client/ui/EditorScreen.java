@@ -2997,11 +2997,11 @@ public final class EditorScreen extends Screen {
 
         String shape = SHAPES[this.shapeIndex];
         String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
-        // 指令形式只有一个 size，它同时决定半径（shellRadius·√size·1.6）和每颗粒子大小。
-        // 这里按「半径优先」反解出等价的 size —— 面板里那两个滑杆是分开的，指令里分不开。
-        double base = EngineParticles.shellRadius(this.count) * 1.6;
-        double equivalent = (this.radius / base) * (this.radius / base);
-        parts.add(head + " " + this.count + " " + trim(equivalent));
+        // 半径与「每颗大小」在指令里是两个东西了：radius 钉半径，形状行的 size 只管粒子大小。
+        // 以前只有一个 size 同时管两件事，写进方块时只能按「半径优先」反解，于是方块跑出来的
+        // 每颗都比面板预览小（400 颗时 4.3 倍），看起来就是"重铺后大小变了"。
+        parts.add("radius " + trim(this.radius));
+        parts.add(head + " " + this.count + " " + trim(this.sizeScale));
 
         return parts;
     }
