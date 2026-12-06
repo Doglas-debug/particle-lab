@@ -16,7 +16,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -24,7 +24,6 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
@@ -425,14 +424,14 @@ public final class EditorScreen extends Screen {
         return false;
     }
 
+    /**
+     * 什么都不画。基类这层是 75%~82% 黑，会把世界压到只剩轮廓。
+     *
+     * <p>1.21.4 的 {@code Screen} 没有 {@code extractBackground} / {@code isInGameUi}
+     * （那是 26.x 的拆分式绘制），背景由 {@code renderBackground} 画，所以这里覆盖它。
+     */
     @Override
-    public boolean isInGameUi() {
-        return true;
-    }
-
-    /** 什么都不画。基类这层是 75%~82% 黑，会把世界压到只剩轮廓。 */
-    @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
     }
 
     // ================================================================ init
@@ -668,7 +667,7 @@ public final class EditorScreen extends Screen {
      */
     public static String overlapReport() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gui == null || !(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (mc.gui == null || !(mc.screen instanceof EditorScreen screen)) {
             return "面板没开着";
         }
         java.util.List<String> hits = screen.findOverlaps(0);
@@ -920,8 +919,9 @@ public final class EditorScreen extends Screen {
      */
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (InputConstants.isKeyDown(InputConstants.KEY_LCONTROL)
-                || InputConstants.isKeyDown(InputConstants.KEY_RCONTROL)) {
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        if (InputConstants.isKeyDown(window, InputConstants.KEY_LCONTROL)
+                || InputConstants.isKeyDown(window, InputConstants.KEY_RCONTROL)) {
             for (GuiEventListener child : this.children()) {
                 if (child instanceof ParamSlider slider && slider.isMouseOver(mouseX, mouseY)) {
                     return slider.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -1009,7 +1009,7 @@ public final class EditorScreen extends Screen {
         }
 
         @Override
-        protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partial) {
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
             int x = sbX();
             int top = sbTrackTop();
             int track = sbTrackH();
@@ -1026,26 +1026,26 @@ public final class EditorScreen extends Screen {
         }
 
         @Override
-        public void onClick(MouseButtonEvent event, boolean doubled) {
+        public void onClick(double mouseX, double mouseY) {
             int thumb = sbThumbH();
             int thumbY = sbThumbY();
             // 点在拇指之外（轨道空白）：拇指居中跳过去，再当作「抓着拖」继续跟随，
             // 这样一次按下就能一路拉下去，不必点两下。
-            EditorScreen.this.sbGrab = event.y() >= thumbY && event.y() <= thumbY + thumb
-                    ? event.y() - thumbY : thumb / 2.0;
+            EditorScreen.this.sbGrab = mouseY >= thumbY && mouseY <= thumbY + thumb
+                    ? mouseY - thumbY : thumb / 2.0;
             EditorScreen.this.sbDragging = true;
-            this.drag(event.y());
+            this.drag(mouseY);
         }
 
         @Override
-        public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
             EditorScreen.this.sbDragging = true;
-            this.drag(event.y());
+            this.drag(mouseY);
             return true;
         }
 
         @Override
-        public boolean mouseReleased(MouseButtonEvent event) {
+        public boolean mouseReleased(double mouseX, double mouseY, int button) {
             EditorScreen.this.sbDragging = false;
             return true;
         }
@@ -1803,8 +1803,9 @@ public final class EditorScreen extends Screen {
                 v -> EngineParticleRenderState.setTrailCount((int) Math.round(v)));
 
         this.spriteButton = CycleButton.<Integer>builder(
-                        v -> Component.literal(EngineSprite.profileName(v)), EngineSprite.profile())
+                        v -> Component.literal(EngineSprite.profileName(v)))
                 .withValues(indexes(EngineSprite.profileCount()))
+                .withInitialValue(EngineSprite.profile())
                 .displayOnlyValue()
                 .create(cx, cy, colW, 18, Component.literal("贴图"),
                         (btn, v) -> EngineSprite.setProfile(v));
@@ -2154,7 +2155,7 @@ public final class EditorScreen extends Screen {
      */
     public static String widgetSummary() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gui == null || !(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (mc.gui == null || !(mc.screen instanceof EditorScreen screen)) {
             return "面板没开着";
         }
         List<String> labels = new ArrayList<>();
@@ -2190,7 +2191,7 @@ public final class EditorScreen extends Screen {
      */
     public static void runRecipeNow(String name) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gui != null && mc.gui.screen() instanceof EditorScreen screen) {
+        if (mc.gui != null && mc.screen instanceof EditorScreen screen) {
             screen.runRecipe(name);
             return;
         }
@@ -2630,7 +2631,7 @@ public final class EditorScreen extends Screen {
         // 到之前先按缓存画 —— 这一步失败（离线/没装模组的服务器）不该挡住开界面。
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
                 new com.isgk.pc.network.BlockQueryPayload(pos));
-        mc.setScreenAndShow(screen);
+        mc.setScreen(screen);
     }
 
     /**
@@ -2647,7 +2648,7 @@ public final class EditorScreen extends Screen {
         String line = panel == null ? "" : panel;
         BLOCK_PANEL.put(pos.asLong(), line);
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return;
         }
         if (screen.boundPos == null || !screen.boundPos.equals(pos)) {
@@ -3280,7 +3281,7 @@ public final class EditorScreen extends Screen {
      */
     public static void adoptEngineDefaults() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gui.screen() instanceof EditorScreen screen) {
+        if (mc.screen instanceof EditorScreen screen) {
             screen.pullEngineDefaults();
         }
     }
@@ -3439,14 +3440,14 @@ public final class EditorScreen extends Screen {
         }
         Object provider = conn.getSuggestionsProvider();
         if (provider instanceof FabricClientCommandSource src) {
-            ClientCommandInternals.executeCommand(cmd, src, null);
+            ClientCommandInternals.executeCommand(cmd);
         }
     }
 
     // ================================================================ 绘制
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         int left = panelLeft();
         int top = panelTop();
         int bg = (this.panelAlpha << 24) | 0x101418;
@@ -3464,18 +3465,18 @@ public final class EditorScreen extends Screen {
         } else {
             g.fill(left, top, left + panelW(), top + panelH(), bg);
         }
-        g.outline(left, top, left + panelW(), top + panelH(), 0x60FFCC66);
+        g.renderOutline(left, top, left + panelW(), top + panelH(), 0x60FFCC66);
         // 颜色必须写满 8 位：0xFFCC66 是 0x00FFCC66，alpha=0 等于什么都不画
-        g.text(this.font, "粒子面板", left + PAD, top + 6, 0xFFFFCC66);
-        g.text(this.font, "在场 " + EngineParticles.countManaged() + " 颗  /  组 "
+        g.drawString(this.font, "粒子面板", left + PAD, top + 6, 0xFFFFCC66);
+        g.drawString(this.font, "在场 " + EngineParticles.countManaged() + " 颗  /  组 "
                         + EngineParticles.currentGroup(),
                 left + PAD + 62, top + 6, 0xFFA0A6B0);
         // 这一行回答「我现在调的到底是哪套引擎」：两行页签分开了控件，颗数还得当面写出来，
         // 否则老通道那页混着两套计数时，看到的世界里多出来的粒子说不清是谁生的。
-        g.text(this.font, engineCaption(), this.large ? contentLeft() : left + PAD,
+        g.drawString(this.font, engineCaption(), this.large ? contentLeft() : left + PAD,
                 this.large ? top + 18 : top + 50, 0xFF8A929E);
 
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        super.render(g, mouseX, mouseY, partialTick);
 
         // 说明文字：init() 时记下坐标，等有画布了再画。
         // 越界的行必须跳过 —— 它们和控件走的是同一条规则，否则滚出可视区的说明
@@ -3485,12 +3486,12 @@ public final class EditorScreen extends Screen {
                 continue;
             }
             var pose = g.pose();
-            pose.pushMatrix();
-            pose.scale(NOTE_SCALE, NOTE_SCALE);
-            g.text(this.font, note.text(),
+            pose.pushPose();
+            pose.scale(NOTE_SCALE, NOTE_SCALE, 1.0f);
+            g.drawString(this.font, note.text(),
                     Math.round(note.x() / NOTE_SCALE), Math.round(note.y() / NOTE_SCALE),
                     0xFF8A929E);
-            pose.popMatrix();
+            pose.popPose();
         }
         this.drawSketch(g);
 
@@ -3500,12 +3501,12 @@ public final class EditorScreen extends Screen {
         if (overflowPixels() > 0) {
             String hint = this.scroll <= 0.5 ? "▼ 滚轮往下还有" : "▲ 滚轮可回滚";
             hintRight -= this.font.width(hint) + 8;
-            g.text(this.font, hint, hintRight + 8, top + 6, 0xFF8A929E);
+            g.drawString(this.font, hint, hintRight + 8, top + 6, 0xFF8A929E);
         }
         // 压盖角标：不点不看聊天也能发现这一页排崩了
         if (this.lastOverlapCount > 0) {
             String bad = "⚠ 重叠 " + this.lastOverlapCount + " 处";
-            g.text(this.font, bad, hintRight - this.font.width(bad), top + 6, 0xFFFF8866);
+            g.drawString(this.font, bad, hintRight - this.font.width(bad), top + 6, 0xFFFF8866);
         }
     }
 
@@ -3516,7 +3517,7 @@ public final class EditorScreen extends Screen {
      * <p>正交而不是透视：52 像素里做透视，近端的点会挤在一起糊成一片，
      * 反而看不出轮廓。远近靠亮度区分足够。
      */
-    private void drawSketch(GuiGraphicsExtractor g) {
+    private void drawSketch(GuiGraphics g) {
         int[] box = this.sketchBox;
         if (box == null) {
             return;
@@ -3528,7 +3529,7 @@ public final class EditorScreen extends Screen {
             return;
         }
         g.fill(x0, y0, x0 + size, y0 + size, 0x80161A20);
-        g.outline(x0, y0, x0 + size, y0 + size, 0x40FFCC66);
+        g.renderOutline(x0, y0, x0 + size, y0 + size, 0x40FFCC66);
 
         String shape = SHAPES[this.shapeIndex];
         String prim = PRIMS[this.primIndex];
@@ -3574,7 +3575,7 @@ public final class EditorScreen extends Screen {
     /**
      * 记一行说明文字，真正的绘制在 {@link #extractRenderState} 里。
      *
-     * <p>为什么不在 {@code init()} 里直接画：{@code init()} 没有 {@code GuiGraphicsExtractor}，
+     * <p>为什么不在 {@code init()} 里直接画：{@code init()} 没有 {@code GuiGraphics}，
      * 而说明文字的位置跟着布局走，所以只能先记下坐标、等有画布时再统一画。
      */
     private void line(int x, int y, String text) {
@@ -3817,7 +3818,12 @@ public final class EditorScreen extends Screen {
         }
 
         void setActual(double v) {
-            this.setValue(normalize(v, this.min, this.max));
+            // 1.21.4 的 AbstractSliderButton.setValue(double) 是 private，
+            // 但 value 字段是 protected。这里手动复刻它那三步（赋值 -> applyValue -> updateMessage），
+            // 语义与 setValue 完全一致，且不会多跑一次副作用。
+            this.value = normalize(v, this.min, this.max);
+            this.applyValue();
+            this.updateMessage();
         }
 
         String describe() {
@@ -3976,7 +3982,7 @@ public final class EditorScreen extends Screen {
      */
     public static String toggleLarge() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         screen.large = !screen.large;
@@ -3988,7 +3994,7 @@ public final class EditorScreen extends Screen {
     /** 底色透明度循环（不透明 → 半透明 → 很淡）。 */
     public static String cycleAlpha() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         screen.panelAlpha = screen.panelAlpha == 0x60 ? 0xA0 : (screen.panelAlpha == 0xA0 ? 0xE0 : 0x60);
@@ -4002,7 +4008,7 @@ public final class EditorScreen extends Screen {
     /** 把内容往上滚 {@code pixels} 像素（负数往下）。超出范围会被 {@code init()} 夹住。 */
     public static String scrollBy(int pixels) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         // 先按上一轮的 contentMaxY 夹住再重建：滚过头的话重建出来的第一行会落在可视区外，
@@ -4016,7 +4022,7 @@ public final class EditorScreen extends Screen {
     /** 无头入口：问一句库页现在是什么形状（只读，不改任何东西）。 */
     public static String currentLibIndex() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         return "库页形状：" + ParameterShapes.name(screen.libIndex);
@@ -4025,7 +4031,7 @@ public final class EditorScreen extends Screen {
     /** 无头入口：换库页形状（等价于点那颗形状芯片）。 */
     public static String setLibIndexFromCommand(int index) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         if (index < 0 || index >= ParameterShapes.COUNT) {
@@ -4048,7 +4054,7 @@ public final class EditorScreen extends Screen {
      */
     public static String setLibChoiceFromCommand(String key, String value) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         // 与数值项同理：先认键、再判页，否则别的页上敲错键都会被报成「库页参数要在库页改」。
@@ -4126,7 +4132,7 @@ public final class EditorScreen extends Screen {
 
     public static String setParam(String name, double value) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         // 模式开关本身也是「参数」：无头环境只能靠这条命令切，切完必须重建控件，
@@ -4189,7 +4195,7 @@ public final class EditorScreen extends Screen {
      */
     public static String setLibNumFromCommand(String key, double value) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return null;
         }
         String bare = key.toLowerCase(java.util.Locale.ROOT);
@@ -4242,7 +4248,7 @@ public final class EditorScreen extends Screen {
     /** 面板里当前所有可调参数的名字，供 {@code /particlex panel list} 回显。 */
     public static String listParams() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         StringBuilder sb = new StringBuilder();
@@ -4277,7 +4283,7 @@ public final class EditorScreen extends Screen {
      */
     public static int spawnNow() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return 0;
         }
         screen.respawn();
@@ -4287,7 +4293,7 @@ public final class EditorScreen extends Screen {
     /** 切页签。指令层用 index 0..7，顺序见 {@code TAB_NAMES}。 */
     public static void switchTabFromCommand(int index) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.gui.screen() instanceof EditorScreen screen) {
+        if (mc.screen instanceof EditorScreen screen) {
             screen.switchTab(index);
         }
     }
@@ -4300,7 +4306,7 @@ public final class EditorScreen extends Screen {
      */
     public static void importParamsFromCommand(String line) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return;
         }
         screen.commitEdits();
@@ -4314,7 +4320,7 @@ public final class EditorScreen extends Screen {
     /** 当前页签名，供指令回显。 */
     public static String tabName() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开";
         }
         return TAB_NAMES[screen.tab];
@@ -4324,18 +4330,18 @@ public final class EditorScreen extends Screen {
     /** 面板是不是停在「轨迹」页（老通道那条路）。 */
     public static boolean onTrackPage() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.gui.screen() instanceof EditorScreen screen && screen.tab == TAB_TRACK;
+        return mc.screen instanceof EditorScreen screen && screen.tab == TAB_TRACK;
     }
 
     public static boolean onLibPage() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.gui.screen() instanceof EditorScreen screen && screen.tab == TAB_LIB;
+        return mc.screen instanceof EditorScreen screen && screen.tab == TAB_LIB;
     }
 
     /** 当前形状名（{@code shell/ring/...}），供指令回显。 */
     public static String shapeLabel() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "?";
         }
         return SHAPES[screen.shapeIndex];
@@ -4343,7 +4349,7 @@ public final class EditorScreen extends Screen {
 
     private static EditorScreen open() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.gui.screen() instanceof EditorScreen screen ? screen : null;
+        return mc.screen instanceof EditorScreen screen ? screen : null;
     }
 
     /** 把当前参数存成预设。 */
@@ -4429,7 +4435,7 @@ public final class EditorScreen extends Screen {
 
     public static String mediaCommandNow() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         return screen.composeMedia();
@@ -4437,7 +4443,7 @@ public final class EditorScreen extends Screen {
 
     public static String leaseCommandNow() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         return screen.leaseCommand();
@@ -4445,7 +4451,7 @@ public final class EditorScreen extends Screen {
 
     public static String batchCommandNow() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         return screen.batchCommand();
@@ -4454,7 +4460,7 @@ public final class EditorScreen extends Screen {
     /** 导出当前参数的一整行 {@code 键=值}，供 {@code /particlex panel export} 回显。 */
     public static String exportParamsNow() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             return "面板没开（先 /particlex panel）。";
         }
         return screen.exportParams();

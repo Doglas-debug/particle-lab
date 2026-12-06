@@ -847,9 +847,12 @@ public final class ParticleRunner {
         // 只清组是不够的：group 默认为 "null" 的粒子压根没进组，按组删一个都删不掉。
         // 原版走的是 ClientNetworkHandler.clearParticle → particleEngine.setWorld(level)，
         // 即整个粒子引擎重建；26.3 有等价的公开方法 clearParticles()。
+        // 1.21.4 的 clearParticles() 是 private。公开的等价动作是 setLevel(当前 level) ——
+        // 原版换维度时走的就是它（内部清空 particles / particlesToAdd / trackingEmitters），
+        // 效果与"整个引擎重建"一致。
         Minecraft mc = Minecraft.getInstance();
-        if (mc.particleEngine != null) {
-            mc.particleEngine.clearParticles();
+        if (mc.particleEngine != null && mc.level != null) {
+            mc.particleEngine.setLevel(mc.level);
         }
     }
 

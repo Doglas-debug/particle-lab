@@ -34,7 +34,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals;
 import net.minecraft.client.Minecraft;
@@ -75,10 +75,10 @@ public final class ParticleLabCommand {
     }
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> build() {
-        return ClientCommands.literal("particlex")
-                .then(ClientCommands.literal("functions").executes(ctx -> listFunctions()))
-                .then(ClientCommands.literal("clear-particle").executes(ctx -> clearParticles()))
-                .then(ClientCommands.literal("clear-cache").executes(ctx -> clearCache()))
+        return ClientCommandManager.literal("particlex")
+                .then(ClientCommandManager.literal("functions").executes(ctx -> listFunctions()))
+                .then(ClientCommandManager.literal("clear-particle").executes(ctx -> clearParticles()))
+                .then(ClientCommandManager.literal("clear-cache").executes(ctx -> clearCache()))
                 .then(normal())
                 .then(conditional())
                 .then(parameter("parameter", false, false, false))
@@ -155,7 +155,7 @@ public final class ParticleLabCommand {
      * 留在命令行只会产生"给了但被覆盖"的歧义。
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> customParameter() {
-        LiteralArgumentBuilder<FabricClientCommandSource> node = ClientCommands.literal("custom-parameter");
+        LiteralArgumentBuilder<FabricClientCommandSource> node = ClientCommandManager.literal("custom-parameter");
         node.then(customParameterMode("normal", false, false));
         node.then(customParameterMode("polar", true, false));
         node.then(customParameterMode("tick", false, true));
@@ -166,52 +166,52 @@ public final class ParticleLabCommand {
     private static LiteralArgumentBuilder<FabricClientCommandSource> customParameterMode(
             String literal, boolean polar, boolean tick) {
         RequiredArgumentBuilder<FabricClientCommandSource, String> group =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runCustomParameter(ctx, polar, tick,
                                 StringArgumentType.getString(ctx, "group")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
                         .then(group);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
                         .then(speedStep);
 
         ArgumentBuilder<FabricClientCommandSource, ?> afterStep = speedExpr;
         if (tick) {
             RequiredArgumentBuilder<FabricClientCommandSource, Integer> cpt =
-                    ClientCommands.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
+                    ClientCommandManager.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
                             .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
                             .then(speedExpr);
             afterStep = cpt;
         }
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> step =
-                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                ClientCommandManager.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
                         .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
                         .then(afterStep);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> expression =
-                ClientCommands.argument("expression", StringArgumentType.string())
+                ClientCommandManager.argument("expression", StringArgumentType.string())
                         .executes(ctx -> runCustomParameter(ctx, polar, tick, null))
                         .then(step);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> end =
-                ClientCommands.argument("end", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, 10.0))
+                ClientCommandManager.argument("end", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, 10.0))
                         .then(expression);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> begin =
-                ClientCommands.argument("begin", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, -10.0))
+                ClientCommandManager.argument("begin", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, -10.0))
                         .then(end);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(begin);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(begin);
 
-        return ClientCommands.literal(literal)
-                .then(ClientCommands.argument("name", particleArg()).then(pos));
+        return ClientCommandManager.literal(literal)
+                .then(ClientCommandManager.argument("name", particleArg()).then(pos));
     }
 
     /** custom 系的执行体：颜色/速度/寿命全部留给表达式，命令行只给形状参数。 */
@@ -242,37 +242,37 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> customNormal() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> group =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runCustomNormal(ctx, StringArgumentType.getString(ctx, "group")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runCustomNormal(ctx, null))
                         .then(group);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runCustomNormal(ctx, null))
                         .then(speedStep);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> count =
-                ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
+                ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
                         .executes(ctx -> runCustomNormal(ctx, null))
                         .then(speedExpr);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> range =
-                ClientCommands.argument("range", Vec3ArgumentType.range3()).then(count);
+                ClientCommandManager.argument("range", Vec3ArgumentType.range3()).then(count);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> attr =
-                ClientCommands.argument("attr", StringArgumentType.string())
+                ClientCommandManager.argument("attr", StringArgumentType.string())
                         .executes(ctx -> runCustomNormal(ctx, null))
                         .then(range);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(attr);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(attr);
 
-        return ClientCommands.literal("custom-normal")
-                .then(ClientCommands.argument("name", particleArg()).then(pos));
+        return ClientCommandManager.literal("custom-normal")
+                .then(ClientCommandManager.argument("name", particleArg()).then(pos));
     }
 
     private static int runCustomNormal(CommandContext<FabricClientCommandSource> ctx, String group) {
@@ -298,42 +298,42 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> customConditional() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> group =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runCustomConditional(ctx, StringArgumentType.getString(ctx, "group")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStep =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runCustomConditional(ctx, null))
                         .then(group);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExpr =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runCustomConditional(ctx, null))
                         .then(speedStep);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> step =
-                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                ClientCommandManager.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
                         .executes(ctx -> runCustomConditional(ctx, null))
                         .then(speedExpr);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> condition =
-                ClientCommands.argument("condition", StringArgumentType.string())
+                ClientCommandManager.argument("condition", StringArgumentType.string())
                         .executes(ctx -> runCustomConditional(ctx, null))
                         .then(step);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> range =
-                ClientCommands.argument("range", Vec3ArgumentType.range3()).then(condition);
+                ClientCommandManager.argument("range", Vec3ArgumentType.range3()).then(condition);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> attr =
-                ClientCommands.argument("attr", StringArgumentType.string())
+                ClientCommandManager.argument("attr", StringArgumentType.string())
                         .executes(ctx -> runCustomConditional(ctx, null))
                         .then(range);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(attr);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(attr);
 
-        return ClientCommands.literal("custom-conditional")
-                .then(ClientCommands.argument("name", particleArg()).then(pos));
+        return ClientCommandManager.literal("custom-conditional")
+                .then(ClientCommandManager.argument("name", particleArg()).then(pos));
     }
 
     private static int runCustomConditional(CommandContext<FabricClientCommandSource> ctx, String group) {
@@ -378,10 +378,10 @@ public final class ParticleLabCommand {
      * 少了这一步，也就没有「面板里建了但命令方块里没有」的分叉。
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> lease() {
-        return ClientCommands.literal("lease")
+        return ClientCommandManager.literal("lease")
                 .executes(ctx -> leaseList())
-                .then(ClientCommands.literal("list").executes(ctx -> leaseList()))
-                .then(ClientCommands.literal("clear").executes(ctx -> leaseClear()));
+                .then(ClientCommandManager.literal("list").executes(ctx -> leaseList()))
+                .then(ClientCommandManager.literal("clear").executes(ctx -> leaseClear()));
     }
 
     private static int leaseList() {
@@ -398,25 +398,25 @@ public final class ParticleLabCommand {
     }
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> panel() {
-        return ClientCommands.literal("panel")
+        return ClientCommandManager.literal("panel")
                 .executes(ctx -> openPanel())
-                .then(ClientCommands.literal("close").executes(ctx -> closePanel()))
-                .then(ClientCommands.literal("list").executes(ctx -> listPanelParams()))
-                .then(ClientCommands.literal("spawn").executes(ctx -> spawnFromPanel()))
-                .then(ClientCommands.literal("export").executes(ctx -> exportPanelParams()))
-                .then(ClientCommands.literal("batch").executes(ctx -> batchFromPanel()))
-                .then(ClientCommands.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
-                .then(ClientCommands.literal("mediacmd").executes(ctx -> mediaCommandFromPanel()))
-                .then(ClientCommands.literal("widgets").executes(ctx -> {
+                .then(ClientCommandManager.literal("close").executes(ctx -> closePanel()))
+                .then(ClientCommandManager.literal("list").executes(ctx -> listPanelParams()))
+                .then(ClientCommandManager.literal("spawn").executes(ctx -> spawnFromPanel()))
+                .then(ClientCommandManager.literal("export").executes(ctx -> exportPanelParams()))
+                .then(ClientCommandManager.literal("batch").executes(ctx -> batchFromPanel()))
+                .then(ClientCommandManager.literal("leasecmd").executes(ctx -> leaseCommandFromPanel()))
+                .then(ClientCommandManager.literal("mediacmd").executes(ctx -> mediaCommandFromPanel()))
+                .then(ClientCommandManager.literal("widgets").executes(ctx -> {
                     ClientMessages.info(EditorScreen.widgetSummary());
                     return 1;
                 }))
-                .then(ClientCommands.literal("overlap").executes(ctx -> {
+                .then(ClientCommandManager.literal("overlap").executes(ctx -> {
                     ClientMessages.info(EditorScreen.overlapReport());
                     return 1;
                 }))
-                .then(ClientCommands.literal("recipe")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                .then(ClientCommandManager.literal("recipe")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> {
                                     String name = StringArgumentType.getString(ctx, "name");
                                     EditorScreen.runRecipeNow(name);
@@ -424,77 +424,77 @@ public final class ParticleLabCommand {
                                             + "」那颗芯片（与真的点一下走同一条代码）。");
                                     return 1;
                                 })))
-                .then(ClientCommands.literal("at")
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
+                .then(ClientCommandManager.literal("at")
+                        .then(ClientCommandManager.argument("x", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                 .executes(ctx -> panelAt(
                                         DefaultedArgumentType.IntArg.get(ctx, "x", 0), 64, 0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
+                                .then(ClientCommandManager.argument("y", DefaultedArgumentType.IntArg.of(-64, 320, 64))
                                         .executes(ctx -> panelAt(
                                                 DefaultedArgumentType.IntArg.get(ctx, "x", 0),
                                                 DefaultedArgumentType.IntArg.get(ctx, "y", 64), 0))
-                                        .then(ClientCommands.argument("z", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
+                                        .then(ClientCommandManager.argument("z", DefaultedArgumentType.IntArg.of(-30000000, 30000000, 0))
                                                 .executes(ctx -> panelAt(
                                                         DefaultedArgumentType.IntArg.get(ctx, "x", 0),
                                                         DefaultedArgumentType.IntArg.get(ctx, "y", 64),
                                                         DefaultedArgumentType.IntArg.get(ctx, "z", 0)))))))
-                .then(ClientCommands.literal("applyblock").executes(ctx -> panelApplyBlock()))
-                .then(ClientCommands.literal("params")
-                        .then(ClientCommands.argument("line", StringArgumentType.greedyString())
+                .then(ClientCommandManager.literal("applyblock").executes(ctx -> panelApplyBlock()))
+                .then(ClientCommandManager.literal("params")
+                        .then(ClientCommandManager.argument("line", StringArgumentType.greedyString())
                                 .executes(ctx -> importPanelParams(
                                         StringArgumentType.getString(ctx, "line")))))
-                .then(ClientCommands.literal("wide").executes(ctx -> widePanel()))
-                .then(ClientCommands.literal("fade").executes(ctx -> fadePanel()))
-                .then(ClientCommands.literal("tab")
+                .then(ClientCommandManager.literal("wide").executes(ctx -> widePanel()))
+                .then(ClientCommandManager.literal("fade").executes(ctx -> fadePanel()))
+                .then(ClientCommandManager.literal("tab")
                         // 不带参数是「问当前在第几页」，不是「切回第一页」——
                         // 补无参分支时写成 switchPanelTab(0)，看一眼就把页面跳走了。
                         .executes(ctx -> {
                             ClientMessages.info("面板页：" + EditorScreen.tabName());
                             return 1;
                         })
-                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 8, 0))
+                        .then(ClientCommandManager.argument("index", DefaultedArgumentType.IntArg.of(0, 8, 0))
                                 .executes(ctx -> switchPanelTab(
                                         DefaultedArgumentType.IntArg.get(ctx, "index", 0)))))
-                .then(ClientCommands.literal("preset")
+                .then(ClientCommandManager.literal("preset")
                         .executes(ctx -> listPanelPresets())
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> loadPanelPreset(StringArgumentType.getString(ctx, "name")))))
-                .then(ClientCommands.literal("save")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                .then(ClientCommandManager.literal("save")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> savePanelPreset(StringArgumentType.getString(ctx, "name")))))
-                .then(ClientCommands.literal("del")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                .then(ClientCommandManager.literal("del")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> deletePanelPreset(StringArgumentType.getString(ctx, "name")))))
-                .then(ClientCommands.literal("group")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                .then(ClientCommandManager.literal("group")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> setPanelGroup(StringArgumentType.getString(ctx, "name")))))
-                .then(ClientCommands.literal("scroll")
+                .then(ClientCommandManager.literal("scroll")
                         .executes(ctx -> scrollPanel(0))
-                        .then(ClientCommands.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
+                        .then(ClientCommandManager.argument("pixels", DefaultedArgumentType.IntArg.of(-400, 400, 0))
                                 .executes(ctx -> scrollPanel(
                                         DefaultedArgumentType.IntArg.get(ctx, "pixels", 0)))))
-                .then(ClientCommands.literal("libidx")
+                .then(ClientCommandManager.literal("libidx")
                         // 同上：无参是查询。写成 setLibIndexFromCommand(0) 会把库页跳回第一个形状。
                         .executes(ctx -> {
                             ClientMessages.info(EditorScreen.currentLibIndex());
                             return 1;
                         })
-                        .then(ClientCommands.argument("index", DefaultedArgumentType.IntArg.of(0, 17, 0))
+                        .then(ClientCommandManager.argument("index", DefaultedArgumentType.IntArg.of(0, 17, 0))
                                 .executes(ctx -> {
                                     ClientMessages.info(EditorScreen.setLibIndexFromCommand(
                                             DefaultedArgumentType.IntArg.get(ctx, "index", 0)));
                                     return 1;
                                 })))
-                .then(ClientCommands.literal("libstr")
-                        .then(ClientCommands.argument("key", StringArgumentType.word())
-                                .then(ClientCommands.argument("value", StringArgumentType.greedyString())
+                .then(ClientCommandManager.literal("libstr")
+                        .then(ClientCommandManager.argument("key", StringArgumentType.word())
+                                .then(ClientCommandManager.argument("value", StringArgumentType.greedyString())
                                         .executes(ctx -> {
                                             ClientMessages.info(EditorScreen.setLibChoiceFromCommand(
                                                     StringArgumentType.getString(ctx, "key"),
                                                     StringArgumentType.getString(ctx, "value")));
                                             return 1;
                                         }))))
-                .then(ClientCommands.argument("name", StringArgumentType.word())
-                        .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg())
+                .then(ClientCommandManager.argument("name", StringArgumentType.word())
+                        .then(ClientCommandManager.argument("value", DoubleArgumentType.doubleArg())
                                 .executes(ctx -> setPanelParam(
                                         StringArgumentType.getString(ctx, "name"),
                                         DoubleArgumentType.getDouble(ctx, "value")))));
@@ -531,18 +531,18 @@ public final class ParticleLabCommand {
             ClientMessages.warn("不在世界里，面板没有可编辑的对象。");
             return 0;
         }
-        mc.setScreenAndShow(new EditorScreen());
+        mc.setScreen(new EditorScreen());
         ClientMessages.info("粒子面板已打开（Esc 关闭）。");
         return 1;
     }
 
     private static int closePanel() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen)) {
+        if (!(mc.screen instanceof EditorScreen)) {
             ClientMessages.warn("面板没开。");
             return 0;
         }
-        mc.setScreenAndShow(null);
+        mc.setScreen(null);
         ClientMessages.info("粒子面板已关闭。");
         return 1;
     }
@@ -555,7 +555,7 @@ public final class ParticleLabCommand {
      */
     private static int setPanelParam(String name, double value) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen)) {
+        if (!(mc.screen instanceof EditorScreen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -571,7 +571,7 @@ public final class ParticleLabCommand {
     /** 按面板当前参数铺一批 —— 等价于点面板上的「铺 / 重铺」。 */
     private static int spawnFromPanel() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -592,7 +592,7 @@ public final class ParticleLabCommand {
 
     private static int exportPanelParams() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -603,7 +603,7 @@ public final class ParticleLabCommand {
     /** 把面板参数编成一条能粘进命令方块的指令并回显（同时放进剪贴板）。 */
     private static int batchFromPanel() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen)) {
+        if (!(mc.screen instanceof EditorScreen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -623,7 +623,7 @@ public final class ParticleLabCommand {
 
     private static int leaseCommandFromPanel() {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen)) {
+        if (!(mc.screen instanceof EditorScreen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -672,7 +672,7 @@ public final class ParticleLabCommand {
     /** {@code panel params <行>}：把一整个参数行灌回面板（无头验证 / 参数分享）。 */
     private static int importPanelParams(String line) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -683,7 +683,7 @@ public final class ParticleLabCommand {
 
     private static int switchPanelTab(int index) {
         Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof EditorScreen screen)) {
+        if (!(mc.screen instanceof EditorScreen screen)) {
             ClientMessages.warn("面板没开（先 /particlex panel）。");
             return 0;
         }
@@ -694,7 +694,7 @@ public final class ParticleLabCommand {
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> stats() {
         LiteralArgumentBuilder<FabricClientCommandSource> count =
-                ClientCommands.literal("count").executes(ctx -> {
+                ClientCommandManager.literal("count").executes(ctx -> {
                     Minecraft mc = Minecraft.getInstance();
                     // 26.3 的 countParticles() 返回的是给调试屏用的描述串，不是计数。
                     String total = mc.particleEngine != null ? mc.particleEngine.countParticles() : "n/a";
@@ -704,8 +704,8 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> dump =
-                ClientCommands.literal("dump")
-                        .then(ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.literal("dump")
+                        .then(ClientCommandManager.argument("group", StringArgumentType.string())
                                 .executes(ctx -> {
                                     String group = StringArgumentType.getString(ctx, "group");
                                     for (String line : ParticleRunner.describeGroup(group, 5)) {
@@ -714,7 +714,7 @@ public final class ParticleLabCommand {
                                     return 1;
                                 }));
 
-        return ClientCommands.literal("stats").then(count).then(dump);
+        return ClientCommandManager.literal("stats").then(count).then(dump);
     }
 
     /**
@@ -727,7 +727,7 @@ public final class ParticleLabCommand {
      * <p>不带参数时只报告当前值，方便确认改动有没有生效。
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> cap() {
-        return ClientCommands.literal("cap")
+        return ClientCommandManager.literal("cap")
                 .executes(ctx -> {
                     int cap = ParticleCap.get();
                     ClientMessages.info(cap == ParticleCap.DEFAULT
@@ -735,7 +735,7 @@ public final class ParticleLabCommand {
                             : "每渲染组上限：" + cap + "（已放开，默认 " + ParticleCap.DEFAULT + "）");
                     return cap;
                 })
-                .then(ClientCommands.argument("value", DefaultedArgumentType.IntArg.of(0, ParticleCap.MAX, ParticleCap.DEFAULT))
+                .then(ClientCommandManager.argument("value", DefaultedArgumentType.IntArg.of(0, ParticleCap.MAX, ParticleCap.DEFAULT))
                         .executes(ctx -> {
                             int value = DefaultedArgumentType.IntArg.get(ctx, "value", 0);
                             int now = ParticleCap.set(value);
@@ -763,7 +763,7 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> bench() {
         LiteralArgumentBuilder<FabricClientCommandSource> sweep =
-                ClientCommands.literal("sweep").executes(ctx -> {
+                ClientCommandManager.literal("sweep").executes(ctx -> {
                     BenchRunner.startSweep();
                     ClientMessages.info("开始扫描（5 个数量级 + 3 组合成表达式 + 真实造型表达式），每个场景预热 "
                             + BenchRunner.warmupFrames() + " 帧采样 " + BenchRunner.sampleFrames()
@@ -772,15 +772,15 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> one =
-                ClientCommands.literal("one")
+                ClientCommandManager.literal("one")
                         .executes(ctx -> {
                             BenchRunner.startOne(1000, 0, 0);
                             ClientMessages.info("开始单场景：count=1000 chars=0 kind=0（全默认值）");
                             return 1;
                         })
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, ParticleCap.MAX, 1000))
-                                .then(ClientCommands.argument("chars", DefaultedArgumentType.IntArg.of(0, 4000, 0))
-                                        .then(ClientCommands.argument("kind", DefaultedArgumentType.IntArg.of(0, 5, 0))
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, ParticleCap.MAX, 1000))
+                                .then(ClientCommandManager.argument("chars", DefaultedArgumentType.IntArg.of(0, 4000, 0))
+                                        .then(ClientCommandManager.argument("kind", DefaultedArgumentType.IntArg.of(0, 5, 0))
                                                 .executes(ctx -> {
                                                     int count = DefaultedArgumentType.IntArg.get(ctx, "count", 1000);
                                                     int chars = DefaultedArgumentType.IntArg.get(ctx, "chars", 0);
@@ -806,7 +806,7 @@ public final class ParticleLabCommand {
                                 }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> stop =
-                ClientCommands.literal("stop").executes(ctx -> {
+                ClientCommandManager.literal("stop").executes(ctx -> {
                     if (!BenchRunner.isRunning()) {
                         ClientMessages.info("没有在跑的基准测试。");
                         return 0;
@@ -816,7 +816,7 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> sample =
-                ClientCommands.literal("sample").executes(ctx -> {
+                ClientCommandManager.literal("sample").executes(ctx -> {
                     BenchRunner.startSample("只采样");
                     ClientMessages.info("开始只采样（不铺粒子、不清粒子）："
                             + "预热 " + BenchRunner.warmupFrames() + " 帧采样 "
@@ -824,8 +824,8 @@ public final class ParticleLabCommand {
                     return 1;
                 });
 
-        return ClientCommands.literal("bench").then(sweep).then(one).then(sample).then(stop)
-                .then(ClientCommands.literal("expr").executes(ctx -> {
+        return ClientCommandManager.literal("bench").then(sweep).then(one).then(sample).then(stop)
+                .then(ClientCommandManager.literal("expr").executes(ctx -> {
                     ClientMessages.info("[exprbench] 开始纯 CPU 微基准（不碰粒子、不碰渲染）…");
                     String report = ExprBench.run();
                     for (String line : report.split("\n")) {
@@ -870,11 +870,11 @@ public final class ParticleLabCommand {
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
         LiteralArgumentBuilder<FabricClientCommandSource> spawn =
-                ClientCommands.literal("spawn")
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, SPAWN_COUNT))
-                                .then(ClientCommands.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, SPAWN_MODE))
-                                        .then(ClientCommands.argument("size", DefaultedArgumentType.DoubleArg.of(0.1, 20.0, SPAWN_SIZE))
-                                                .then(ClientCommands.argument("light", DefaultedArgumentType.IntArg.of(0, 1, SPAWN_LIGHT))
+                ClientCommandManager.literal("spawn")
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 200000, SPAWN_COUNT))
+                                .then(ClientCommandManager.argument("mode", DefaultedArgumentType.IntArg.of(0, 2, SPAWN_MODE))
+                                        .then(ClientCommandManager.argument("size", DefaultedArgumentType.DoubleArg.of(0.1, 20.0, SPAWN_SIZE))
+                                                .then(ClientCommandManager.argument("light", DefaultedArgumentType.IntArg.of(0, 1, SPAWN_LIGHT))
                                                         .executes(ctx -> spawnEngine(
                                                                 DefaultedArgumentType.IntArg.get(ctx, "count", SPAWN_COUNT),
                                                                 DefaultedArgumentType.IntArg.get(ctx, "mode", SPAWN_MODE),
@@ -895,7 +895,7 @@ public final class ParticleLabCommand {
                         .executes(ctx -> spawnEngine(SPAWN_COUNT, SPAWN_MODE, SPAWN_SIZE, SPAWN_LIGHT));
 
         LiteralArgumentBuilder<FabricClientCommandSource> info =
-                ClientCommands.literal("info").executes(ctx -> {
+                ClientCommandManager.literal("info").executes(ctx -> {
                     int managed = EngineParticles.countManaged();
                     // 挂起的不算「不在场」：它们还在组里、还占内存，只是不推进不画。
                     // 回显里单独列出来，否则开了 range 之后这颗数看着像掉粒子。
@@ -909,7 +909,7 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> bbox =
-                ClientCommands.literal("bbox").executes(ctx -> {
+                ClientCommandManager.literal("bbox").executes(ctx -> {
                     EngineParticleGroup group = EngineParticleGroup.current();
                     Minecraft mc = Minecraft.getInstance();
                     Vec3 eye = mc.player == null ? Vec3.ZERO : mc.player.getEyePosition();
@@ -923,7 +923,7 @@ public final class ParticleLabCommand {
                 });
 
         LiteralArgumentBuilder<FabricClientCommandSource> clear =
-                ClientCommands.literal("clear")
+                ClientCommandManager.literal("clear")
                         .executes(ctx -> {
                             EngineParticleGroup group = EngineParticleGroup.current();
                             if (group == null) {
@@ -936,7 +936,7 @@ public final class ParticleLabCommand {
                                     + "（其它分组不受影响，`engine clear all` 才是全清）");
                             return 1;
                         })
-                        .then(ClientCommands.literal("all").executes(ctx -> {
+                        .then(ClientCommandManager.literal("all").executes(ctx -> {
                             EngineParticleGroup group = EngineParticleGroup.current();
                             if (group == null) {
                                 ClientMessages.info("自研引擎还没有粒子组。");
@@ -947,12 +947,12 @@ public final class ParticleLabCommand {
                         }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> group =
-                ClientCommands.literal("group")
-                        .then(ClientCommands.literal("diag").executes(ctx -> {
+                ClientCommandManager.literal("group")
+                        .then(ClientCommandManager.literal("diag").executes(ctx -> {
                             ClientMessages.info("分组自愈：" + EngineParticles.groupDiagnostics());
                             return 1;
                         }))
-                        .then(ClientCommands.literal("list").executes(ctx -> {
+                        .then(ClientCommandManager.literal("list").executes(ctx -> {
                             java.util.Map<String, Integer> counts = EngineParticles.groupCounts();
                             if (counts.isEmpty()) {
                                 ClientMessages.info("还没有引擎粒子。");
@@ -971,12 +971,12 @@ public final class ParticleLabCommand {
                             ClientMessages.info(sb.toString());
                             return counts.size();
                         }))
-                        .then(ClientCommands.literal("default").executes(ctx -> {
+                        .then(ClientCommandManager.literal("default").executes(ctx -> {
                             EngineParticles.setCurrentGroup("default");
                             ClientMessages.info("当前分组：default（新粒子进这里，指令也只作用在这里）");
                             return 1;
                         }))
-                        .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
                             String name = StringArgumentType.getString(ctx, "name");
                             EngineParticles.setCurrentGroup(name);
                             ClientMessages.info("当前分组：" + EngineParticles.currentGroup()
@@ -986,84 +986,84 @@ public final class ParticleLabCommand {
                         }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> channel =
-                ClientCommands.literal("channel")
+                ClientCommandManager.literal("channel")
                         .executes(ctx -> applyChannel(0))
-                        .then(ClientCommands.argument("id", DefaultedArgumentType.IntArg.of(0, 2, 0))
+                        .then(ClientCommandManager.argument("id", DefaultedArgumentType.IntArg.of(0, 2, 0))
                                 .executes(ctx -> applyChannel(DefaultedArgumentType.IntArg.get(ctx, "id", 0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> glow =
-                ClientCommands.literal("glow")
+                ClientCommandManager.literal("glow")
                         .executes(ctx -> applyGlow(1))
-                        .then(ClientCommands.argument("layers", DefaultedArgumentType.IntArg.of(1, 3, 1))
+                        .then(ClientCommandManager.argument("layers", DefaultedArgumentType.IntArg.of(1, 3, 1))
                                 .executes(ctx -> applyGlow(DefaultedArgumentType.IntArg.get(ctx, "layers", 1))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> breathe =
-                ClientCommands.literal("breathe")
+                ClientCommandManager.literal("breathe")
                         .executes(ctx -> applyBreathe(0))
-                        .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 50, 0))
+                        .then(ClientCommandManager.argument("percent", DefaultedArgumentType.IntArg.of(0, 50, 0))
                                 .executes(ctx -> applyBreathe(DefaultedArgumentType.IntArg.get(ctx, "percent", 0))));
 
         // speed 下界放到 0：写 pulse 0 0 是"关掉脉动"的自然写法，
         // 原来下界是 1，`pulse 0 0` 会报 "Integer must be between 1 and 40"
         // 而 percent 已经生效一半，最容易被当成"命令成功了"。
         LiteralArgumentBuilder<FabricClientCommandSource> pulse =
-                ClientCommands.literal("pulse")
+                ClientCommandManager.literal("pulse")
                         .executes(ctx -> applyPulse(0, 5))
-                        .then(ClientCommands.argument("percent", DefaultedArgumentType.IntArg.of(0, 60, 0))
+                        .then(ClientCommandManager.argument("percent", DefaultedArgumentType.IntArg.of(0, 60, 0))
                                 .executes(ctx -> applyPulse(
                                         DefaultedArgumentType.IntArg.get(ctx, "percent", 0), 5))
-                                .then(ClientCommands.argument("speed", DefaultedArgumentType.IntArg.of(0, 40, 5))
+                                .then(ClientCommandManager.argument("speed", DefaultedArgumentType.IntArg.of(0, 40, 5))
                                         .executes(ctx -> applyPulse(
                                                 DefaultedArgumentType.IntArg.get(ctx, "percent", 0),
                                                 DefaultedArgumentType.IntArg.get(ctx, "speed", 5)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> pulsewave =
-                ClientCommands.literal("pulsewave")
+                ClientCommandManager.literal("pulsewave")
                         .executes(ctx -> applyPulseWave(0))
-                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 0))
+                        .then(ClientCommandManager.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 0))
                                 .executes(ctx -> applyPulseWave(DefaultedArgumentType.IntArg.get(ctx, "on", 0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> range =
-                ClientCommands.literal("range")
+                ClientCommandManager.literal("range")
                         .executes(ctx -> showRange())
-                        .then(ClientCommands.literal("off").executes(ctx -> applyRange(0.0, 0.0)))
-                        .then(ClientCommands.argument("near",
+                        .then(ClientCommandManager.literal("off").executes(ctx -> applyRange(0.0, 0.0)))
+                        .then(ClientCommandManager.argument("near",
                                         DefaultedArgumentType.DoubleArg.of(0.0, 4096.0, 64.0))
                                 .executes(ctx -> applyRange(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "near", 64.0), 0.0))
-                                .then(ClientCommands.argument("far",
+                                .then(ClientCommandManager.argument("far",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 4096.0, 80.0))
                                         .executes(ctx -> applyRange(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "near", 64.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "far", 80.0)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> gravity =
-                ClientCommands.literal("gravity")
+                ClientCommandManager.literal("gravity")
                         .executes(ctx -> applyGravity(0.05))
-                        .then(ClientCommands.argument("accel",
+                        .then(ClientCommandManager.argument("accel",
                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.05))
                                 .executes(ctx -> applyGravity(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.05))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> drag =
-                ClientCommands.literal("drag")
+                ClientCommandManager.literal("drag")
                         .executes(ctx -> applyDrag(0.96))
-                        .then(ClientCommands.argument("keep",
+                        .then(ClientCommandManager.argument("keep",
                                         DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.96))
                                 .executes(ctx -> applyDrag(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "keep", 0.96))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> wind =
-                ClientCommands.literal("wind")
+                ClientCommandManager.literal("wind")
                         .executes(ctx -> applyWind(0.02, 0.0, 0.0))
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.02))
+                        .then(ClientCommandManager.argument("x", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.02))
                                 .executes(ctx -> applyWind(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02), 0.0, 0.0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
+                                .then(ClientCommandManager.argument("y", DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
                                         .executes(ctx -> applyWind(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0), 0.0))
-                                        .then(ClientCommands.argument("z",
+                                        .then(ClientCommandManager.argument("z",
                                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.0))
                                                 .executes(ctx -> applyWind(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.02),
@@ -1071,40 +1071,40 @@ public final class ParticleLabCommand {
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> wave =
-                ClientCommands.literal("wave")
+                ClientCommandManager.literal("wave")
                         .executes(ctx -> applyWave(0.04, 0.10))
-                        .then(ClientCommands.argument("accel",
+                        .then(ClientCommandManager.argument("accel",
                                         DefaultedArgumentType.DoubleArg.of(-20.0, 20.0, 0.04))
                                 .executes(ctx -> applyWave(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04), 0.10))
-                                .then(ClientCommands.argument("speed",
+                                .then(ClientCommandManager.argument("speed",
                                                 DefaultedArgumentType.DoubleArg.of(0.001, 20.0, 0.10))
                                         .executes(ctx -> applyWave(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "accel", 0.04),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "speed", 0.10)))));
         LiteralArgumentBuilder<FabricClientCommandSource> attract =
-                ClientCommands.literal("attract")
+                ClientCommandManager.literal("attract")
                         .executes(ctx -> attractTo(0.30, 0.0))
-                        .then(ClientCommands.argument("strength",
+                        .then(ClientCommandManager.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.30))
                                 // 单参数也要能跑：面板导出的 batch 里就是 "attract 0.4" 一条，
                                 // 之前只把 executes 挂在 capture 上，这条会被判成「不完整的命令」。
                                 .executes(ctx -> attractTo(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30), 0.0))
-                                .then(ClientCommands.argument("capture",
+                                .then(ClientCommandManager.argument("capture",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 64.0, 0.0))
                                         .executes(ctx -> attractTo(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.30),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "capture", 0.0)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> vortex =
-                ClientCommands.literal("vortex")
+                ClientCommandManager.literal("vortex")
                         .executes(ctx -> applyVortex(0.40, 4.0, 12.0))
-                        .then(ClientCommands.argument("strength",
+                        .then(ClientCommandManager.argument("strength",
                                         DefaultedArgumentType.DoubleArg.of(-50.0, 50.0, 0.40))
-                                .then(ClientCommands.argument("radius",
+                                .then(ClientCommandManager.argument("radius",
                                                 DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 4.0))
-                                        .then(ClientCommands.argument("reach",
+                                        .then(ClientCommandManager.argument("reach",
                                                         DefaultedArgumentType.DoubleArg.of(0.1, 1024.0, 12.0))
                                                 .executes(ctx -> applyVortex(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40),
@@ -1116,30 +1116,30 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> applyVortex(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "strength", 0.40), 4.0, 12.0)));
         LiteralArgumentBuilder<FabricClientCommandSource> zone =
-                ClientCommands.literal("zone")
+                ClientCommandManager.literal("zone")
                         .executes(ctx -> applyZoneHere(8.0, 0.35))
-                        .then(ClientCommands.literal("off").executes(ctx -> applyZoneOff()))
-                        .then(ClientCommands.literal("at")
-                                .then(ClientCommands.argument("x",
+                        .then(ClientCommandManager.literal("off").executes(ctx -> applyZoneOff()))
+                        .then(ClientCommandManager.literal("at")
+                                .then(ClientCommandManager.argument("x",
                                                 DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
                                         .executes(ctx -> applyZoneAt(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 0.0, 0.0, 8.0, 0.35))
-                                        .then(ClientCommands.argument("y",
+                                        .then(ClientCommandManager.argument("y",
                                                         DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
                                                 .executes(ctx -> applyZoneAt(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
                                                         0.0, 8.0, 0.35))
-                                                .then(ClientCommands.argument("z",
+                                                .then(ClientCommandManager.argument("z",
                                                                 DefaultedArgumentType.DoubleArg.of(-3.0E7, 3.0E7, 0.0))
                                                         .executes(ctx -> applyZoneAt(
                                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                                 DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
                                                                 DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0),
                                                                 8.0, 0.35))
-                                                        .then(ClientCommands.argument("radius",
+                                                        .then(ClientCommandManager.argument("radius",
                                                                         DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 8.0))
-                                                                .then(ClientCommands.argument("soft",
+                                                                .then(ClientCommandManager.argument("soft",
                                                                                 DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
                                                                         .executes(ctx -> applyZoneAt(
                                                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
@@ -1155,9 +1155,9 @@ public final class ParticleLabCommand {
                                                                         // 实测表现为「球心偏半边了还是整团在掉」，看着像作用域没生效。
                                                                         DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
                                                                         0.35)))))))
-                        .then(ClientCommands.argument("radius",
+                        .then(ClientCommandManager.argument("radius",
                                         DefaultedArgumentType.DoubleArg.of(0.1, 512.0, 8.0))
-                                .then(ClientCommands.argument("soft",
+                                .then(ClientCommandManager.argument("soft",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 1.0, 0.35))
                                         .executes(ctx -> applyZoneHere(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "radius", 8.0),
@@ -1168,90 +1168,90 @@ public final class ParticleLabCommand {
         // 四维转角速度倍率。三个转角速度本身是互质常量（刻意不让它周期性回到原位），
         // 所以这里只开放一个整体倍率 —— 拆成三条独立速度会破坏那个性质。
         LiteralArgumentBuilder<FabricClientCommandSource> rot4d =
-                ClientCommands.literal("rot4d")
+                ClientCommandManager.literal("rot4d")
                         .executes(ctx -> runRot4d(100.0))
-                        .then(ClientCommands.argument("percent", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
+                        .then(ClientCommandManager.argument("percent", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
                                 .executes(ctx -> runRot4d(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "percent", 100.0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> axis =
-                ClientCommands.literal("axis")
+                ClientCommandManager.literal("axis")
                         .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0))
-                        .then(ClientCommands.literal("reset")
+                        .then(ClientCommandManager.literal("reset")
                                 .executes(ctx -> applySpinAxis(0.0, 1.0, 0.0)))
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                        .then(ClientCommandManager.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                 .executes(ctx -> applySpinAxis(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 1.0, 0.0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
+                                .then(ClientCommandManager.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
                                         .executes(ctx -> applySpinAxis(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0), 0.0))
-                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                        .then(ClientCommandManager.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                                 .executes(ctx -> applySpinAxis(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 1.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 0.0))))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> color =
-                ClientCommands.literal("color")
+                ClientCommandManager.literal("color")
                         .executes(ctx -> applyTint(0.0, 100.0))
-                        .then(ClientCommands.literal("reset")
+                        .then(ClientCommandManager.literal("reset")
                                 .executes(ctx -> applyTint(0.0, 100.0)))
-                        .then(ClientCommands.argument("hue", DefaultedArgumentType.DoubleArg.of(-720.0, 720.0, 0.0))
+                        .then(ClientCommandManager.argument("hue", DefaultedArgumentType.DoubleArg.of(-720.0, 720.0, 0.0))
                                 .executes(ctx -> applyTint(DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0), 100.0))
-                                .then(ClientCommands.argument("saturation", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
+                                .then(ClientCommandManager.argument("saturation", DefaultedArgumentType.DoubleArg.of(0.0, 400.0, 100.0))
                                         .executes(ctx -> applyTint(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "hue", 0.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "saturation", 100.0)))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> orient =
-                ClientCommands.literal("orient")
+                ClientCommandManager.literal("orient")
                         .executes(ctx -> applyOrient(0.0, 0.0, 0.0))
-                        .then(ClientCommands.literal("reset")
+                        .then(ClientCommandManager.literal("reset")
                                 .executes(ctx -> applyOrient(0.0, 0.0, 0.0)))
-                        .then(ClientCommands.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                        .then(ClientCommandManager.argument("x", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                 .executes(ctx -> applyOrient(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0), 0.0, 0.0))
-                                .then(ClientCommands.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
+                                .then(ClientCommandManager.argument("y", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 0.0))
                                         .executes(ctx -> applyOrient(
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0), 0.0))
-                                        .then(ClientCommands.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
+                                        .then(ClientCommandManager.argument("z", DefaultedArgumentType.DoubleArg.of(-100.0, 100.0, 1.0))
                                                 .executes(ctx -> applyOrient(
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "x", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "y", 0.0),
                                                         DefaultedArgumentType.DoubleArg.get(ctx, "z", 1.0))))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> spin =
-                ClientCommands.literal("spin")
+                ClientCommandManager.literal("spin")
                         .executes(ctx -> applySpin(12.0))
-                        .then(ClientCommands.literal("off")
+                        .then(ClientCommandManager.literal("off")
                                 .executes(ctx -> applySpin(0.0)))
-                        .then(ClientCommands.argument("degreesPerSecond",
+                        .then(ClientCommandManager.argument("degreesPerSecond",
                                         DefaultedArgumentType.DoubleArg.of(-3000.0, 3000.0, 12.0))
                                 .executes(ctx -> applySpin(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "degreesPerSecond", 12.0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> forces =
-                ClientCommands.literal("forces")
-                        .then(ClientCommands.literal("clear").executes(ctx -> {
+                ClientCommandManager.literal("forces")
+                        .then(ClientCommandManager.literal("clear").executes(ctx -> {
                             int n = EngineParticles.clearForces();
                             ClientMessages.info("力场已清空（位置保持不动），处理 " + n + " 颗");
                             return n;
                         }))
-                        .then(ClientCommands.literal("check").executes(ctx -> {
+                        .then(ClientCommandManager.literal("check").executes(ctx -> {
                             ClientMessages.info(EngineParticles.verifyAdditivity());
                             return 1;
                         }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> collide =
-                ClientCommands.literal("collide")
-                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
-                                .then(ClientCommands.argument("bounce",
+                ClientCommandManager.literal("collide")
+                        .then(ClientCommandManager.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
+                                .then(ClientCommandManager.argument("bounce",
                                                 DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.4))
-                                        .then(ClientCommands.argument("scatter",
+                                        .then(ClientCommandManager.argument("scatter",
                                                         DefaultedArgumentType.DoubleArg.of(0.0, 20.0, 0.6))
-                                                .then(ClientCommands.argument("friction",
+                                                .then(ClientCommandManager.argument("friction",
                                                                 DefaultedArgumentType.DoubleArg.of(0.0, 4.0, 0.55))
                                                         .executes(ctx -> applyCollide(
                                                                 DefaultedArgumentType.IntArg.get(ctx, "on", 1) != 0,
@@ -1273,35 +1273,35 @@ public final class ParticleLabCommand {
 
         // 每一层都从 ctx 取参数，而不是逐层手工往下传：漏传过 age，会静默回落默认值且不报错。
         LiteralArgumentBuilder<FabricClientCommandSource> life =
-                ClientCommands.literal("life")
+                ClientCommandManager.literal("life")
                         .executes(ctx -> runLife(ctx))
-                        .then(ClientCommands.argument("ticks", DefaultedArgumentType.IntArg.of(1, 200000, 600))
+                        .then(ClientCommandManager.argument("ticks", DefaultedArgumentType.IntArg.of(1, 200000, 600))
                                 .executes(ctx -> runLife(ctx))
-                                .then(ClientCommands.argument("fadein", DefaultedArgumentType.IntArg.of(0, 200000, 40))
+                                .then(ClientCommandManager.argument("fadein", DefaultedArgumentType.IntArg.of(0, 200000, 40))
                                         .executes(ctx -> runLife(ctx))
-                                        .then(ClientCommands.argument("fadeout",
+                                        .then(ClientCommandManager.argument("fadeout",
                                                         DefaultedArgumentType.IntArg.of(0, 200000, 120))
                                                 .executes(ctx -> runLife(ctx))
-                                                .then(ClientCommands.argument("endscale",
+                                                .then(ClientCommandManager.argument("endscale",
                                                                 DefaultedArgumentType.DoubleArg.of(0.0, 20.0, 0.35))
                                                         .executes(ctx -> runLife(ctx))
-                                                        .then(ClientCommands.argument("curve",
+                                                        .then(ClientCommandManager.argument("curve",
                                                                         EnumArgumentType.lifeCurve())
                                                                 .executes(ctx -> runLife(ctx)))))));
         LiteralArgumentBuilder<FabricClientCommandSource> expr =
-                ClientCommands.literal("expr")
-                        .then(ClientCommands.literal("mode")
+                ClientCommandManager.literal("expr")
+                        .then(ClientCommandManager.literal("mode")
                                 .executes(ctx -> showExprMode())
-                                .then(ClientCommands.literal("offset").executes(ctx -> setExprMode(1)))
-                                .then(ClientCommands.literal("world").executes(ctx -> setExprMode(2)))
-                                .then(ClientCommands.literal("delta").executes(ctx -> setExprMode(0))))
-                        .then(ClientCommands.literal("clear").executes(ctx -> {
+                                .then(ClientCommandManager.literal("offset").executes(ctx -> setExprMode(1)))
+                                .then(ClientCommandManager.literal("world").executes(ctx -> setExprMode(2)))
+                                .then(ClientCommandManager.literal("delta").executes(ctx -> setExprMode(0))))
+                        .then(ClientCommandManager.literal("clear").executes(ctx -> {
                             int n = EngineParticles.clearExpression();
                             ClientMessages.info("表达式已摘掉，处理 " + n + " 颗");
                             return n;
                         }))
-                        .then(ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(0.01, 10.0, 1.0))
-                                .then(ClientCommands.argument("source", StringArgumentType.greedyString())
+                        .then(ClientCommandManager.argument("step", DefaultedArgumentType.DoubleArg.of(0.01, 10.0, 1.0))
+                                .then(ClientCommandManager.argument("source", StringArgumentType.greedyString())
                                         .executes(ctx -> {
                                             double step = DefaultedArgumentType.DoubleArg.get(ctx, "step", 1.0);
                                             String source = StringArgumentType.getString(ctx, "source");
@@ -1327,15 +1327,15 @@ public final class ParticleLabCommand {
                                         })));
 
         LiteralArgumentBuilder<FabricClientCommandSource> look =
-                ClientCommands.literal("look")
+                ClientCommandManager.literal("look")
                         .executes(ctx -> applyLook(100, 0, 12))
-                        .then(ClientCommands.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
+                        .then(ClientCommandManager.argument("size", DefaultedArgumentType.IntArg.of(10, 400, 100))
                                 .executes(ctx -> applyLook(
                                         DefaultedArgumentType.IntArg.get(ctx, "size", 100), 0, 12))
                                 // alpha 下界是 0：0 表示「跟随粒子自己的 alpha」，不是"禁止"。
                                 // 原来写 of(1, 400, 0)，默认值 0 低于下界，`look 100 0` 会被 brigadier 拒。
-                                .then(ClientCommands.argument("alpha", DefaultedArgumentType.IntArg.of(0, 400, 0))
-                                        .then(ClientCommands.argument("whiten",
+                                .then(ClientCommandManager.argument("alpha", DefaultedArgumentType.IntArg.of(0, 400, 0))
+                                        .then(ClientCommandManager.argument("whiten",
                                                         DefaultedArgumentType.IntArg.of(0, 100, 12))
                                                 .executes(ctx -> applyLook(
                                                         DefaultedArgumentType.IntArg.get(ctx, "size", 100),
@@ -1347,60 +1347,60 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> applyLook(
                                         DefaultedArgumentType.IntArg.get(ctx, "size", 100), 0, 12)));
         LiteralArgumentBuilder<FabricClientCommandSource> sprite =
-                ClientCommands.literal("sprite")
+                ClientCommandManager.literal("sprite")
                         .executes(ctx -> applySprite(com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))
-                        .then(ClientCommands.argument("profile", DefaultedArgumentType.IntArg.of(
+                        .then(ClientCommandManager.argument("profile", DefaultedArgumentType.IntArg.of(
                                         0, com.isgk.pc.client.engine.EngineSprite.profileCount() - 1,
                                         com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))
                                 .executes(ctx -> applySprite(DefaultedArgumentType.IntArg.get(ctx, "profile",
                                         com.isgk.pc.client.engine.EngineSprite.PROFILE_PLATEAU))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> lum =
-                ClientCommands.literal("lum")
+                ClientCommandManager.literal("lum")
                         .executes(ctx -> applyLum(80))
                         // 上限开到 400%：光影的 bloom 有阈值，蓝色通道才 0.16 的暖色
                         // 在 100% 时亮度只有 0.55，压不住色调映射；要让它"发光"
                         // 必须能把颜色推到过曝区，剩下的交给 bloom 去扩散。
-                        .then(ClientCommands.argument("percent",
+                        .then(ClientCommandManager.argument("percent",
                                         DefaultedArgumentType.IntArg.of(1, 4000, 80))
                                 .executes(ctx -> applyLum(
                                         DefaultedArgumentType.IntArg.get(ctx, "percent", 80))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> sort =
-                ClientCommands.literal("sort")
+                ClientCommandManager.literal("sort")
                         .executes(ctx -> applySort(1))
-                        .then(ClientCommands.argument("on",
+                        .then(ClientCommandManager.argument("on",
                                         DefaultedArgumentType.IntArg.of(0, 1, 1))
                                 .executes(ctx -> applySort(
                                         DefaultedArgumentType.IntArg.get(ctx, "on", 1))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> trail =
-                ClientCommands.literal("trail")
+                ClientCommandManager.literal("trail")
                         .executes(ctx -> applyTrail(0))
-                        .then(ClientCommands.argument("segments", DefaultedArgumentType.IntArg.of(0, 4, 0))
+                        .then(ClientCommandManager.argument("segments", DefaultedArgumentType.IntArg.of(0, 4, 0))
                                 .executes(ctx -> applyTrail(
                                         DefaultedArgumentType.IntArg.get(ctx, "segments", 0))));
         LiteralArgumentBuilder<FabricClientCommandSource> atten =
-                ClientCommands.literal("atten")
+                ClientCommandManager.literal("atten")
                         .executes(ctx -> applyAtten(12.0))
-                        .then(ClientCommands.argument("ref",
+                        .then(ClientCommandManager.argument("ref",
                                         DefaultedArgumentType.DoubleArg.of(0.0, 200.0, 12.0))
                                 .executes(ctx -> applyAtten(
                                         DefaultedArgumentType.DoubleArg.get(ctx, "ref", 12.0))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> maxpx =
-                ClientCommands.literal("maxpx")
+                ClientCommandManager.literal("maxpx")
                         .executes(ctx -> applyMaxpx(40))
-                        .then(ClientCommands.argument("pixels",
+                        .then(ClientCommandManager.argument("pixels",
                                         DefaultedArgumentType.IntArg.of(0, 400, 40))
                                 .executes(ctx -> applyMaxpx(
                                         DefaultedArgumentType.IntArg.get(ctx, "pixels", 40))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> ring =
-                ClientCommands.literal("ring")
+                ClientCommandManager.literal("ring")
                         .executes(ctx -> spawnShape("ring", 400, SHAPE_SIZE, 1))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 400))
-                                .then(ClientCommands.argument("size",
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 400))
+                                .then(ClientCommandManager.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("ring",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 400),
@@ -1409,12 +1409,12 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> spawnShape("ring",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 400), SHAPE_SIZE, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> spiral =
-                ClientCommands.literal("spiral")
+                ClientCommandManager.literal("spiral")
                         .executes(ctx -> spawnShape("spiral", 600, SHAPE_SIZE, 3))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 600))
-                                .then(ClientCommands.argument("size",
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 600))
+                                .then(ClientCommandManager.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
-                                        .then(ClientCommands.argument("turns",
+                                        .then(ClientCommandManager.argument("turns",
                                                         DefaultedArgumentType.IntArg.of(1, 12, 3))
                                                 .executes(ctx -> spawnShape("spiral",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 600),
@@ -1426,10 +1426,10 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> spawnShape("spiral",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 600), SHAPE_SIZE, 3)));
         LiteralArgumentBuilder<FabricClientCommandSource> nebula =
-                ClientCommands.literal("nebula")
+                ClientCommandManager.literal("nebula")
                         .executes(ctx -> spawnShape("nebula", 700, SHAPE_SIZE, 1))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
-                                .then(ClientCommands.argument("size",
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                .then(ClientCommandManager.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("nebula",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
@@ -1438,10 +1438,10 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> spawnShape("nebula",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 1)));
         LiteralArgumentBuilder<FabricClientCommandSource> heart =
-                ClientCommands.literal("heart")
+                ClientCommandManager.literal("heart")
                         .executes(ctx -> spawnShape("heart", 700, SHAPE_SIZE, 5))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
-                                .then(ClientCommands.argument("size",
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                .then(ClientCommandManager.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                         .executes(ctx -> spawnShape("heart",
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700),
@@ -1450,12 +1450,12 @@ public final class ParticleLabCommand {
                                 .executes(ctx -> spawnShape("heart",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 5)));
         LiteralArgumentBuilder<FabricClientCommandSource> star =
-                ClientCommands.literal("star")
+                ClientCommandManager.literal("star")
                         .executes(ctx -> spawnShape("star", 700, SHAPE_SIZE, 5))
-                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
-                                .then(ClientCommands.argument("size",
+                        .then(ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(1, 100000, 700))
+                                .then(ClientCommandManager.argument("size",
                                                 DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
-                                        .then(ClientCommands.argument("points",
+                                        .then(ClientCommandManager.argument("points",
                                                         DefaultedArgumentType.IntArg.of(3, 12, 5))
                                                 .executes(ctx -> spawnShape("star",
                                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700),
@@ -1466,14 +1466,14 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE), 5)))
                                 .executes(ctx -> spawnShape("star",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 5)));
-        LiteralArgumentBuilder<FabricClientCommandSource> lastp = ClientCommands.literal("lastp")
+        LiteralArgumentBuilder<FabricClientCommandSource> lastp = ClientCommandManager.literal("lastp")
                 .executes(ctx -> {
                     EngineParticle p = EngineParticles.lastCreated;
                     ClientMessages.info(p == null ? "还没有 create() 过的粒子" : p.debugSummary());
                     return 1;
                 });
         LiteralArgumentBuilder<FabricClientCommandSource> gallery =
-                ClientCommands.literal("gallery").executes(ctx -> spawnGallery());
+                ClientCommandManager.literal("gallery").executes(ctx -> spawnGallery());
 
         // 媒体点阵：把一张图/一段字铺成引擎粒子。形状、大小、继承项都走 create()，
         // 与 ring / prim 那批完全同源，所以力场默认值、生命周期、显示距离一样生效。
@@ -1482,12 +1482,12 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> imageVideo = engineMedia("video");
 
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
-                ClientCommands.literal("prim")
-                        .then(ClientCommands.argument("kind", EnumArgumentType.shapeKind())
+                ClientCommandManager.literal("prim")
+                        .then(ClientCommandManager.argument("kind", EnumArgumentType.shapeKind())
                                 .executes(ctx -> spawnPrim(EnumArgumentType.get(ctx, "kind"), 700, SHAPE_SIZE))
-                                .then(ClientCommands.argument("count",
+                                .then(ClientCommandManager.argument("count",
                                                 DefaultedArgumentType.IntArg.of(1, 100000, 700))
-                                        .then(ClientCommands.argument("size",
+                                        .then(ClientCommandManager.argument("size",
                                                         DefaultedArgumentType.DoubleArg.of(0.05, 64.0, SHAPE_SIZE))
                                                 .executes(ctx -> spawnPrim(
                                                         EnumArgumentType.get(ctx, "kind"),
@@ -1498,35 +1498,35 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> probe =
-                ClientCommands.literal("probe")
+                ClientCommandManager.literal("probe")
                         .executes(ctx -> {
                             ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeColor());
                             return 1;
                         })
-                        .then(ClientCommands.literal("lum").executes(ctx -> {
+                        .then(ClientCommandManager.literal("lum").executes(ctx -> {
                             ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeColor());
                             return 1;
                         }))
-                        .then(ClientCommands.literal("orient").executes(ctx -> {
+                        .then(ClientCommandManager.literal("orient").executes(ctx -> {
                             ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeOrient());
                             return 1;
                         }))
-                        .then(ClientCommands.literal("sprite").executes(ctx -> {
+                        .then(ClientCommandManager.literal("sprite").executes(ctx -> {
                             int cur = com.isgk.pc.client.engine.EngineSprite.current();
                             ClientMessages.info("当前档位 " + cur + "："
                                     + com.isgk.pc.client.engine.EngineSprite.profileName(cur));
                             return 1;
                         }))
-                        .then(ClientCommands.literal("life").executes(ctx -> {
+                        .then(ClientCommandManager.literal("life").executes(ctx -> {
                             ClientMessages.info(com.isgk.pc.client.engine.EngineParticles.probeLife());
                             return 1;
                         }));
 
         LiteralArgumentBuilder<FabricClientCommandSource> origin =
-                ClientCommands.literal("origin")
+                ClientCommandManager.literal("origin")
                         .executes(ctx -> showOrigin())
-                        .then(ClientCommands.literal("off").executes(ctx -> setOrigin(null)))
-                        .then(ClientCommands.argument("pos", ClientVec3Argument.vec3())
+                        .then(ClientCommandManager.literal("off").executes(ctx -> setOrigin(null)))
+                        .then(ClientCommandManager.argument("pos", ClientVec3Argument.vec3())
                                 .executes(ctx -> setOrigin(ClientVec3Argument.resolve(ctx, "pos"))));
 
         // 一条指令跑一串子命令，给命令方块与桥用：
@@ -1534,7 +1534,7 @@ public final class ParticleLabCommand {
         // 用带引号的字符串而不是「分号分隔」：分号在表达式里是合法的语句分隔符
         // （`vx=0.1;vy=0.2`），拿它当分隔符迟早会切开一条合法表达式，而且切开之后
         // 不报错、只是少跑半句，属于最难查的一类错。引号里空格、分号、竖线都不用转义。
-        LiteralArgumentBuilder<FabricClientCommandSource> batch = ClientCommands.literal("batch")
+        LiteralArgumentBuilder<FabricClientCommandSource> batch = ClientCommandManager.literal("batch")
                 .executes(ctx -> {
                     ClientMessages.warn("用法：engine batch \"子命令1\" [\"子命令2\" ...]，最多 " + BATCH_MAX + " 条。");
                     return 0;
@@ -1543,7 +1543,7 @@ public final class ParticleLabCommand {
         for (int k = BATCH_MAX; k >= 1; k--) {
             final int depth = k;
             RequiredArgumentBuilder<FabricClientCommandSource, String> arg =
-                    ClientCommands.argument("cmd" + k, StringArgumentType.string());
+                    ClientCommandManager.argument("cmd" + k, StringArgumentType.string());
             arg.executes(ctx -> runBatch(ctx, depth));
             if (batchArg != null) {
                 arg.then(batchArg);
@@ -1553,13 +1553,13 @@ public final class ParticleLabCommand {
         batch.then(batchArg);
 
         LiteralArgumentBuilder<FabricClientCommandSource> nodepth =
-                ClientCommands.literal("nodepth")
-                        .then(ClientCommands.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
+                ClientCommandManager.literal("nodepth")
+                        .then(ClientCommandManager.argument("on", DefaultedArgumentType.IntArg.of(0, 1, 1))
                                 .executes(ctx -> setNoDepth(DefaultedArgumentType.IntArg.get(ctx, "on", 1))))
                         .executes(ctx -> setNoDepth(1));
 
         LiteralArgumentBuilder<FabricClientCommandSource> root =
-                ClientCommands.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
+                ClientCommandManager.literal("engine").then(spawn).then(info).then(clear).then(channel).then(gallery)
                         .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
                         .then(trail).then(bbox)
                         .then(ring).then(spiral).then(nebula).then(heart).then(star).then(lastp).then(pulse).then(pulsewave)
@@ -1568,11 +1568,11 @@ public final class ParticleLabCommand {
                         .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
                         .then(image).then(imageText).then(imageVideo)
                         .then(origin).then(batch).then(probe);
-        root.then(ClientCommands.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
-        root.then(ClientCommands.literal("help").executes(ctx -> runEngineHelp()))
-                .then(ClientCommands.literal("recipe")
+        root.then(ClientCommandManager.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
+        root.then(ClientCommandManager.literal("help").executes(ctx -> runEngineHelp()))
+                .then(ClientCommandManager.literal("recipe")
                         .executes(ctx -> listRecipes())
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> runRecipe(ctx.getSource(),
                                         StringArgumentType.getString(ctx, "name")))));
         // 子命令名从树上读，不另抄一份清单 —— 抄的那份一定会与注册处漂开。
@@ -1615,7 +1615,7 @@ public final class ParticleLabCommand {
         for (String step : steps) {
             // 返回值只代表「命令被受理」，参数错时会返回 false 吗 —— 会（解析失败直接 false），
             // 但执行期错误仍然是 true，所以这里统计「发出去了几条」。
-            if (ClientCommandInternals.executeCommand("particlex engine " + step, source, null)) {
+            if (ClientCommandInternals.executeCommand("particlex engine " + step)) {
                 ok++;
             } else {
                 failed.add(step);
@@ -1693,7 +1693,7 @@ public final class ParticleLabCommand {
             String full = "particlex engine " + recipe[i];
             // 返回值只代表「命令被受理」：参数错时它照样返回 true，错误另发一行红字。
             // 所以这里统计的是「发出去了几条」，不是「每一步都成功」。
-            if (ClientCommandInternals.executeCommand(full, source, null)) {
+            if (ClientCommandInternals.executeCommand(full)) {
                 ran++;
             } else {
                 ClientMessages.warn("效果 " + name + " 第 " + (i - 1) + " 步没被受理：" + recipe[i]);
@@ -1816,16 +1816,20 @@ public final class ParticleLabCommand {
     }
 
     /** 生命周期曲线：作用到场上已有的粒子（不重铺，所以两次设置之间还是同一批）。 */
-    /** 渲染通道：0 原版 quad / 1 自建 debugQuads / 2 加法混合。 */
+    /**
+     * 渲染通道。
+     *
+     * <p>26.x 有三条：原版 quad 通道 / 自建 debugQuads / 自编译加法管线。
+     * 1.21.4 只剩一条 —— 原版 CUSTOM 通道 + 我们自建的 {@code RenderType}，
+     * 混合方式在 {@code RenderType} 上定死（{@link com.isgk.pc.client.engine.EnginePipeline})。
+     * 所以这里保留命令与回显，但不再有可切换的通道：数字仍被记录，
+     * 用于让老脚本不报错，实际渲染不受它影响。
+     */
     private static int applyChannel(int id) {
         com.isgk.pc.client.engine.EngineParticleRenderState.setChannel(id);
-        ClientMessages.info(switch (id) {
-            case 1 -> "1 自建 debugQuads（自己写顶点；光影下不画，且没有光照）";
-            case 2 -> "2 加法混合（自编译管线，绕开 Iris）"
-                    + (com.isgk.pc.client.engine.EnginePipeline.failure() == null
-                    ? "" : " —— 初始化失败：" + com.isgk.pc.client.engine.EnginePipeline.failure());
-            default -> "0 原版 quad（光影下正常，有光照）";
-        });
+        ClientMessages.info("渲染通道：" + id + "（1.21.4 只有一条自建通道，混合方式由 RenderType 决定）"
+                + (com.isgk.pc.client.engine.EnginePipeline.failure() == null
+                ? "" : " —— 初始化失败：" + com.isgk.pc.client.engine.EnginePipeline.failure()));
         return id;
     }
 
@@ -2543,7 +2547,7 @@ public final class ParticleLabCommand {
                 String full = fragment.startsWith("particlex ")
                         ? fragment
                         : "particlex engine " + fragment;
-                if (ClientCommandInternals.executeCommand(full, source, null)) {
+                if (ClientCommandInternals.executeCommand(full)) {
                     ran++;
                 } else {
                     ClientMessages.warn("batch 第 " + (k + 1) + " 条没跑成（后面的不再执行）：" + fragment);
@@ -2570,25 +2574,25 @@ public final class ParticleLabCommand {
         boolean text = "text".equals(name);
         String source = text ? "content" : "path";
         RequiredArgumentBuilder<FabricClientCommandSource, String> flipArg =
-                ClientCommands.argument("flip", StringArgumentType.word())
+                ClientCommandManager.argument("flip", StringArgumentType.word())
                         .executes(ctx -> spawnEngineMedia(ctx, name));
         RequiredArgumentBuilder<FabricClientCommandSource, Double> rotateArg =
-                ClientCommands.argument("rotate", DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 0.0))
+                ClientCommandManager.argument("rotate", DefaultedArgumentType.DoubleArg.of(-360.0, 360.0, 0.0))
                         .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(flipArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> dpbArg =
-                ClientCommands.argument("dpb", DefaultedArgumentType.DoubleArg.of(0.2, 64.0, 4.0))
+                ClientCommandManager.argument("dpb", DefaultedArgumentType.DoubleArg.of(0.2, 64.0, 4.0))
                         .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(rotateArg);
         RequiredArgumentBuilder<FabricClientCommandSource, Double> scalingArg =
-                ClientCommands.argument("scaling", DefaultedArgumentType.DoubleArg.of(0.02, 8.0, 0.5))
+                ClientCommandManager.argument("scaling", DefaultedArgumentType.DoubleArg.of(0.02, 8.0, 0.5))
                         .executes(ctx -> spawnEngineMedia(ctx, name))
                         .then(dpbArg);
         RequiredArgumentBuilder<FabricClientCommandSource, String> sourceArg = text
-                ? ClientCommands.argument(source, StringArgumentType.string())
-                : ClientCommands.argument(source, StringArgumentType.word());
+                ? ClientCommandManager.argument(source, StringArgumentType.string())
+                : ClientCommandManager.argument(source, StringArgumentType.word());
         sourceArg.executes(ctx -> spawnEngineMedia(ctx, name)).then(scalingArg);
-        return ClientCommands.literal(name)
+        return ClientCommandManager.literal(name)
                 .executes(ctx -> {
                     ClientMessages.warn(mediaUsage(name));
                     return 0;
@@ -2854,24 +2858,24 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> globalVariable() {
         LiteralArgumentBuilder<FabricClientCommandSource> undefine =
-                ClientCommands.literal("undefine")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                ClientCommandManager.literal("undefine")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> defineGlobalVariable(ctx, null)));
 
         LiteralArgumentBuilder<FabricClientCommandSource> define =
-                ClientCommands.literal("define")
-                        .then(ClientCommands.argument("type", StringArgumentType.word())
-                                .then(ClientCommands.argument("name", StringArgumentType.word())
-                                        .then(ClientCommands.argument("value", StringArgumentType.string())
+                ClientCommandManager.literal("define")
+                        .then(ClientCommandManager.argument("type", StringArgumentType.word())
+                                .then(ClientCommandManager.argument("name", StringArgumentType.word())
+                                        .then(ClientCommandManager.argument("value", StringArgumentType.string())
                                                 .executes(ctx -> defineGlobalVariable(
                                                         ctx, StringArgumentType.getString(ctx, "type"))))));
 
         LiteralArgumentBuilder<FabricClientCommandSource> peek =
-                ClientCommands.literal("peek")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                ClientCommandManager.literal("peek")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> peekGlobalVariable(ctx)));
 
-        return ClientCommands.literal("global-variable")
+        return ClientCommandManager.literal("global-variable")
                 .then(define)
                 .then(undefine)
                 .then(peek);
@@ -2922,21 +2926,21 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> userFunction() {
         LiteralArgumentBuilder<FabricClientCommandSource> list =
-                ClientCommands.literal("list").executes(ctx -> listUserFunctions());
+                ClientCommandManager.literal("list").executes(ctx -> listUserFunctions());
 
         LiteralArgumentBuilder<FabricClientCommandSource> undefine =
-                ClientCommands.literal("undefine")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                ClientCommandManager.literal("undefine")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
                                 .executes(ctx -> undefineUserFunction(ctx)));
 
         LiteralArgumentBuilder<FabricClientCommandSource> define =
-                ClientCommands.literal("define")
-                        .then(ClientCommands.argument("name", StringArgumentType.word())
-                                .then(ClientCommands.argument("args", StringArgumentType.string())
-                                        .then(ClientCommands.argument("body", StringArgumentType.string())
+                ClientCommandManager.literal("define")
+                        .then(ClientCommandManager.argument("name", StringArgumentType.word())
+                                .then(ClientCommandManager.argument("args", StringArgumentType.string())
+                                        .then(ClientCommandManager.argument("body", StringArgumentType.string())
                                                 .executes(ctx -> defineUserFunction(ctx)))));
 
-        return ClientCommands.literal("user-function")
+        return ClientCommandManager.literal("user-function")
                 .then(define)
                 .then(undefine)
                 .then(list);
@@ -2989,45 +2993,45 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> normal() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runNormal(ctx));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runNormal(ctx))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runNormal(ctx))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
-                ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
+                ClientCommandManager.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
                         .executes(ctx -> runNormal(ctx))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> countArg =
-                ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
+                ClientCommandManager.argument("count", DefaultedArgumentType.IntArg.of(0, Integer.MAX_VALUE, 1))
                         .executes(ctx -> runNormal(ctx))
                         .then(ageArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> rangeArg =
-                ClientCommands.argument("range", Vec3ArgumentType.range3())
+                ClientCommandManager.argument("range", Vec3ArgumentType.range3())
                         .executes(ctx -> runNormal(ctx))
                         .then(countArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> speedArg =
-                ClientCommands.argument("speed", Vec3ArgumentType.speed3()).then(rangeArg);
+                ClientCommandManager.argument("speed", Vec3ArgumentType.speed3()).then(rangeArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Color4ArgumentType.Color4> colorArg =
-                ClientCommands.argument("color", Color4ArgumentType.color4()).then(speedArg);
+                ClientCommandManager.argument("color", Color4ArgumentType.color4()).then(speedArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> posArg =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(colorArg);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(colorArg);
 
-        return ClientCommands.literal("normal")
-                .then(ClientCommands.argument("name", particleArg()).then(posArg));
+        return ClientCommandManager.literal("normal")
+                .then(ClientCommandManager.argument("name", particleArg()).then(posArg));
     }
 
     /*
@@ -3084,48 +3088,48 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> conditional() {
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runConditional(ctx));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runConditional(ctx))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runConditional(ctx))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
-                ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
+                ClientCommandManager.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
                         .executes(ctx -> runConditional(ctx))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> stepArg =
-                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                ClientCommandManager.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
                         .executes(ctx -> runConditional(ctx))
                         .then(ageArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> exprArg =
-                ClientCommands.argument("expression", StringArgumentType.string())
+                ClientCommandManager.argument("expression", StringArgumentType.string())
                         .executes(ctx -> runConditional(ctx))
                         .then(stepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> rangeArg =
-                ClientCommands.argument("range", Vec3ArgumentType.range3()).then(exprArg);
+                ClientCommandManager.argument("range", Vec3ArgumentType.range3()).then(exprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> speedArg =
-                ClientCommands.argument("speed", Vec3ArgumentType.speed3()).then(rangeArg);
+                ClientCommandManager.argument("speed", Vec3ArgumentType.speed3()).then(rangeArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Color4ArgumentType.Color4> colorArg =
-                ClientCommands.argument("color", Color4ArgumentType.color4()).then(speedArg);
+                ClientCommandManager.argument("color", Color4ArgumentType.color4()).then(speedArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> posArg =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(colorArg);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(colorArg);
 
-        return ClientCommands.literal("conditional")
-                .then(ClientCommands.argument("name", particleArg()).then(posArg));
+        return ClientCommandManager.literal("conditional")
+                .then(ClientCommandManager.argument("name", particleArg()).then(posArg));
     }
 
     private static int runConditional(CommandContext<FabricClientCommandSource> ctx) {
@@ -3161,32 +3165,32 @@ public final class ParticleLabCommand {
             String name, boolean polar, boolean tick, boolean rgba) {
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> groupArg =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba));
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> speedStepArg =
-                ClientCommands.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
+                ClientCommandManager.argument("speedStep", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 1.0))
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(groupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> speedExprArg =
-                ClientCommands.argument("speedExpression", StringArgumentType.string())
+                ClientCommandManager.argument("speedExpression", StringArgumentType.string())
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(speedStepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Integer> ageArg =
-                ClientCommands.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
+                ClientCommandManager.argument("age", DefaultedArgumentType.IntArg.of(-1, Integer.MAX_VALUE, 0))
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(speedExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> stepArg =
-                ClientCommands.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
+                ClientCommandManager.argument("step", DefaultedArgumentType.DoubleArg.of(1.4E-45, Double.MAX_VALUE, 0.1))
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba));
 
         if (tick) {
             // tick 系：step → cpt → age → …
             RequiredArgumentBuilder<FabricClientCommandSource, Integer> cptArg =
-                    ClientCommands.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
+                    ClientCommandManager.argument("cpt", DefaultedArgumentType.IntArg.of(1, Integer.MAX_VALUE, 10))
                             .executes(ctx -> runParameter(ctx, polar, true, rgba))
                             .then(ageArg);
             stepArg.then(cptArg);
@@ -3195,28 +3199,28 @@ public final class ParticleLabCommand {
         }
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> exprArg =
-                ClientCommands.argument("expression", StringArgumentType.string())
+                ClientCommandManager.argument("expression", StringArgumentType.string())
                         .executes(ctx -> runParameter(ctx, polar, tick, rgba))
                         .then(stepArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> endArg =
-                ClientCommands.argument("end", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, 10.0))
+                ClientCommandManager.argument("end", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, 10.0))
                         .then(exprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Double> beginArg =
-                ClientCommands.argument("begin", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, -10.0))
+                ClientCommandManager.argument("begin", DefaultedArgumentType.DoubleArg.of(-Double.MAX_VALUE, Double.MAX_VALUE, -10.0))
                         .then(endArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, Vec3ArgumentType.Triple> speedArg =
-                ClientCommands.argument("speed", Vec3ArgumentType.speed3()).then(beginArg);
+                ClientCommandManager.argument("speed", Vec3ArgumentType.speed3()).then(beginArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> posArg =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3())
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3())
                         .then(rgba ? speedArg
-                                : ClientCommands.argument("color", Color4ArgumentType.color4()).then(speedArg));
+                                : ClientCommandManager.argument("color", Color4ArgumentType.color4()).then(speedArg));
 
-        return ClientCommands.literal(name)
-                .then(ClientCommands.argument("name", particleArg()).then(posArg));
+        return ClientCommandManager.literal(name)
+                .then(ClientCommandManager.argument("name", particleArg()).then(posArg));
     }
 
     private static int runParameter(CommandContext<FabricClientCommandSource> ctx, boolean polar, boolean tick,
@@ -3260,50 +3264,50 @@ public final class ParticleLabCommand {
      */
     private static LiteralArgumentBuilder<FabricClientCommandSource> group() {
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> removePosArg =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3())
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3())
                         .executes(ctx -> runGroupRemove(ctx,
                                 StringArgumentType.getString(ctx, "expression"),
                                 ClientVec3Argument.resolve(ctx, "pos")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> removeExprArg =
-                ClientCommands.argument("expression", StringArgumentType.string())
+                ClientCommandManager.argument("expression", StringArgumentType.string())
                         .executes(ctx -> runGroupRemove(ctx, StringArgumentType.getString(ctx, "expression"), null))
                         .then(removePosArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> removeGroupArg =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .executes(ctx -> runGroupRemove(ctx, null, null))
                         .then(removeExprArg);
 
         LiteralArgumentBuilder<FabricClientCommandSource> removeLiteral =
-                ClientCommands.literal("remove").then(removeGroupArg);
+                ClientCommandManager.literal("remove").then(removeGroupArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> changePosArg =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3())
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3())
                         .executes(ctx -> runGroupChange(ctx, null, ClientVec3Argument.resolve(ctx, "pos")));
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeCondArg =
-                ClientCommands.argument("conditionalExpression", StringArgumentType.string())
+                ClientCommandManager.argument("conditionalExpression", StringArgumentType.string())
                         .executes(ctx -> runGroupChange(ctx, StringArgumentType.getString(ctx, "conditionalExpression"), null))
                         .then(changePosArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeExprArg =
-                ClientCommands.argument("expression", StringArgumentType.string())
+                ClientCommandManager.argument("expression", StringArgumentType.string())
                         .executes(ctx -> runGroupChange(ctx, null, null))
                         .then(changeCondArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeGroupArg =
-                ClientCommands.argument("group", StringArgumentType.string())
+                ClientCommandManager.argument("group", StringArgumentType.string())
                         .then(changeExprArg);
 
         RequiredArgumentBuilder<FabricClientCommandSource, String> changeTypeArg =
-                ClientCommands.argument("type", EnumArgumentType.groupChangeType())
+                ClientCommandManager.argument("type", EnumArgumentType.groupChangeType())
                         .then(changeGroupArg);
 
         LiteralArgumentBuilder<FabricClientCommandSource> changeLiteral =
-                ClientCommands.literal("change").then(changeTypeArg);
+                ClientCommandManager.literal("change").then(changeTypeArg);
 
-        return ClientCommands.literal("group")
+        return ClientCommandManager.literal("group")
                 .then(removeLiteral)
                 .then(changeLiteral);
     }

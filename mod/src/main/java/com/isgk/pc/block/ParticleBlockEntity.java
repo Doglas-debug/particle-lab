@@ -3,8 +3,8 @@ package com.isgk.pc.block;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 
 /**
  * 粒子生成器方块的存档：面板参数行 + 要执行的指令 + 租约名。
@@ -153,16 +153,18 @@ public class ParticleBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        this.params = input.getStringOr("params", "");
-        this.panel = input.getStringOr("panel", "");
-        this.leaseId = input.getStringOr("lease", "");
-        this.engine = input.getIntOr("engine", 0);
-        this.pulses = input.getIntOr("pulse", 0);
+    protected void loadAdditional(CompoundTag input, HolderLookup.Provider registries) {
+        // 1.21.4 的 CompoundTag 没有 getXxxOr：getString/getInt 在键缺失时就返回 "" / 0，
+        // 与 26.x 里显式传默认值的语义一致。
+        this.params = input.getString("params");
+        this.panel = input.getString("panel");
+        this.leaseId = input.getString("lease");
+        this.engine = input.getInt("engine");
+        this.pulses = input.getInt("pulse");
     }
 
     @Override
-    protected void saveAdditional(ValueOutput output) {
+    protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         output.putString("params", this.params);
         output.putString("panel", this.panel);
         output.putString("lease", this.leaseId);

@@ -2,31 +2,35 @@ package com.isgk.pc.client.engine;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.client.particle.ParticleEngine;
-import net.minecraft.client.particle.ParticleGroup;
-import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.client.renderer.state.level.ParticleGroupRenderState;
 
 /**
- * 自研引擎的粒子组。
+ * 自研引擎的粒子组：一个纯 Java 的容器 + 一份渲染快照。
  *
- * <p>它做的第一件、也是唯一一件与原版不同的事，是 {@link #add(Particle)} 永远返回 true。
- * 原版 `ParticleGroup.add` 里有三条写死的立即数（MAX_PARTICLES=16384 / RESERVOIR_START=12288 /
- * RESERVOIR_SIZE=4096），超过 12288 之后按 f² 概率拒绝，到 16384 完全拒绝，而且拒绝之后
- * `ParticleEngine.createParticle` 照样返回非 null，调用方看不出被丢了。
- * 覆盖掉 add 就把这条闸门整个绕过去了 —— 而且是纯 public API，不需要任何 mixin。
+ * <h2>为什么 1.21.4 版不再继承任何东西</h2>
+ * 26.x 有 {@code ParticleGroup<P extends Particle>}，由 {@code ParticleEngine} 按 render type
+ * 建出来，`add` 里带着 16384/12288 两条容量闸门，`extractRenderState` 负责把粒子翻译成
+ * 渲染状态。1.21.4 完全没有这套 —— 它的 {@code ParticleEngine} 只有一张
+ * {@code Map<ParticleRenderType, Queue<Particle>>}，容量闸门在
+ * {@code hasSpaceInParticleLimit(ParticleGroup)} 里、且只对 {@code getParticleGroup()} 非空的
+ * 粒子生效（默认空，所以自研粒子本来就不受 16384 限制，不需要覆盖任何东西）。
  *
- * <p>第二件事是 {@link #extractRenderState} 返回自己的状态对象。原版返回的是
- * `QuadParticleRenderState`，它把每颗 quad 的四个角在 CPU 上算好再交给
- * `QuadParticleFeatureRenderer`；我们返回 {@link EngineParticleRenderState}，把粒子快照下来，
- * 在 `submit` 里用 `submitCustomGeometry` 自己写顶点。
+ * <p>所以这个类在 1.21.4 上退化成两个职责：
+ * <ul>
+ *   <li><b>自己的粒子清单</b> —— 30+ 处 {@code /particlex engine} 子命令要按分组查颗数、
+ *       改颜色、清空，而原版那张 Map 是按 render type 分的，查不到「组」这一层；</li>
+ *   <li><b>渲染快照</b> —— {@link EngineParticleRenderState} 在这里按相机距离排序、
+ *       算好每颗的朝向与颜色，{@code renderCustom} 每帧直接写顶点。</li>
+ * </ul>
+ *
+ * <p>清单的写入点在 {@link #add(Particle)}，由 {@code EngineParticles.create()} 调用；
+ * 原版那条 {@code particleEngine.add(p)} 照旧走，两条路互不干扰 ——
+ * 原版负责 tick 与生命周期，这里负责「组」这一层的查询与渲染。
  */
-public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
+public final class EngineParticleGroup {
 
     /** 当前实例。原版一个 render type 对应一个组，所以单例足够；只用于查询计数与清空。 */
     private static EngineParticleGroup current;
@@ -48,11 +52,34 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
 
     private final EngineParticleRenderState renderState = new EngineParticleRenderState();
 
-    public EngineParticleGroup(ParticleEngine engine) {
-        super(engine);
+    /**
+     * 本组的粒子清单。
+     *
+     * <p>用 {@link ArrayList} 而不是队列：这里只做查询与遍历，真正的 tick 与摘除由原版
+     * {@code ParticleEngine} 的 {@code Map<RenderType, Queue<Particle>>} 负责。
+     * 死粒子留在清单里靠 {@code isAlive()} 过滤 —— 与 26.x 版一致，
+     * 因为「从清单里摘掉」需要一个能感知原版 tick 的时机，而那个时机不存在。
+     */
+    private final List<EngineParticle> particles = new ArrayList<>();
+
+    private EngineParticleGroup() {
         current = this;
         boundLevel = Minecraft.getInstance().level;
         constructed++;
+    }
+
+    /**
+     * 取（必要时创建）当前组的单例。
+     *
+     * <p>1.21.4 没有 {@code ParticleGroupRegistry} 那个「render type → 组工厂」的映射，
+     * 组对象由我们自己持有。代价是它不再随 {@code ParticleEngine.clearParticles()} 一起消失，
+     * 所以切存档的自愈逻辑放在 {@link #current()} 里（见那里的注释）。
+     */
+    public static EngineParticleGroup instance() {
+        if (current == null) {
+            new EngineParticleGroup();
+        }
+        return current;
     }
 
     /** 调试用：本组粒子的世界坐标包围盒（排版问题只能靠实测坐标定位，别靠截图猜）。 */
@@ -127,7 +154,7 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
         return "constructor=" + constructed + " 次"
                 + " current=" + (current == null ? "null" : (current.size() + " 颗在场"))
                 + " bound=" + bound
-                + " level=" + (level == null ? "null" : level.dimension().identifier().toString());
+                + " level=" + (level == null ? "null" : level.dimension().location().toString());
     }
 
     public static EngineParticleGroup current() {
@@ -137,13 +164,13 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != boundLevel) {
             // 世界换了（切存档 / 跨维度 / 组是在 level 还是 null 的时候建的）。
-            // 放掉残留队列，然后把 boundLevel **重新绑定**到当前世界。
+            // 放掉残留清单，然后把 boundLevel **重新绑定**到当前世界。
             //
-            // 为什么不能把 current 置成 null：这个组对象已经被
-            // ParticleEngine 的 render-type → group 映射收着了，`add()` 走的是那张映射，
-            // 只要映射里还有它，就永远不会再 new 一个组出来 —— 于是 current 一直是 null，
-            // group list / countManaged / apply* 全部静默返回 0，而画面上粒子照常在转。
-            // 实测（2026-11-26）：EG 100 颗粒子在画，group diag 报 current=null。
+            // 为什么不能把 current 置成 null 了等下次重建：1.21.4 上没有
+            // ParticleGroupRegistry 那张映射替我们兜底，`current` 是唯一入口 ——
+            // 置空之后所有 `group list` / `countManaged` / `apply*` 会一路 NPE 或静默返回 0，
+            // 而画面上粒子照常在转（它们由原版 ParticleEngine 管着）。
+            // 26.x 版踩过同一个坑的另一种形态：组被映射收着、永不重建，于是 current 永远 null。
             current.particles.clear();
             boundLevel = level;
         }
@@ -182,12 +209,11 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
     /**
      * 在场颗数：只数还活着的。
      *
-     * <p>基类返回的是队列长度，而队列里的死粒子要等下一次 {@code tickParticles()}
-     * 才会被摘掉。我们有自己的一条 tick 路径（{@code ParticleRunner}），两者不同步时
-     * {@code /stats} 的 engineParticles 与 {@code group list} 会各报一个数 —— 实测
-     * 同一次请求里 size 700、按分组只数得到 100。凡是给人看的颗数都走这里。
+     * <p>死粒子要等原版下一次 {@code tickParticleList} 才会从它的队列里摘掉，而我们这份
+     * 清单从不主动摘（没有能感知原版 tick 的时机），所以一律按 {@code isAlive()} 数。
+     * 历史上这里吃过一次亏：{@code /stats} 的 engineParticles 与 {@code group list}
+     * 各报一个数（实测同一次请求里 size 700、按分组只数得到 100），凡是给人看的颗数都走这里。
      */
-    @Override
     public int size() {
         int n = 0;
         for (EngineParticle particle : this.particles) {
@@ -261,27 +287,75 @@ public class EngineParticleGroup extends ParticleGroup<EngineParticle> {
         return n;
     }
 
-    @SuppressWarnings("unchecked")
-    @Override
+    /** 把一个引擎粒子收进清单。非引擎粒子返回 false（原版粒子不归这里管）。 */
     public boolean add(Particle particle) {
-        if (particle instanceof EngineParticle) {
-            return ((Queue<EngineParticle>) this.particles).add((EngineParticle) particle);
+        if (particle instanceof EngineParticle engine) {
+            return this.particles.add(engine);
         }
         return false;
     }
 
-    @Override
-    public ParticleGroupRenderState extractRenderState(Frustum frustum, Camera camera, float partialTickTime) {
-        // 原版 QuadParticleGroup 在这里逐颗 frustum.pointInFrustum 之后调 particle.extract()。
-        // 我们保留视锥剔除（省的是顶点写入的开销），但剔除完只是把快照放进自己的缓冲区，
-        // 顶点展开推迟到 submit 里做。
+    /** 本帧是否已经画过。原版 CUSTOM 通道每颗调一次 renderCustom，而整组只该画一次。 */
+    private boolean renderedThisFrame;
+
+    /**
+     * 一帧只画一次。
+     *
+     * <p>原版 {@code renderCustomParticles} 是逐颗调 {@code renderCustom} 的，而我们的顶点
+     * 写入本来就是整批一次（排序 + 扁平化 + 写缓冲），逐颗重复做会把顶点数量乘上粒子总数。
+     *
+     * <p>帧边界由 {@code ParticleEngineMixin} 注入 {@code renderCustomParticles} 的 HEAD
+     * 调 {@link #beginFrame()} 复位 —— 那个方法每帧只被调一次，且只在 CUSTOM 队列非空时调，
+     * 语义正好。不靠时间戳：同一帧里 {@code nanoTime} 会变，而
+     * {@code Minecraft.getFrameTimeNs()} 是上一帧的耗时。
+     */
+    public void renderOnce(
+            net.minecraft.client.renderer.MultiBufferSource.BufferSource bufferSource,
+            Camera camera, float partialTickTime) {
+        if (this.renderedThisFrame) {
+            return;
+        }
+        this.renderedThisFrame = true;
+        EngineParticleRenderState state = this.extractRenderState(camera, partialTickTime);
+        net.minecraft.client.renderer.RenderType type = EngineSprite.renderType();
+        if (type == null) {
+            return;
+        }
+        com.mojang.blaze3d.vertex.VertexConsumer buffer = bufferSource.getBuffer(type);
+        state.render(buffer);
+        // 自建 RenderType 不在 BufferSource 的 fixedBuffers 里，endBatch() 不会替你收尾，
+        // 必须显式 endBatch(type)，否则顶点留在 startedBuilders 里永远不上屏。
+        bufferSource.endBatch(type);
+    }
+
+    /**
+     * 复位"本帧已画"标志。
+     *
+     * <p>由 {@code ParticleEngineMixin} 注入 {@code ParticleEngine.renderCustomParticles} 的
+     * HEAD 调用。那个方法是 private static、每帧一次、且只在 CUSTOM 队列非空时进 ——
+     * 正是我们要的帧边界。
+     */
+    public void beginFrame() {
+        this.renderedThisFrame = false;
+    }
+
+    /**
+     * 每帧把可见粒子翻译成渲染快照，返回给调用方写顶点。
+     *
+     * <p>1.21.4 没有 {@code Frustum} 可以白拿 —— {@code LevelRenderer.cullingFrustum} 是
+     * private 且没有 getter。这里改用「相机距离 + 显示距离」做粗剔除：
+     * 超出 {@code rangeFar} 的粒子本来就被 {@link EngineParticle#isSuspended()} 挡掉了，
+     * 剩下的交给 {@link EngineParticleRenderState} 的深度排序与屏幕覆盖率淡出。
+     * 代价是视锥外的粒子仍会进快照（多算几百次三角函数），收益是不用 mixin 私有字段。
+     */
+    public EngineParticleRenderState extractRenderState(Camera camera, float partialTickTime) {
         this.renderState.clear();
         if (this.particles.isEmpty()) {
             return this.renderState;
         }
         List<EngineParticle> visible = new ArrayList<>(this.particles.size());
         for (EngineParticle particle : this.particles) {
-            if (!frustum.pointInFrustum(particle.xPos(), particle.yPos(), particle.zPos())) {
+            if (!particle.isAlive()) {
                 continue;
             }
             // 显示距离挂起的不进列表：它们这一 tick 没有推进，位置停在原地，

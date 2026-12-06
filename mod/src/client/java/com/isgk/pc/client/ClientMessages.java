@@ -60,6 +60,6 @@ public final class ClientMessages {
             System.err.println(text);
             return;
         }
-        mc.gui.chatListener().handleSystemMessage(Component.literal(text), false);
+        mc.gui.getChat().addMessage(Component.literal(text));
     }
 }

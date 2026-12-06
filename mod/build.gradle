@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
     id 'maven-publish'
 }
 
@@ -15,6 +15,11 @@ base {
 loom {
     splitEnvironmentSourceSets()
 
+    // RenderType.create 与 RenderStateShard 的状态 shard 都是包私有的。
+    // 用 access widener（而不是反射）是因为它会在 remap 时一起翻译，
+    // 开发环境与生产环境名字一致；字符串反射在 remap 后必然失效。
+    accessWidenerPath = file("src/main/resources/particle-lab.accesswidener")
+
     mods {
         "particle-lab" {
             sourceSet sourceSets.main
@@ -29,8 +34,9 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
     // 表达式层要用 ASM 在运行时生成字节码（这是原版模组的核心机制，不是可选的加速）
     // fabric-loader 已经带 asm，但显式声明能让编译期也有 API 可用
@@ -47,14 +53,14 @@ dependencies {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 25
+    it.options.release = 21
     it.options.encoding = "UTF-8"
 }
 
 java {
     withSourcesJar()
-    sourceCompatibility = JavaVersion.VERSION_25
-    targetCompatibility = JavaVersion.VERSION_25
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 
 // 在配置阶段就把版本号抓成局部变量：configuration cache 不允许在任务执行期回读 project

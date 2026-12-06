@@ -78,7 +78,7 @@ public final class CommandBridgeClient {
 
         executing = true;
         try {
-            ClientCommandInternals.executeCommand(command, source, null);
+            ClientCommandInternals.executeCommand(command);
         } catch (RuntimeException e) {
             // 表达式写错之类都在指令内部处理掉了，走到这里是桥本身出了问题
             ClientMessages.error(e);

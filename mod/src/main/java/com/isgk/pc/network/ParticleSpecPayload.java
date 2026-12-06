@@ -5,7 +5,7 @@ import com.isgk.pc.particle.ParticleSpecCodec;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 一条粒子指令的同步包。
@@ -26,7 +26,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class ParticleSpecPayload implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ParticleSpecPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("particle-lab", "spec"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("particle-lab", "spec"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ParticleSpecPayload> CODEC =
             // 成员编码器：write 是实例方法，参数顺序是 (value, buf)，不是 (buf, value)。

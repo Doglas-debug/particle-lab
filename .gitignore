@@ -50,3 +50,6 @@ _research/tools/*.tiny
 
 # 游戏运行时产生的配置（Sodium 等模组按游戏 cwd 生成，不是项目产物）
 config/
+
+# Concerto 音乐模组按游戏 cwd 生成的运行时目录（与 config/ 同理，不是项目产物）
+Concerto/

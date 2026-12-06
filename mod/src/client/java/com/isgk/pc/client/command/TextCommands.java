@@ -10,7 +10,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
@@ -54,13 +54,13 @@ final class TextCommands {
         content.then(scaling.then(expression.then(dpb.then(speed.then(age.then(
                 speedExpr.then(speedStep.then(group))))))));
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(content);
-        return ClientCommands.literal("text")
-                .then(ClientCommands.argument("name", ParticleArgument.particle(this.buildContext)).then(pos));
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(content);
+        return ClientCommandManager.literal("text")
+                .then(ClientCommandManager.argument("name", ParticleArgument.particle(this.buildContext)).then(pos));
     }
 
     private <T> RequiredArgumentBuilder<FabricClientCommandSource, T> argument(String name, ArgumentType<T> type) {
-        return ClientCommands.argument(name, type).executes(this::run);
+        return ClientCommandManager.argument(name, type).executes(this::run);
     }
 
     private static DefaultedArgumentType.DoubleArg stepArg() {

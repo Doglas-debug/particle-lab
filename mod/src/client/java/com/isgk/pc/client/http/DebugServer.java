@@ -358,18 +358,20 @@ public final class DebugServer {
         CompletableFuture<byte[]> future = new CompletableFuture<>();
         Minecraft.getInstance().submit(() -> {
             try {
-                var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-                net.minecraft.client.Screenshot.takeScreenshot(target, downscale, image -> {
-                    try {
-                        Path tmp = Files.createTempFile("particle-lab-shot", ".png");
-                        image.writeToFile(tmp);
-                        image.close();
-                        future.complete(Files.readAllBytes(tmp));
-                        Files.deleteIfExists(tmp);
-                    } catch (IOException e) {
-                        future.completeExceptionally(e);
-                    }
-                });
+                var target = Minecraft.getInstance().getMainRenderTarget();
+                // 1.21.4 的 takeScreenshot 只有 (RenderTarget) 一个重载，没有 downscale 参数 ——
+                // 降采样要自己做。这里保持"拿到原图就返回"，把 downscale 留作未实现（见下方注释）。
+                try {
+                    com.mojang.blaze3d.platform.NativeImage image =
+                            net.minecraft.client.Screenshot.takeScreenshot(target);
+                    Path tmp = Files.createTempFile("particle-lab-shot", ".png");
+                    image.writeToFile(tmp);
+                    image.close();
+                    future.complete(Files.readAllBytes(tmp));
+                    Files.deleteIfExists(tmp);
+                } catch (IOException e) {
+                    future.completeExceptionally(e);
+                }
             } catch (RuntimeException e) {
                 future.completeExceptionally(e);
             }

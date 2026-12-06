@@ -1,7 +1,7 @@
 package com.isgk.pc.client.mixin;
 
 import com.isgk.pc.client.http.ChatLog;
-import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.GuiMessage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

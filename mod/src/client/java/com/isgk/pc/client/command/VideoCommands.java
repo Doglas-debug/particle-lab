@@ -13,7 +13,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
@@ -56,7 +56,7 @@ final class VideoCommands {
 
         path.then(scaling.then(xRotate.then(yRotate.then(zRotate.then(flip.then(dpb.then(speed.then(age.then(
                 speedExpr.then(speedStep.then(group)))))))))));
-        return ClientCommands.literal("video").then(named(path));
+        return ClientCommandManager.literal("video").then(named(path));
     }
 
     /** {@code video-matrix <粒子> <坐标> <路径> [scaling] <矩阵> [dpb] [speed] [age] [速度表达式] [速度步长] [组]}。 */
@@ -72,7 +72,7 @@ final class VideoCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(VideoUtil.VIDEO_DIR));
 
         path.then(scaling.then(matrix.then(dpb.then(speed.then(age.then(speedExpr.then(speedStep.then(group))))))));
-        return ClientCommands.literal("video-matrix").then(named(path));
+        return ClientCommandManager.literal("video-matrix").then(named(path));
     }
 
     /** {@code custom-video}：与 {@code video} 同参，多一个 {@code attr} 表达式控制属性。 */
@@ -91,7 +91,7 @@ final class VideoCommands {
 
         path.then(scaling.then(xRotate.then(yRotate.then(zRotate.then(flip.then(dpb.then(attr.then(
                 speedExpr.then(speedStep.then(group))))))))));
-        return ClientCommands.literal("custom-video").then(named(path));
+        return ClientCommandManager.literal("custom-video").then(named(path));
     }
 
     /** {@code custom-video-matrix}：自定义矩阵 + 属性表达式。 */
@@ -106,13 +106,13 @@ final class VideoCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(VideoUtil.VIDEO_DIR));
 
         path.then(scaling.then(matrix.then(dpb.then(attr.then(speedExpr.then(speedStep.then(group)))))));
-        return ClientCommands.literal("custom-video-matrix").then(named(path));
+        return ClientCommandManager.literal("custom-video-matrix").then(named(path));
     }
 
     // ------------------------------------------------------------------ 组装
 
     private <T> RequiredArgumentBuilder<FabricClientCommandSource, T> argument(String name, ArgumentType<T> type) {
-        return ClientCommands.argument(name, type).executes(this::run);
+        return ClientCommandManager.argument(name, type).executes(this::run);
     }
 
     private static DefaultedArgumentType.DoubleArg stepArg() {
@@ -122,8 +122,8 @@ final class VideoCommands {
     private RequiredArgumentBuilder<FabricClientCommandSource, ParticleOptions> named(
             RequiredArgumentBuilder<FabricClientCommandSource, String> path) {
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(path);
-        return ClientCommands.argument("name", ParticleArgument.particle(this.buildContext)).then(pos);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(path);
+        return ClientCommandManager.argument("name", ParticleArgument.particle(this.buildContext)).then(pos);
     }
 
     private int run(CommandContext<FabricClientCommandSource> ctx) {

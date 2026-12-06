@@ -1,14 +1,12 @@
 package com.isgk.pc.client.engine;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.particle.SingleQuadParticle;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 自研粒子自己的贴图：运行时生成一张纯白圆盘，不走方块粒子图集。
@@ -21,9 +19,9 @@ import net.minecraft.resources.Identifier;
  * 亮度交给光影的 bloom 去扩散。bloom 是加法叠加的，它产生的光晕没有暗环。
  * 原版 end_rod 用的 glitter 也是一整块 alpha=255 的实心方块，同一个道理。
  *
- * <p>{@code QuadParticleFeatureRenderer} 里绑定贴图用的是
- * {@code textureManager().getTexture(layer.textureAtlasLocation())}，
- * 所以 Layer 只要求一个注册过的 Identifier，不要求它真的是图集 —— 自建贴图因此可行。
+ * <p>1.21.4 没有 {@code SingleQuadParticle.Layer}（那是 26.x 的概念），贴图只能绑在
+ * {@code RenderType} 的 {@code TextureStateShard} 上，所以每一档剖面各建一条 RenderType，
+ * 由 {@link EnginePipeline} 负责组装状态。
  */
 public final class EngineSprite {
 
@@ -114,8 +112,11 @@ public final class EngineSprite {
             "大核心光点（核心 45%）", "小核心光点（核心 20%）", "中核心光点（核心 32%）"};
     private static final int PROFILES = 11;
 
-    private static final SingleQuadParticle.Layer[] LAYERS = new SingleQuadParticle.Layer[PROFILES];
-    /** 是否用"不写深度"的管线；默认开。 */
+    /** 每档剖面一条 RenderType，惰性创建。 */
+    private static final RenderType[] TYPES = new RenderType[PROFILES];
+    /** 每档剖面注册进 TextureManager 的贴图 id；end_rod 档借图集，这里为 null。 */
+    private static final ResourceLocation[] TEXTURES = new ResourceLocation[PROFILES];
+    /** 是否用"不写深度"的 RenderType；默认开。 */
     private static boolean noDepthEnabled = true;
     /**
      * 当前默认档：中核心（32%）。见 {@link #PROFILE_LIGHT_MEDIUM} 的推导。
@@ -125,49 +126,57 @@ public final class EngineSprite {
     private EngineSprite() {
     }
 
-    public static SingleQuadParticle.Layer layer() {
-        return layer(current);
-    }
-
-    public static SingleQuadParticle.Layer layer(int profile) {
-        int index = Math.max(0, Math.min(PROFILES - 1, profile));
-        SingleQuadParticle.Layer existing = LAYERS[index];
-        if (existing != null) {
-            return existing;
-        }
-        // end_rod 那一档不建贴图：它直接借原版粒子图集 + 原版管线，
-        // 连 Layer 都是现成的 Layer.TRANSLUCENT。
-        if (index == PROFILE_VANILLA_END_ROD) {
-            LAYERS[index] = SingleQuadParticle.Layer.TRANSLUCENT;
-            return LAYERS[index];
-        }
-        NativeImage image = buildImage(index);
-        DynamicTexture texture = new DynamicTexture(() -> "particlex engine dot " + index, image);
-        texture.upload();
-        Identifier id = Identifier.fromNamespaceAndPath("particlex", "engine_dot_" + index);
-        Minecraft.getInstance().getTextureManager().register(id, texture);
-        SingleQuadParticle.Layer created = new SingleQuadParticle.Layer(
-                true, id, pipelineForLayer(), RenderPipelines.OIT_PARTICLE);
-        LAYERS[index] = created;
-        return created;
+    /** 当前档位的 RenderType（不写深度那条优先）。 */
+    public static RenderType renderType() {
+        return renderType(current);
     }
 
     /**
-     * Layer 用的管线：默认换成"不写深度"的那条。
+     * 取某档剖面的 RenderType，惰性创建。
      *
-     * <p>原版 {@code TRANSLUCENT_PARTICLE} 是写深度的（{@code DepthStencilState.DEFAULT} 的
-     * {@code writeDepth = true}），半透明粒子的尾巴会替后面的粒子做遮挡，叠起来就是暗斑。
-     * 换成 {@code EnginePipeline.noDepthPipeline()} 之后像素只做 alpha 混合、不写深度。
-     *
-     * <p>建不出来就回落到原版 —— 宁可看到暗斑，也不能让粒子不画。
-     * 关掉开关（{@code /particlex engine nodepth 0}）也回落到原版，用来做同一帧的 A/B。
+     * <p>建不出来（反射失败 / 贴图没注册上）时返回 {@code null}，调用方回落到
+     * {@link RenderType#translucentParticle} —— 宁可看到暗斑，也不能让粒子不画。
      */
-    private static RenderPipeline pipelineForLayer() {
-        if (!noDepthEnabled) {
-            return RenderPipelines.TRANSLUCENT_PARTICLE;
+    public static RenderType renderType(int profile) {
+        int index = Math.max(0, Math.min(PROFILES - 1, profile));
+        RenderType existing = TYPES[index];
+        if (existing != null) {
+            return existing;
         }
-        RenderPipeline candidate = EnginePipeline.noDepthPipeline();
-        return candidate != null ? candidate : RenderPipelines.TRANSLUCENT_PARTICLE;
+        try {
+            textureId(index);
+            TYPES[index] = EnginePipeline.create(
+                    "particlex_engine_dot_" + index, false, !noDepthEnabled);
+        } catch (Throwable t) {
+            TYPES[index] = RenderType.translucentParticle(TextureAtlas.LOCATION_PARTICLES);
+        }
+        return TYPES[index];
+    }
+
+    /**
+     * 某档剖面的贴图 id；首次调用时生成 64×64 的白色圆盘并注册。
+     *
+     * <p>end_rod 那一档不建贴图，返回原版粒子图集的 id —— 它的 UV 由 {@link #uv(int)}
+     * 指向 {@code glitter_7} 那一小格。
+     */
+    public static ResourceLocation textureId(int profile) {
+        int index = Math.max(0, Math.min(PROFILES - 1, profile));
+        ResourceLocation existing = TEXTURES[index];
+        if (existing != null) {
+            return existing;
+        }
+        if (index == PROFILE_VANILLA_END_ROD) {
+            TEXTURES[index] = TextureAtlas.LOCATION_PARTICLES;
+            return TEXTURES[index];
+        }
+        NativeImage image = buildImage(index);
+        // 1.21.4 的 DynamicTexture 只有 (NativeImage) 与 (int,int,boolean) 两个构造器，没有带名字的。
+        DynamicTexture texture = new DynamicTexture(image);
+        texture.upload();
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("particlex", "engine_dot_" + index);
+        Minecraft.getInstance().getTextureManager().register(id, texture);
+        TEXTURES[index] = id;
+        return id;
     }
 
     /**
@@ -175,11 +184,12 @@ public final class EngineSprite {
      * 而 {@link #LAYERS} 是缓存，所以这里直接清空让下次取用时按新管线重建。
      */
     public static void setNoDepth(boolean enabled) {
-        if (noDepthEnabled == enabled && LAYERS.length > 0 && LAYERS[0] != null) {
+        if (noDepthEnabled == enabled && TYPES.length > 0 && TYPES[0] != null) {
             return;
         }
         noDepthEnabled = enabled;
-        java.util.Arrays.fill(LAYERS, null);
+        // RenderType 是不可变对象，深度写入状态编在里面，所以整批作废重建。
+        java.util.Arrays.fill(TYPES, null);
     }
 
     public static boolean noDepthEnabled() {
@@ -216,7 +226,7 @@ public final class EngineSprite {
     /**
      * 原版 end_rod 用的那一帧 {@code glitter_7}。
      *
-     * <p>26.3 的 {@code Minecraft} 没有 {@code getTextureAtlas(Identifier)}，
+     * <p>1.21.4 的 {@code Minecraft} 没有 {@code getTextureAtlas(ResourceLocation)}，
      * 只能从 TextureManager 拿到 {@link TextureAtlas} 再 {@code getSprite}。
      * 用 {@code contents() == missingSprite().contents()} 判断是否真的命中 ——
      * 名字写错时不会抛异常，只会静默返回 missing，那样画出来是紫黑格。
@@ -230,8 +240,11 @@ public final class EngineSprite {
                 .getTexture(TextureAtlas.LOCATION_PARTICLES) instanceof TextureAtlas atlas)) {
             return null;
         }
-        TextureAtlasSprite missing = atlas.missingSprite();
-        TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace("glitter_7"));
+        // 1.21.4 的 TextureAtlas 没有 missingSprite() getter（字段 private），
+        // 但缺失贴图的 id 是公开常量 —— 拿它去 getSprite 再比 contents() 等价。
+        TextureAtlasSprite missing = atlas.getSprite(
+                net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation());
+        TextureAtlasSprite candidate = atlas.getSprite(ResourceLocation.withDefaultNamespace("glitter_7"));
         if (candidate.contents() == missing.contents()) {
             return null;
         }
@@ -270,8 +283,9 @@ public final class EngineSprite {
                 float r = (float) Math.sqrt(dx * dx + dy * dy);
                 float alpha = alphaAt(profile, r);
                 int a = Math.round(Math.max(0.0f, Math.min(1.0f, alpha)) * 255.0f);
-                // RGB 全 255，所以 ABGR 与 ARGB 打包结果相同
-                image.setPixelABGR(x, y, (a << 24) | 0x00FFFFFF);
+                // 1.21.4 的 setPixelABGR 是 private，公开入口是 setPixel(ARGB)（内部转 ABGR）。
+                // RGB 全 255，所以两种打包在这张图上结果相同。
+                image.setPixel(x, y, (a << 24) | 0x00FFFFFF);
             }
         }
         return image;

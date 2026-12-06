@@ -3,7 +3,7 @@ package com.isgk.pc.network;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端发往客户端的一份「常驻租约」。
@@ -32,7 +32,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class LeasePayload implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<LeasePayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("particle-lab", "lease"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("particle-lab", "lease"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, LeasePayload> CODEC =
             StreamCodec.ofMember(LeasePayload::write, LeasePayload::new);

@@ -1,0 +1,21 @@
+accessWidener	v2	named
+
+# 引擎粒子要自己组合一条 RenderType：加法混合 + 自建贴图。
+#
+# RenderType.create 与 RenderStateShard 里那些现成的状态 shard 都是包私有的
+# （拿不到就只剩两条路：反射按字符串找 —— 但 remap 之后生产环境里名字是
+# method_xxxxx / field_xxxxx，字符串反射必然失效；或者手搓魔数 —— 一旦和
+# 原版实现漂移，表现是"深度测试静默失效"这种最难查的错）。
+# access widener 由 loom 在 remap 时一并翻译，开发环境与生产环境同名同义。
+
+accessible	method	net/minecraft/client/renderer/RenderType	create	(Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;Lcom/mojang/blaze3d/vertex/VertexFormat$Mode;ILnet/minecraft/client/renderer/RenderType$CompositeState;)Lnet/minecraft/client/renderer/RenderType$CompositeRenderType;
+
+accessible	field	net/minecraft/client/renderer/RenderStateShard	PARTICLE_SHADER	Lnet/minecraft/client/renderer/RenderStateShard$ShaderStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	ADDITIVE_TRANSPARENCY	Lnet/minecraft/client/renderer/RenderStateShard$TransparencyStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	TRANSLUCENT_TRANSPARENCY	Lnet/minecraft/client/renderer/RenderStateShard$TransparencyStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	LEQUAL_DEPTH_TEST	Lnet/minecraft/client/renderer/RenderStateShard$DepthTestStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	NO_CULL	Lnet/minecraft/client/renderer/RenderStateShard$CullStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	LIGHTMAP	Lnet/minecraft/client/renderer/RenderStateShard$LightmapStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	COLOR_WRITE	Lnet/minecraft/client/renderer/RenderStateShard$WriteMaskStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	COLOR_DEPTH_WRITE	Lnet/minecraft/client/renderer/RenderStateShard$WriteMaskStateShard;
+accessible	field	net/minecraft/client/renderer/RenderStateShard	PARTICLES_TARGET	Lnet/minecraft/client/renderer/RenderStateShard$OutputStateShard;

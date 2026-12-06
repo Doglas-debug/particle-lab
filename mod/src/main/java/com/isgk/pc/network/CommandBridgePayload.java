@@ -3,7 +3,7 @@ package com.isgk.pc.network;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端发往客户端的一条"请你在自己的指令表里执行这句"的请求。
@@ -31,7 +31,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class CommandBridgePayload implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<CommandBridgePayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("particle-lab", "bridge"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("particle-lab", "bridge"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CommandBridgePayload> CODEC =
             StreamCodec.ofMember(CommandBridgePayload::write, CommandBridgePayload::new);

@@ -191,7 +191,7 @@ public final class BenchRunner {
                 });
         // 帧采样点必须是"一帧的末尾"：END_MAIN 在整帧渲染完成后回调，
         // 此时 getFrameTimeNs() 里装的是刚刚这一帧的数字。
-        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.END_MAIN
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.END
                 .register(ctx -> onFrameEnd());
     }
 

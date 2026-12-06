@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import com.mojang.serialization.MapCodec;
 import net.minecraft.world.phys.BlockHitResult;
 
 /**
@@ -22,8 +23,15 @@ import net.minecraft.world.phys.BlockHitResult;
  * 没有实体的方块存不了任何东西。
  */
 public class ParticleBlock extends BaseEntityBlock {
+    public static final MapCodec<ParticleBlock> CODEC = simpleCodec(ParticleBlock::new);
+
     public ParticleBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return CODEC;
     }
 
     @Override

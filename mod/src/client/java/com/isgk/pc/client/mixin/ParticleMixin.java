@@ -30,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 这与模组原版（ExParticle 1.21.1 的 {@code ParticleMixin.customTick}）完全一致。
  */
 @Mixin(Particle.class)
-public abstract class ParticleMixin implements IParticle {
+public abstract class ParticleMixin implements IParticle, IColorAccess {
     @Unique
     private IExecutable exe;
     @Unique
@@ -74,24 +74,66 @@ public abstract class ParticleMixin implements IParticle {
     @Unique
     private Supplier<Vec3> bindCenter;
 
+    // 1.21.4 的 Particle 把这些字段全降成了 protected（26.x 里 x/y/z/xd/yd/zd/age 还是 public），
+    // @Shadow 的可见性必须与被 shadow 的字段一致，否则 Mixin 在 apply 阶段报
+    // "Cannot @Shadow public field ... which is protected"。
     @Shadow
-    public double x;
+    protected double x;
     @Shadow
-    public double y;
+    protected double y;
     @Shadow
-    public double z;
+    protected double z;
     @Shadow
-    public double xd;
+    protected double xd;
     @Shadow
-    public double yd;
+    protected double yd;
     @Shadow
-    public double zd;
+    protected double zd;
     @Shadow
-    public int age;
+    protected int age;
     @Shadow
     protected float gravity;
     @Shadow
     protected float friction;
+
+    // 1.21.4 与 26.3 相反：这四个颜色字段声明在 Particle 上（26.3 在 SingleQuadParticle 上），
+    // 所以 IColorAccess 由本混入实现，不再需要 SingleQuadParticleMixin 转一层。
+    @Shadow
+    protected float rCol;
+    @Shadow
+    protected float gCol;
+    @Shadow
+    protected float bCol;
+    @Shadow
+    protected float alpha;
+
+    @Override
+    public float red() {
+        return this.rCol;
+    }
+
+    @Override
+    public float green() {
+        return this.gCol;
+    }
+
+    @Override
+    public float blue() {
+        return this.bCol;
+    }
+
+    @Override
+    public float alphaValue() {
+        return this.alpha;
+    }
+
+    @Override
+    public void writeColor(float red, float green, float blue, float a) {
+        this.rCol = red;
+        this.gCol = green;
+        this.bCol = blue;
+        this.alpha = a;
+    }
 
     @Shadow
     public abstract void tick();
@@ -170,7 +212,7 @@ public abstract class ParticleMixin implements IParticle {
     }
 
     /**
-     * 表达式里的 {@code light} 是 [0,1] 的归一化亮度，原版 {@code getLightCoords} 返回的是
+     * 表达式里的 {@code light} 是 [0,1] 的归一化亮度，原版 {@code getLightColor} 返回的是
      * {@code sky << 20 | block << 4} 的打包整数。这里先量化到 8 位再存，避免同一个
      * 视觉结果因为浮点尾巴被反复触发 setCustomLight。
      */
@@ -392,7 +434,7 @@ public abstract class ParticleMixin implements IParticle {
      * 只能在取光照值时拦一道。打包格式与 {@code LevelRenderer} 一致：
      * 高 20 位是天空光，低 4 位以上是方块光。
      */
-    @Inject(method = "getLightCoords", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getLightColor", at = @At("HEAD"), cancellable = true)
     protected void onGetLightColor(float partialTick, CallbackInfoReturnable<Integer> cir) {
         double custom = this.customLight;
         if (!Double.isNaN(custom)) {

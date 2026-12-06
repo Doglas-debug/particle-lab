@@ -63,7 +63,7 @@ public final class CommandBridge {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal(NAME)
                         // 命令方块的默认权限等级是 2，与这个要求一致：红石能触发，普通玩家打不出来。
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.literal("run")
                                 .then(Commands.argument("targets", EntityArgument.players())
                                         .then(Commands.argument("command", StringArgumentType.greedyString())

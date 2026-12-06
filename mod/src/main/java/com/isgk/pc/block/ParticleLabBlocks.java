@@ -1,12 +1,13 @@
 package com.isgk.pc.block;
 
 import com.isgk.pc.network.LeasePayload;
-import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -40,7 +41,7 @@ import java.util.Set;
  * 自己过期，不会残留成看不见的常驻效果。
  */
 public final class ParticleLabBlocks {
-    public static final Identifier ID = Identifier.fromNamespaceAndPath("particle-lab", "particle_block");
+    public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("particle-lab", "particle_block");
 
     public static final ResourceKey<Block> BLOCK_KEY = ResourceKey.create(Registries.BLOCK, ID);
     public static final ResourceKey<Item> ITEM_KEY = ResourceKey.create(Registries.ITEM, ID);
@@ -57,7 +58,7 @@ public final class ParticleLabBlocks {
                     .lightLevel(state -> 14));
 
     public static final BlockEntityType<ParticleBlockEntity> PARTICLE_BLOCK_ENTITY =
-            new BlockEntityType<>(ParticleBlockEntity::new, Set.of(PARTICLE_BLOCK));
+            FabricBlockEntityTypeBuilder.create(ParticleBlockEntity::new, PARTICLE_BLOCK).build();
 
     public static final Item PARTICLE_BLOCK_ITEM = new BlockItem(PARTICLE_BLOCK, new Item.Properties().setId(ITEM_KEY));
 
@@ -73,7 +74,7 @@ public final class ParticleLabBlocks {
         Registry.register(BuiltInRegistries.ITEM, ITEM_KEY, PARTICLE_BLOCK_ITEM);
         // 放进创造模式「功能方块」页，否则生存与创造都找不到它 —— 只能靠 /give，
         // 而「放一个生成器」这个动作的门槛就在这里。
-        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 .register(output -> output.accept(PARTICLE_BLOCK_ITEM));
     }
 

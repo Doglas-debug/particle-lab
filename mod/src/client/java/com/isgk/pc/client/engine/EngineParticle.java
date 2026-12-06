@@ -8,9 +8,9 @@ import net.minecraft.client.particle.ParticleRenderType;
  * 自研引擎的粒子对象。薄而全：位置 + 朝向模式 + 自转 + 尺寸 + 颜色 + UV + 光照策略，
  * 不接表达式、不做物理 —— P2″ 要验证的是「数据能不能原样喂进原版粒子管线」。
  *
- * <p>{@code getGroup()} 返回 {@link EngineParticles#RENDER_TYPE}，这是整条链的开关：
- * {@code ParticleEngine.add} 把它丢进 {@code particlesToAdd}，下一个 tick 用
- * {@code createParticleGroup(RENDER_TYPE)} 建出 {@link EngineParticleGroup}，之后由我们自己接管。
+ * <p>{@code getRenderType()} 返回原版的 {@code ParticleRenderType.CUSTOM}，这是整条链的开关：
+ * {@code ParticleEngine.add} 把它丢进 {@code particlesToAdd}，下一个 tick 归到 CUSTOM 那个队列，
+ * 渲染时走 {@code renderCustomParticles} → 本类的 {@code renderCustom}。
  *
  * <p><b>为什么这些字段不直接加在 {@code SingleQuadParticle} 上</b>：那个类的 {@code quadSize}
  * 是单个 float、{@code FacingCameraMode} 只有两个常量、颜色与光照都有各自的写入口径。
@@ -1193,8 +1193,11 @@ public class EngineParticle extends Particle {
             // 渲染时 quad 的中心就是这个点，盒子偏心会让贴地时半个粒子埋进方块。
             net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
                     px - hw, py - hw, pz - hw, px + hw, py + hw, pz + hw);
+            // 1.21.4 的第一参是 Entity（不是 CollisionContext），且允许 null ——
+            // 字节码里 collectColliders 对 entity 有 ifnull 分支，null 时只查世界边界与方块碰撞，
+            // 正是粒子需要的语义（粒子不是实体，没有"自己撞自己"要排除）。
             net.minecraft.world.phys.Vec3 clipped = net.minecraft.world.entity.Entity.collideBoundingBox(
-                    net.minecraft.world.phys.shapes.CollisionContext.positionContext(py),
+                    null,
                     new net.minecraft.world.phys.Vec3(stepX, stepY, stepZ),
                     box, this.level, java.util.List.of());
             this.offX += clipped.x;
@@ -1274,8 +1277,9 @@ public class EngineParticle extends Particle {
         // 会把「已经站在地上」误判成「陷在里面」，于是每 tick 都被顶一下，落地后跳个不停。
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
                 px - hw, py - hw + 1.0E-4, pz - hw, px + hw, py + hw, pz + hw);
-        for (net.minecraft.world.phys.shapes.VoxelShape shape : this.level.getBlockCollisionsFromContext(
-                net.minecraft.world.phys.shapes.CollisionContext.positionContext(py), box)) {
+        // 1.21.4 没有 getBlockCollisionsFromContext(CollisionContext, AABB)，
+        // 对应的 public API 是 getBlockCollisions(Entity, AABB)，同样接受 null。
+        for (net.minecraft.world.phys.shapes.VoxelShape shape : this.level.getBlockCollisions(null, box)) {
             if (!shape.isEmpty()) {
                 return true;
             }
@@ -1773,24 +1777,75 @@ public class EngineParticle extends Particle {
         }
     }
 
+    /**
+     * 1.21.4 的渲染入口：返回原版的 {@code CUSTOM} 常量。
+     *
+     * <p>为什么是 CUSTOM 而不是自建一个 {@code ParticleRenderType}：
+     * 1.21.4 的 {@code ParticleEngine.render} 只遍历一张写死的 {@code RENDER_ORDER}
+     * （{@code List.of(TERRAIN_SHEET, PARTICLE_SHEET_OPAQUE, PARTICLE_SHEET_TRANSLUCENT)}，
+     * 不可变、没有 Fabric 的替换 mixin），自建类型进不去那张表就永远不会被画。
+     * 而 {@code CUSTOM} 在循环<b>之后</b>被单独取出来走 {@code renderCustomParticles}，
+     * 那条路是原版给"自己写顶点"留的官方口子 —— 也正是我们要的。
+     */
     @Override
-    public ParticleRenderType getGroup() {
-        return EngineParticles.RENDER_TYPE;
+    public ParticleRenderType getRenderType() {
+        return ParticleRenderType.CUSTOM;
+    }
+
+    /**
+     * {@code Particle} 的另一个抽象方法，只在非 CUSTOM 通道被调。
+     *
+     * <p>我们的 {@link #getRenderType()} 恒返回 {@code CUSTOM}，所以原版永远不会走这条路；
+     * 但抽象方法必须实现。空实现是如实表达"这条路径我们不参与"，
+     * 而不是留一个看起来能画、实际画不出来的假实现。
+     */
+    @Override
+    public void render(com.mojang.blaze3d.vertex.VertexConsumer buffer,
+                       net.minecraft.client.Camera camera, float partialTickTime) {
+        // 顶点由 renderCustom -> EngineParticleGroup.renderOnce 统一写。
+    }
+
+    /**
+     * 自绘顶点。原版 {@code renderCustomParticles} 每颗调一次，
+     * 传入的是单位 {@code PoseStack} 和一个共享的 {@code MultiBufferSource}。
+     *
+     * <p>真正的顶点由 {@link EngineParticleGroup} 的渲染状态统一写 ——
+     * 那里一次处理全组（按相机距离排序、扁平化、写缓冲），比逐颗各写一次少几十万次
+     * 虚调用。所以这里只负责"第一颗触发一次整组绘制"，其余直接返回。
+     */
+    @Override
+    public void renderCustom(com.mojang.blaze3d.vertex.PoseStack poseStack,
+                             net.minecraft.client.renderer.MultiBufferSource bufferSource,
+                             net.minecraft.client.Camera camera, float partialTickTime) {
+        // 原版 renderCustomParticles 的形参是 MultiBufferSource，但实际传进来的
+        // 一定是 BufferSource（render 里那个）—— endBatch(RenderType) 只在子类型上有。
+        if (!(bufferSource instanceof net.minecraft.client.renderer.MultiBufferSource.BufferSource bs)) {
+            return;
+        }
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group != null) {
+            // 帧标识用 "相机对象 + 当前 tick 计数" 太脆（同一帧里相机实例不变但会被重建）。
+            // 用调用栈之外的东西：ParticleEngine 每帧只把 CUSTOM 队列的同一个 Queue 实例
+            // 传给 renderCustomParticles，而这个方法对每颗粒子调一次 ——
+            // 所以拿"这一颗粒子自己"当标识没有意义，改成用队列：见 group.renderOnce 的实现，
+            // 它内部用 group 自己维护的 frameKey（由 extractRenderState 里的计数器推进）。
+            group.renderOnce(bs, camera, partialTickTime);
+        }
     }
 
     /**
      * 光照图坐标。
      *
      * <p>覆盖父类只有一个目的：让粒子能选「自发光」。原版所有 quad 粒子都必须跟着环境光照走
-     * （{@code getLightCoords} 按世界位置查光照图），所以自发光效果只能靠实体/方块模型做；
+     * （{@code getLightColor} 按世界位置查光照图），所以自发光效果只能靠实体/方块模型做；
      * 而我们在 {@code 0xF000F0} 这条路上顺手拿到了它。
      *
      * <p>注意：这是**参数级**的自发光，不影响阴影投射 —— 粒子在 Iris 的 shadow pass 里
      * 仍然按 {@code SHADOW_PARTICLES} 程序投影。要真正不投影得改 ShadowRenderer。
      */
     @Override
-    public int getLightCoords(float partialTickTime) {
-        return this.lightMode == LIGHT_FULL ? FULL_BRIGHT : super.getLightCoords(partialTickTime);
+    public int getLightColor(float partialTickTime) {
+        return this.lightMode == LIGHT_FULL ? FULL_BRIGHT : super.getLightColor(partialTickTime);
     }
 
     public int mode() {
@@ -2048,7 +2103,7 @@ public class EngineParticle extends Particle {
                 + " lifeS=" + lifeScale() + " rgb=" + renderRed() + "," + renderGreen() + "," + renderBlue()
                 + " mode=" + mode + " light=" + lightMode() + " age=" + age + " life=" + lifetime
                 + " alive=" + isAlive() + " spin=" + spinning + " orbit=" + hasOrbit()
-                + " pos=" + x + "," + y + "," + z + " grp=" + getGroup();
+                + " pos=" + x + "," + y + "," + z + " grp=" + getRenderType();
     }
 
 }

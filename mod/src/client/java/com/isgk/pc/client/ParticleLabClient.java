@@ -9,11 +9,11 @@ import com.isgk.pc.client.ui.EditorScreen;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端入口。
@@ -89,17 +89,17 @@ public final class ParticleLabClient implements ClientModInitializer {
 
         // 粒子面板（探针）：K 打开。tick 回调里查 consumeClick 而不是监听按键事件 ——
         // consumeClick 自带「按一次只算一次」的语义，自己攒状态容易在长按/窗口失焦时漏。
-        openPanelKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        openPanelKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key." + MOD_ID + ".open_panel",
-                InputConstants.Type.KEYBOARD,
+                InputConstants.Type.KEYSYM,
                 InputConstants.KEY_M,
-                KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "panel"))));
+                "key.categories." + MOD_ID));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             avoidKeyConflict(client);
             // 界面上开着别的 Screen 时不要再叠一个：原版的选择界面、聊天栏都可能在前台。
             while (openPanelKey.consumeClick()) {
-                if (client.gui.screen() == null) {
-                    client.setScreenAndShow(new EditorScreen());
+                if (client.screen == null) {
+                    client.setScreen(new EditorScreen());
                 }
             }
         });
@@ -122,14 +122,14 @@ public final class ParticleLabClient implements ClientModInitializer {
         if (keyConflictChecked || client.options == null || openPanelKey == null) { return; }
         keyConflictChecked = true;
         if (openPanelKey.isUnbound()) { return; }
-        String taken = occupying(client, KeyMappingHelper.getBoundKeyOf(openPanelKey));
+        String taken = occupying(client, KeyBindingHelper.getBoundKeyOf(openPanelKey));
         if (taken == null) { return; }
         if (!openPanelKey.isDefault()) {
             ClientMessages.warn("粒子面板的键和「" + taken + "」撞了，请到 选项 → 控制 → 粒子面板 里换一个。");
             return;
         }
         for (int code : PANEL_KEY_CANDIDATES) {
-            InputConstants.Key candidate = InputConstants.Type.KEYBOARD.getOrCreate(code);
+            InputConstants.Key candidate = InputConstants.Type.KEYSYM.getOrCreate(code);
             if (candidate.getName().equals(getBoundKeyName())) { continue; }
             if (occupying(client, candidate) == null) {
                 openPanelKey.setKey(candidate);
@@ -146,7 +146,7 @@ public final class ParticleLabClient implements ClientModInitializer {
 
     /** 当前绑定的键名，形如 {@code key.keyboard.m}。 */
     private static String getBoundKeyName() {
-        return KeyMappingHelper.getBoundKeyOf(openPanelKey).getName();
+        return KeyBindingHelper.getBoundKeyOf(openPanelKey).getName();
     }
 
     /**
@@ -158,7 +158,7 @@ public final class ParticleLabClient implements ClientModInitializer {
     private static String occupying(Minecraft client, InputConstants.Key key) {
         for (KeyMapping other : client.options.keyMappings) {
             if (other == openPanelKey || other.isUnbound()) { continue; }
-            if (other.matches(key)) {
+            if (other.matches(key.getValue(), 0)) {
                 return Component.translatable(other.getName()).getString();
             }
         }

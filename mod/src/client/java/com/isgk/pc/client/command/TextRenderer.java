@@ -5,7 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -269,7 +269,7 @@ public final class TextRenderer {
     }
 
     private static JsonObject readJson(Minecraft minecraft, String id) throws IOException {
-        Optional<Resource> resource = minecraft.getResourceManager().getResource(Identifier.parse(id));
+        Optional<Resource> resource = minecraft.getResourceManager().getResource(ResourceLocation.parse(id));
         if (resource.isEmpty()) {
             return null;
         }
@@ -280,7 +280,7 @@ public final class TextRenderer {
     }
 
     private static BufferedImage readImage(Minecraft minecraft, String id) throws IOException {
-        Optional<Resource> resource = minecraft.getResourceManager().getResource(Identifier.parse(id));
+        Optional<Resource> resource = minecraft.getResourceManager().getResource(ResourceLocation.parse(id));
         if (resource.isEmpty()) {
             return null;
         }

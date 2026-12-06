@@ -12,7 +12,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.ParticleArgument;
@@ -57,7 +57,7 @@ final class ImageCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(ImageUtil.IMAGE_DIR));
 
         path.then(scaling.then(xRotate.then(yRotate.then(zRotate.then(flip.then(dpb.then(speed.then(age.then(speedExpr.then(speedStep.then(group)))))))))));
-        return ClientCommands.literal("image").then(named(path));
+        return ClientCommandManager.literal("image").then(named(path));
     }
 
     /**
@@ -79,7 +79,7 @@ final class ImageCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(ImageUtil.IMAGE_DIR));
 
         path.then(scaling.then(matrix.then(dpb.then(speed.then(age.then(speedExpr.then(speedStep.then(group))))))));
-        return ClientCommands.literal("image-matrix").then(named(path));
+        return ClientCommandManager.literal("image-matrix").then(named(path));
     }
 
     /** {@code custom-image}：与 {@code image} 同参，多一个 {@code attr} 表达式控制属性。 */
@@ -97,7 +97,7 @@ final class ImageCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(ImageUtil.IMAGE_DIR));
 
         path.then(scaling.then(xRotate.then(yRotate.then(zRotate.then(flip.then(dpb.then(attr.then(speedExpr.then(speedStep.then(group))))))))));
-        return ClientCommands.literal("custom-image").then(named(path));
+        return ClientCommandManager.literal("custom-image").then(named(path));
     }
 
     /** {@code custom-image-matrix}：自定义矩阵 + 属性表达式。 */
@@ -112,7 +112,7 @@ final class ImageCommands {
         RequiredArgumentBuilder<FabricClientCommandSource, String> path = argument("path", FileArgumentType.file(ImageUtil.IMAGE_DIR));
 
         path.then(scaling.then(matrix.then(dpb.then(attr.then(speedExpr.then(speedStep.then(group)))))));
-        return ClientCommands.literal("custom-image-matrix").then(named(path));
+        return ClientCommandManager.literal("custom-image-matrix").then(named(path));
     }
 
     // ------------------------------------------------------------------ 组装
@@ -125,7 +125,7 @@ final class ImageCommands {
      */
     private <T> RequiredArgumentBuilder<FabricClientCommandSource, T> argument(
             String name, com.mojang.brigadier.arguments.ArgumentType<T> type) {
-        return ClientCommands.argument(name, type).executes(this::run);
+        return ClientCommandManager.argument(name, type).executes(this::run);
     }
 
     private static DefaultedArgumentType.DoubleArg stepArg() {
@@ -136,8 +136,8 @@ final class ImageCommands {
     private RequiredArgumentBuilder<FabricClientCommandSource, ParticleOptions> named(
             RequiredArgumentBuilder<FabricClientCommandSource, String> path) {
         RequiredArgumentBuilder<FabricClientCommandSource, ClientVec3Argument.Coords> pos =
-                ClientCommands.argument("pos", ClientVec3Argument.vec3()).then(path);
-        return ClientCommands.argument("name", ParticleArgument.particle(this.buildContext)).then(pos);
+                ClientCommandManager.argument("pos", ClientVec3Argument.vec3()).then(path);
+        return ClientCommandManager.argument("name", ParticleArgument.particle(this.buildContext)).then(pos);
     }
 
     private int run(CommandContext<FabricClientCommandSource> ctx) {

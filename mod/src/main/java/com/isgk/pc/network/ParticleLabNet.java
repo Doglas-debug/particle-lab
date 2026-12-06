@@ -39,20 +39,20 @@ public final class ParticleLabNet implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.serverboundPlay().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ParticleSpecPayload.TYPE, ParticleSpecPayload.CODEC);
 
         // 桥只走服务端 → 客户端这一个方向：命令方块在服务端触发，执行在客户端。
-        PayloadTypeRegistry.clientboundPlay().register(CommandBridgePayload.TYPE, CommandBridgePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(CommandBridgePayload.TYPE, CommandBridgePayload.CODEC);
         // 常驻租约：run 是一次性执行，keep 是「同一份内容只执行一次、其余时候只续期」。
-        PayloadTypeRegistry.clientboundPlay().register(LeasePayload.TYPE, LeasePayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(LeasePayload.TYPE, LeasePayload.CODEC);
         CommandBridge.register();
 
         // 粒子生成器方块：放下、右键开面板、面板参数写回方块，再由方块每 20 tick 经租约下发。
         ParticleLabBlocks.register();
-        PayloadTypeRegistry.serverboundPlay().register(SetBlockParamsPayload.TYPE, SetBlockParamsPayload.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(BlockQueryPayload.TYPE, BlockQueryPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(BlockParamsPayload.TYPE, BlockParamsPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(SetBlockParamsPayload.TYPE, SetBlockParamsPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(BlockQueryPayload.TYPE, BlockQueryPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(BlockParamsPayload.TYPE, BlockParamsPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ParticleSpecPayload.TYPE, (payload, context) -> {
             ServerPlayer sender = context.player();
@@ -70,7 +70,7 @@ public final class ParticleLabNet implements ModInitializer {
         // 面板参数写回方块：只改这一块的数据，不广播。下一 tick 方块自己就会把新租约发出去，
         // 客户端「内容变了」于是重铺 —— 不需要另开一条「重新生成」的指令。
         ServerPlayNetworking.registerGlobalReceiver(SetBlockParamsPayload.TYPE, (payload, context) -> {
-            ServerLevel level = context.player().level();
+            ServerLevel level = (ServerLevel) context.player().level();
             ServerPlayer sender = context.player();
             context.server().execute(() -> {
                 if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {
@@ -87,7 +87,7 @@ public final class ParticleLabNet implements ModInitializer {
         // 面板打开／重开时问一次参数。方块实体是服务端存档，客户端那份默认不同步，
         // 而「关掉面板再打开参数还在」正是这一条在兜底。
         ServerPlayNetworking.registerGlobalReceiver(BlockQueryPayload.TYPE, (payload, context) -> {
-            ServerLevel level = context.player().level();
+            ServerLevel level = (ServerLevel) context.player().level();
             ServerPlayer sender = context.player();
             context.server().execute(() -> {
                 if (level.getBlockEntity(payload.pos) instanceof ParticleBlockEntity entity) {

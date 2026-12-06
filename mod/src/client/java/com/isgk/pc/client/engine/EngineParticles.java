@@ -1,42 +1,46 @@
 package com.isgk.pc.client.engine;
 
-import net.fabricmc.fabric.api.client.particle.v1.ParticleGroupRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 自研粒子引擎的入口：注册一条独立的 {@link ParticleRenderType}，
- * 让 {@code ParticleEngine} 把我们的粒子交给 {@link EngineParticleGroup} 管理。
+ * 自研粒子引擎的入口。
  *
- * <p>整条链上要用的四个挂点全是公开 API ——
- * {@code ParticleGroupRegistry.register} 负责把自定义组塞进 {@code RENDER_ORDER}（Fabric 的
- * {@code ParticleEngineMixin} 已经把那个不可变 List 换成 ArrayList），
- * {@code ParticleGroup.add} 是 public 可覆盖，{@code ParticleGroupRenderState.submit}
- * 只有一个方法，{@code SubmitNodeCollector.submitQuadParticleGroup} 是原版给自己粒子
- * 留的提交口。现有的四个 mixin（Particle / ParticleGroup / SingleQuadParticle / ChatComponent）
- * 一个都不用动。
+ * <p>1.21.4 上的挂点只有两个：{@link EngineParticle#getRenderType()} 返回原版的
+ * {@code ParticleRenderType.CUSTOM}（让 {@code ParticleEngine} 把我们交给
+ * {@code renderCustomParticles}），以及 {@link EngineParticleGroup} 那份自己的清单
+ * （承载 {@code /particlex engine} 的按组查询）。
  *
- * <p><b>P2″ 相对 P2′ 的关键变化</b>：渲染不再自己写顶点（走 {@code submitCustomGeometry}），
- * 而是填 {@code QuadParticleRenderState} 交回原版管线。原因是自建管线在 Iris 光影下
- * 整条不画 —— 见 {@link EngineParticleRenderState} 的类注释。
+ * <p>26.x 需要的那几个挂点在 1.21.4 全都不存在：{@code ParticleGroupRegistry}（注册口）、
+ * {@code ParticleGroup<T>}（组基类 + 容量闸门）、{@code ParticleGroupRenderState}
+ * （渲染状态接口）、{@code SubmitNodeCollector}（两段式提交）。所以这一版是
+ * "原版管 tick 与生命周期，我们自己管顶点"的分工。
  */
 public final class EngineParticles {
 
     /**
-     * 独立的渲染类型。名字与缩写会出现在 {@code /particlex stats count} 的
-     * {@code ParticleEngine.countParticles()} 输出里（格式 "缩写+空格+数量"），
-     * 用 "EG" 是为了和原版的 SQ / T 区分开。
+     * 渲染类型：直接用原版的 {@code CUSTOM}。
+     *
+     * <p>26.x 这里是自建的一条 {@code ParticleRenderType("isgk_engine", "EG")}，靠 Fabric 的
+     * {@code ParticleGroupRegistry} 塞进 {@code RENDER_ORDER}。1.21.4 没有那个注册口，
+     * {@code RENDER_ORDER} 是写死的不可变 {@code List.of(...)} —— 自建类型进不去就永远不画。
+     * 而 {@code CUSTOM} 在原版 {@code ParticleEngine.render} 里被单独取出来走
+     * {@code renderCustomParticles}，那条路正是"自己写顶点"的官方口子。
+     *
+     * <p>副作用：{@code countParticles()} 在 1.21.4 只返回一个总数，不再按缩写分项，
+     * 所以 {@code /particlex stats count} 里看不到 "EG" 那一行了 —— 自研引擎的颗数
+     * 一律走 {@link EngineParticleGroup#size()}。
      */
-    public static final ParticleRenderType RENDER_TYPE = new ParticleRenderType("isgk_engine", "EG");
+    public static final ParticleRenderType RENDER_TYPE = ParticleRenderType.CUSTOM;
 
     /**
      * 正对相机：quad 永远面向玩家。这是原版粒子的默认观感，保留下来做基准对照。
@@ -59,8 +63,16 @@ public final class EngineParticles {
     private EngineParticles() {
     }
 
+    /**
+     * 1.21.4 里没有"把自定义组注册进 ParticleEngine"这一步 ——
+     * 组对象由我们自己持有，这里只把它建出来（顺带绑好当前世界）。
+     *
+     * <p>留着这个入口是为了不动 {@code ParticleLabClient} 的初始化顺序：
+     * 建组必须在任何 {@code engine spawn} 之前完成，否则第一批粒子的
+     * {@code EngineParticleGroup.add} 会落到 null 上。
+     */
     public static void register() {
-        ParticleGroupRegistry.register(RENDER_TYPE, EngineParticleGroup::new);
+        EngineParticleGroup.instance();
     }
 
     /**
@@ -1193,6 +1205,14 @@ public final class EngineParticles {
         } else {
             p.setUv(0.0f, 1.0f, 0.0f, 1.0f);
         }
+        // 26.x 里这步由 ParticleGroup 自动完成（ParticleEngine.add 会按 render type 找组），
+        // 1.21.4 没有那套映射，组是我们自己持有的 —— 不在这里登记，group list / 颗数 /
+        // 着色 / 清空这些按组工作的命令就全都看不见粒子。
+        EngineParticleGroup group = EngineParticleGroup.current();
+        if (group == null) {
+            group = EngineParticleGroup.instance();
+        }
+        group.add(p);
         return p;
     }
 
@@ -1937,12 +1957,14 @@ public final class EngineParticles {
             spriteKey = "(图集未就绪)";
             return null;
         }
-        TextureAtlasSprite missing = atlas.missingSprite();
+        // 见 EngineSprite.endRodSprite()：1.21.4 没有 missingSprite() getter，用公开的缺失贴图 id 代替。
+        TextureAtlasSprite missing = atlas.getSprite(
+                net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation());
         // flash 是粒子图集里唯一一张柔和的圆形光晕（32x32），最适合当通用粒子 ——
         // 其余候选都有各自的形状特征：glow 是十字、spark_0/critical_hit 是 X、generic_0 是 2x2 小方块。
         // 排在后面的只是图集换版本时的兜底。
         for (String key : SPRITE_CANDIDATES) {
-            TextureAtlasSprite candidate = atlas.getSprite(Identifier.withDefaultNamespace(key));
+            TextureAtlasSprite candidate = atlas.getSprite(ResourceLocation.withDefaultNamespace(key));
             if (candidate.contents() != missing.contents()) {
                 sprite = candidate;
                 spriteKey = "minecraft:" + key;

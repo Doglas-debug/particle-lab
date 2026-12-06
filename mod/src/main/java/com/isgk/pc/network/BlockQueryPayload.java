@@ -4,7 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端打开某个粒子生成器的面板时，问服务端要一次参数。
@@ -20,7 +20,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class BlockQueryPayload implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<BlockQueryPayload> TYPE =
-            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("particle-lab", "block_query"));
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("particle-lab", "block_query"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, BlockQueryPayload> CODEC =
             StreamCodec.ofMember(BlockQueryPayload::write, BlockQueryPayload::new);
