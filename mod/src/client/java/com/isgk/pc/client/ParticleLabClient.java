@@ -87,7 +87,7 @@ public final class ParticleLabClient implements ClientModInitializer {
         EngineParticles.register();
         BenchRunner.register();
 
-        // 粒子面板（探针）：K 打开。tick 回调里查 consumeClick 而不是监听按键事件 ——
+        // 粒子面板（探针）：M 打开。tick 回调里查 consumeClick 而不是监听按键事件 ——
         // consumeClick 自带「按一次只算一次」的语义，自己攒状态容易在长按/窗口失焦时漏。
         openPanelKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key." + MOD_ID + ".open_panel",
