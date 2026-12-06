@@ -1521,7 +1521,172 @@ public class EngineParticle extends Particle {
         this.radius4d = radius;
         this.spinning = false;
         this.hasOrbit = false;
+        this.butterfly = false;
         this.apply4d();
+    }
+
+    // ------------------------------------------------------------------ 蝴蝶
+
+    /**
+     * 蝴蝶：位置 = 「这只蝴蝶的飞行轨迹点」 + 「这颗在翅膀上的局部坐标经拍翅变换后的偏移」。
+     *
+     * <p>为什么不能套 {@link #spinning}/{@link #hasOrbit}：那两个都是刚性变换（整团绕轴转、
+     * 整团等比呼吸），而拍翅是<b>逐颗的</b>——同一只蝴蝶的每颗粒子有自己的展向坐标，
+     * 展向分量乘 cos、竖直分量乘 |w|·sin，两者相加才是翅膀。用一个刚体变换做不出来。
+     *
+     * <p>与 {@link #apply4d()} 同一个思路：存参数、每 tick 现算，不读当前位置。
+     * 这样轨迹是确定的（同样的种子每次飞一样），也不会因为表达式/力场的偏移而漂走。
+     */
+    private boolean butterfly;
+    /** 飞行区域中心。 */
+    private double bfCenterX;
+    private double bfCenterY;
+    private double bfCenterZ;
+    /** 飞行区域半尺寸（格）。竖直方向只用它的 55%，否则全幅会撞地/撞顶。 */
+    private double bfSpan;
+    /** 飞行速度倍率（时间轴缩放）。 */
+    private double bfSpeed;
+    /** 这只蝴蝶的三条 Lissajous 的相位与角频率。三者不可公约，轨迹才不闭合。 */
+    private double bfPhX;
+    private double bfPhY;
+    private double bfPhZ;
+    private double bfFreqX;
+    private double bfFreqY;
+    private double bfFreqZ;
+    /** 展向坐标 [-1,1]，带符号区分左右翅；0 是身体中线。 */
+    private double bfW;
+    /** 前后坐标（单位为「半展长」），负=头、正=尾。 */
+    private double bfV;
+    /** 这只蝴蝶的半展长（格）。 */
+    private double bfWingSpan;
+    /** 拍翅相位与角速度（弧度/tick）。 */
+    private double bfFlapPhase;
+    private double bfFlapSpeed;
+
+    /**
+     * 设成蝴蝶的一颗粒子。
+     *
+     * @param w      展向 [-1,1]，带符号区分左右翅
+     * @param v      前后（单位为半展长，负=头）
+     * @param wingSpan 半展长（格）
+     */
+    public void setButterfly(double centerX, double centerY, double centerZ,
+                             double areaSpan, double speed,
+                             double phX, double phY, double phZ,
+                             double freqX, double freqY, double freqZ,
+                             double w, double v,
+                             double wingSpan, double flapPhase, double flapSpeed) {
+        this.butterfly = true;
+        // 与另外三种位置来源互斥：留着 spinning 会让 applySpin 每 tick 覆写 base。
+        this.spinning = false;
+        this.hasOrbit = false;
+        this.shape4d = null;
+        this.bfCenterX = centerX;
+        this.bfCenterY = centerY;
+        this.bfCenterZ = centerZ;
+        this.bfSpan = areaSpan;
+        this.bfSpeed = speed;
+        this.bfPhX = phX;
+        this.bfPhY = phY;
+        this.bfPhZ = phZ;
+        this.bfFreqX = freqX;
+        this.bfFreqY = freqY;
+        this.bfFreqZ = freqZ;
+        this.bfW = w;
+        this.bfV = v;
+        this.bfWingSpan = wingSpan;
+        this.bfFlapPhase = flapPhase;
+        this.bfFlapSpeed = flapSpeed;
+        this.applyButterfly();
+    }
+
+    /** 是否蝴蝶。 */
+    public boolean isButterfly() {
+        return this.butterfly;
+    }
+
+    /** 蝴蝶的展向坐标（诊断用：`engine dump` 靠它区分左右翅）。 */
+    public double butterflyW() {
+        return this.bfW;
+    }
+
+    /**
+     * 按当前 age 把「飞行轨迹 + 拍翅」算成绝对位置写进 base。
+     *
+     * <p>三个必须遵守的点：
+     * <ol>
+     *   <li><b>轨迹用 Lissajous，不用逐帧随机</b>：随机游走会急停急转、还会撞出区域；
+     *       三条不可公约频率的正弦叠出来是「永不重复但处处平滑」，才像有目的地飞。</li>
+     *   <li><b>拍翅要同时做两件事</b>：展向乘 cos（翅膀收拢/展开）、外侧按 |w|·sin 抬高
+     *       （翼尖上抬）。只做前者是「一张纸在伸缩」，只做后者是「一条波浪线」，
+     *       两个一起才是翅膀。</li>
+     *   <li><b>翼尖滞后</b>：|w| 越大相位越晚。真实翅膀有弧度，翼尖总是比翅根慢半拍；
+     *       不滞后时翅膀是块平板，侧看就是一条直线。</li>
+     * </ol>
+     */
+    private void applyButterfly() {
+        double t = (double) this.age * this.bfSpeed;
+        double ax = t * this.bfFreqX + this.bfPhX;
+        double ay = t * this.bfFreqY + this.bfPhY;
+        double az = t * this.bfFreqZ + this.bfPhZ;
+        double px = this.bfCenterX + this.bfSpan * Math.sin(ax);
+        double py = this.bfCenterY + this.bfSpan * 0.55 * Math.sin(ay);
+        double pz = this.bfCenterZ + this.bfSpan * Math.sin(az);
+        // 解析导数当速度：差分在首帧会给 0，朝向会突然翻；而且差分要存上一 tick 的位置。
+        double vx = this.bfFreqX * Math.cos(ax);
+        double vy = this.bfFreqY * 0.55 * Math.cos(ay);
+        double vz = this.bfFreqZ * Math.cos(az);
+        double vlen = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (vlen < 1.0E-9) {
+            vx = 0.0;
+            vy = 0.0;
+            vz = -1.0;
+            vlen = 1.0;
+        }
+        double fx = vx / vlen;
+        double fy = vy / vlen;
+        double fz = vz / vlen;
+        // 侧向 = 前进 × 世界上方。叉积顺序写反只影响左右翅对调（蝴蝶左右对称看不出来），
+        // 但翼尖滞后的方向会跟着反 —— 这里按 forward×up 定，退化成竖直时换参考轴。
+        double sx = -fz;
+        double sy = 0.0;
+        double sz = fx;
+        double sl = Math.sqrt(sx * sx + sz * sz);
+        if (sl < 1.0E-6) {
+            sx = 1.0;
+            sy = 0.0;
+            sz = 0.0;
+        } else {
+            sx /= sl;
+            sz /= sl;
+        }
+        // 再正交化一次得到「机背向上」：翅膀绕前进轴转，转平面就是 (侧向, 上) 张成的。
+        double ux = sy * fz - sz * fy;
+        double uy = sz * fx - sx * fz;
+        double uz = sx * fy - sy * fx;
+        double ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+        if (ul < 1.0E-6) {
+            ux = 0.0;
+            uy = 1.0;
+            uz = 0.0;
+        } else {
+            ux /= ul;
+            uy /= ul;
+            uz /= ul;
+        }
+        // 拍翅角：0.62 ± 0.62 弧度 —— 从贴平（0°）抬到约 71°，不是上下对称的 ±71°。
+        // 真实昆虫的翅膀不会翻到身体下方，对称摆会让它看着像螺旋桨。
+        double lag = Math.abs(this.bfW) * 0.50;
+        double flap = 0.62 + 0.62 * Math.sin(this.bfFlapPhase + (double) this.age * this.bfFlapSpeed - lag);
+        double cs = Math.cos(flap);
+        double sn = Math.sin(flap);
+        double span = this.bfW * this.bfWingSpan * cs;
+        double lift = Math.abs(this.bfW) * this.bfWingSpan * sn * 0.85;
+        // 前后：翅形轮廓给的纵向偏移。翅膀绕前进轴转，纵向不受拍翅影响。
+        double fore = this.bfV * this.bfWingSpan;
+        this.baseX = px + sx * span + ux * lift + fx * fore;
+        this.baseY = py + sy * span + uy * lift + fy * fore;
+        this.baseZ = pz + sz * span + uz * lift + fz * fore;
     }
 
     /** 是否四维形体。 */
@@ -1727,6 +1892,9 @@ public class EngineParticle extends Particle {
             // set4d 已经把 spinning/hasOrbit 置 false，这里显式写出来是为了让
             // 「四维」在代码里看得见，而不是靠两个 false 隐式表达。
             this.apply4d();
+        } else if (this.butterfly) {
+            // 蝴蝶走自己的分支：位置 = 飞行轨迹 + 逐颗拍翅变换，见 applyButterfly。
+            this.applyButterfly();
         } else if (this.spinning) {
             this.spinAngle += this.spinSpeed;
             this.applySpin();
@@ -1759,6 +1927,7 @@ public class EngineParticle extends Particle {
             this.stepForces();
         }
         if (this.forceActive() || this.expression != null || this.spinning || this.hasOrbit
+                || this.butterfly
                 || this.shape4d != null || this.waveAccel != 0.0 || this.collideOn
                 || this.exprOffX != 0.0 || this.exprOffY != 0.0 || this.exprOffZ != 0.0) {
             // 有涡流时用旋转后的基准（涡流转的是基准，不是偏移，理由见 updateVortex）。

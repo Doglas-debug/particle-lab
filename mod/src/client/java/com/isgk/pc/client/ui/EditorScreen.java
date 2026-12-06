@@ -1,6 +1,7 @@
 package com.isgk.pc.client.ui;
 
 import com.isgk.pc.client.ClientMessages;
+import com.isgk.pc.client.command.ButterflySpawn;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
 import com.isgk.pc.client.engine.EngineDefaults;
@@ -246,8 +247,8 @@ public final class EditorScreen extends Screen {
     // ---------------------------------------------------------------- 造型
 
     /** 面板能铺的形状。{@code prim} 那一族用 {@link #primKind} 再选一次。 */
-    private static final String[] SHAPES = {"shell", "ring", "spiral", "nebula", "heart", "star", "prim"};
-    private static final String[] SHAPE_LABELS = {"球壳", "环带", "螺旋", "星云", "心形", "星形", "图元"};
+    private static final String[] SHAPES = {"shell", "ring", "spiral", "nebula", "heart", "star", "butterfly", "prim"};
+    private static final String[] SHAPE_LABELS = {"球壳", "环带", "螺旋", "星云", "心形", "星形", "蝴蝶", "图元"};
 
     /** 图元名，顺序与 {@code EnumArgumentType.shapeKind()} 一致。 */
     private static final String[] PRIMS = {
@@ -2996,12 +2997,20 @@ public final class EditorScreen extends Screen {
         }
 
         String shape = SHAPES[this.shapeIndex];
-        String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
         // 半径与「每颗大小」在指令里是两个东西了：radius 钉半径，形状行的 size 只管粒子大小。
         // 以前只有一个 size 同时管两件事，写进方块时只能按「半径优先」反解，于是方块跑出来的
         // 每颗都比面板预览小（400 颗时 4.3 倍），看起来就是"重铺后大小变了"。
         parts.add("radius " + trim(this.radius));
-        parts.add(head + " " + this.count + " " + trim(this.sizeScale));
+        if ("butterfly".equals(shape)) {
+            // 蝴蝶不吃「颗数」这个参数：它的两条参数是「只数」和「飞区半尺寸」。
+            // 面板那边的 count 是颗粒数（球壳是 400 颗），换算成只数才不会把 400 当成飞区。
+            // 大小同样要换算：面板滑杆的 1.5 是给大形状定的，直接喂给蝴蝶会宽到糊成光棒。
+            parts.add("butterflies " + ButterflySpawn.flocksFor(this.count)
+                    + " " + trim(this.radius) + " " + trim(ButterflySpawn.panelSize(this.sizeScale)));
+        } else {
+            String head = "prim".equals(shape) ? "prim " + PRIMS[this.primIndex] : shape;
+            parts.add(head + " " + this.count + " " + trim(this.sizeScale));
+        }
 
         return parts;
     }
@@ -3411,11 +3420,16 @@ public final class EditorScreen extends Screen {
         }
         // 面板的半径是显式给的，不再从 sizeScale 反推 —— 那边一改，形状和每颗大小会一起变。
         double radius = this.radius;
+        String shapeName = SHAPES[this.shapeIndex];
         Vec3 center;
         if (this.boundPos != null) {
             // 绑了方块：预览铺在方块上，和写进方块的指令（见 batchParts）用同一个原点。
             // 租约设的原点在它自己的作用域里已经还原了，不能再指望「上一次重铺留下的原点」。
             center = this.blockOrigin();
+        } else if ("butterfly".equals(shapeName)) {
+            // 蝴蝶不套球壳那套取景：它要飞在眼前，不能推到 2.5R 外再抬高半个半径 ——
+            // 那样一群小虫会飘在画面上半部。取景规则与指令侧同源（ButterflySpawn.flyCenter）。
+            center = ButterflySpawn.flyCenter(mc, radius);
         } else {
             center = ParticleLabCommand.panelCenter(radius);
         }
@@ -3446,6 +3460,11 @@ public final class EditorScreen extends Screen {
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
                 case "star" -> EngineParticles.spawnStar(mc.level, origin, radius, n, 5,
                         this.modeIndex, this.sizeScale, this.lightIndex, spin);
+                // 蝴蝶不吃「半径」那一套取景（中心不该被推到 2.5R 外再抬高半格），
+                // 只借面板的半径当飞区半尺寸、颗数折算成只数。
+                case "butterfly" -> ButterflySpawn.spawn(
+                        ButterflySpawn.flocksFor(n), radius,
+                        ButterflySpawn.panelSize(this.sizeScale));
                 default -> EngineParticles.spawnPrim(mc.level, origin, radius, n, PRIMS[this.primIndex],
                         this.modeIndex, this.sizeScale, this.lightIndex);
             }
