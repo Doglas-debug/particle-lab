@@ -80,28 +80,8 @@ X-w 面 ×4（444 字符）：
 /particlex parameter minecraft:end_rod ~ ~ ~ 1 1 1 1 0 0 0 0 1 "k=min(floor(t*575+0.5),575);f=min(floor(k*1.0/144),3);m=k-f*144;i=floor(m*1.0/12);j=m-i*12;u=2*(i+0.5)*1.0/12-1;v=(j+0.5)*1.0/12;s=3.2+v*2.133333;sy=1-2*(f-2*floor(f*0.5));sz=1-2*floor(f*0.5);x=u*s;y=sy*s;z=sz*s" 0.001739 -1 "ca=cos(t*0.04);sb=sin(t*0.04);g=abs(dy);w=(4/g-1)*4;px=dx/g;py=dy/g;pz=dz/g;u=px*ca-w*sb;w=px*sb+w*ca;q=4/(1+0.25*w);vx=u*q-x;vy=py*q-y;vz=pz*q-z" 1.0 g4d
 
 === B. Java 参考实现（ref/classes）与 JS 移植版逐字段比对（25 个协议字段，相对误差 1e-9） ===
-genIn (295 字符): 120 例，Java 报错 0，与 JS 不一致 0
-genOut (310 字符): 120 例，Java 报错 0，与 JS 不一致 0
-genLink (190 字符): 120 例，Java 报错 0，与 JS 不一致 0
-spIn (128 字符): 116 例，Java 报错 0，与 JS 不一致 0
-spOut (128 字符): 116 例，Java 报错 0，与 JS 不一致 0
-spLink (150 字符): 77 例，Java 报错 0，与 JS 不一致 0
-spLinkCue (213 字符): 77 例，Java 报错 0，与 JS 不一致 0
-spInCue (191 字符): 116 例，Java 报错 0，与 JS 不一致 0
-spLinkScan (256 字符): 77 例，Java 报错 0，与 JS 不一致 0
-spInBands (250 字符): 116 例，Java 报错 0，与 JS 不一致 0
-genFace (211 字符): 120 例，Java 报错 0，与 JS 不一致 0
-spFace (145 字符): 92 例，Java 报错 0，与 JS 不一致 0
-spFaceScan (251 字符): 92 例，Java 报错 0，与 JS 不一致 0
-spFaceScanW (208 字符): 92 例，Java 报错 0，与 JS 不一致 0
-genFaceIn (286 字符): 120 例，Java 报错 0，与 JS 不一致 0
-genFaceOut (316 字符): 120 例，Java 报错 0，与 JS 不一致 0
-genFaceY (211 字符): 120 例，Java 报错 0，与 JS 不一致 0
-genFaceZ (211 字符): 120 例，Java 报错 0，与 JS 不一致 0
-spFaceY (165 字符): 92 例，Java 报错 0，与 JS 不一致 0
-spFaceZ (165 字符): 92 例，Java 报错 0，与 JS 不一致 0
-spInFaceScanW (191 字符): 139 例，Java 报错 0，与 JS 不一致 0
-合计 2254 例：Java 报错 0，不一致 0
+跳过 B 段：缺少 ref\classes、ref\lib\asm.jar（编译产物，未入库）
+合计：已跳过
 
 === C. 新引擎（EngineParticle.applyExpression 语义）：cx/cy/cz = 本颗粒子出生位置，x/y/z = 相对出生位置的偏移，表达式只写速度 ===
 内立方体棱 增益 0.5: 表达式 184 字符；与目标位置最大偏差（全程）8.71e-2，30 tick 后 8.71e-2 格
@@ -152,4 +132,4 @@ X-w 面（4 个）整条指令: 444 字符（生成 211 + 速度 145；聊天栏
 Y-w 面（4 个）整条指令: 464 字符（生成 211 + 速度 165；聊天栏上限 256，超出）
 Z-w 面（4 个）整条指令: 464 字符（生成 211 + 速度 165；聊天栏上限 256，超出）
 
-=== 结论：全部通过 ===
+=== 结论：全部通过（B 段已跳过） ===

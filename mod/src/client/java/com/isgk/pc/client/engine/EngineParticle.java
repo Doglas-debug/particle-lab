@@ -1621,10 +1621,13 @@ public class EngineParticle extends Particle {
      * </ol>
      */
     private void applyButterfly() {
-        double t = (double) this.age * this.bfSpeed;
-        double ax = t * this.bfFreqX + this.bfPhX;
-        double ay = t * this.bfFreqY + this.bfPhY;
-        double az = t * this.bfFreqZ + this.bfPhZ;
+        // age 是 tick（20/秒）。少了这道换算，整条轨迹会被放大 20 倍：实测单颗 28 格/秒。
+        double sec = (double) this.age * 0.05;
+        // bfSpeed 是线速度（格/秒），除以振幅得角速度 —— 飞区拉大时线速度才不会跟着一起放大。
+        double omega = this.bfSpeed / Math.max(0.5, this.bfSpan);
+        double ax = sec * omega * this.bfFreqX + this.bfPhX;
+        double ay = sec * omega * this.bfFreqY + this.bfPhY;
+        double az = sec * omega * this.bfFreqZ + this.bfPhZ;
         double px = this.bfCenterX + this.bfSpan * Math.sin(ax);
         double py = this.bfCenterY + this.bfSpan * 0.55 * Math.sin(ay);
         double pz = this.bfCenterZ + this.bfSpan * Math.sin(az);
@@ -1673,7 +1676,8 @@ public class EngineParticle extends Particle {
         // 拍翅角：0.62 ± 0.62 弧度 —— 从贴平（0°）抬到约 71°，不是上下对称的 ±71°。
         // 真实昆虫的翅膀不会翻到身体下方，对称摆会让它看着像螺旋桨。
         double lag = Math.abs(this.bfW) * 0.50;
-        double flap = 0.62 + 0.62 * Math.sin(this.bfFlapPhase + (double) this.age * this.bfFlapSpeed - lag);
+        // 拍翅用同一个秒制时钟（bfFlapSpeed 是弧度/秒），别再用 age —— 两者量纲混用正是上面那个坑。
+        double flap = 0.62 + 0.62 * Math.sin(this.bfFlapPhase + sec * this.bfFlapSpeed - lag);
         double cs = Math.cos(flap);
         double sn = Math.sin(flap);
         double span = this.bfW * this.bfWingSpan * cs;

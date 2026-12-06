@@ -1672,10 +1672,11 @@ public final class EngineParticles {
             double fX = 0.52 + 0.46 * noise(b, 104);
             double fY = 0.31 + 0.55 * noise(b, 105);
             double fZ = 0.47 + 0.71 * noise(b, 106);
-            double speed = 0.55 + 0.75 * noise(b, 107);
+            // 线速度 1.2~2.0 格/秒。装饰用途只要求看得出在飘，太快就成了横冲的飞蛾。
+            double speed = 1.2 + 0.8 * noise(b, 107);
             // 拍翅 2.6~3.8 Hz。真实的 8~10 Hz 在 20 tick/秒下会变成抖动噪点，
             // 每几帧才动一次 —— 这里要的是「看得出在扇」，不是「接近真实」。
-            double flapSpeed = Math.PI * 2.0 * (2.6 + 1.2 * noise(b, 108)) / 20.0;
+            double flapSpeed = Math.PI * 2.0 * (2.6 + 1.2 * noise(b, 108));
             double flapPhase = noise(b, 109) * Math.PI * 2.0;
             for (int i = 0; i < PER_BUTTERFLY; i++) {
                 // 加 b*977 让每只的取点错开：同一个 i 序列铺 100 只就是 100 个一模一样的复制品。
