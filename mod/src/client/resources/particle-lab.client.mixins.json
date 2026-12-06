@@ -6,7 +6,8 @@
     "ParticleMixin",
     "ParticleEngineMixin",
     "SingleQuadParticleMixin",
-    "ChatComponentMixin"
+    "ChatComponentMixin",
+    "LevelRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

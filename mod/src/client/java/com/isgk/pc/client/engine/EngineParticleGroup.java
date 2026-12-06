@@ -298,6 +298,9 @@ public final class EngineParticleGroup {
     /** 本帧是否已经画过。原版 CUSTOM 通道每颗调一次 renderCustom，而整组只该画一次。 */
     private boolean renderedThisFrame;
 
+    /** 诊断：每 60 帧打一次「本帧提交了多少粒子/四边形」，用来区分「没提交」和「提交了没上屏」。 */
+    private static int dbgFrames;
+
     /**
      * 一帧只画一次。
      *
@@ -323,6 +326,11 @@ public final class EngineParticleGroup {
         }
         com.mojang.blaze3d.vertex.VertexConsumer buffer = bufferSource.getBuffer(type);
         state.render(buffer);
+        if (++dbgFrames % 600 == 0) {
+            org.slf4j.LoggerFactory.getLogger("particle-lab/group")
+                    .info("renderOnce particles={} quads={} type={}",
+                            this.particles.size(), state.rawCount(), type);
+        }
         // 自建 RenderType 不在 BufferSource 的 fixedBuffers 里，endBatch() 不会替你收尾，
         // 必须显式 endBatch(type)，否则顶点留在 startedBuilders 里永远不上屏。
         bufferSource.endBatch(type);

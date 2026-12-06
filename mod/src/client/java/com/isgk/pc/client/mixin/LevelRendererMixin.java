@@ -1,6 +1,7 @@
 package com.isgk.pc.client.mixin;
 
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.renderer.FogParameters;
@@ -11,6 +12,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 把粒子 pass 挪到云 pass 之后。
@@ -41,6 +44,13 @@ public abstract class LevelRendererMixin {
                                CloudStatus cloudStatus, Vec3 cameraPos, float ticks, int color, float partialTickTime) {
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger("particle-lab/level-mixin");
+
+    /** 诊断计数：每 120 次被拦下的粒子 pass 打一行。 */
+    private static int dbgDeferred;
+    private static int dbgApplied;
+    private static int dbgFlushed;
+
     /** 被推迟的粒子 pass 参数，每次 renderLevel 只会有一次。 */
     private static FrameGraphBuilder pendingBuilder;
     private static Camera pendingCamera;
@@ -56,6 +66,9 @@ public abstract class LevelRendererMixin {
         pendingCamera = camera;
         pendingPartialTick = partialTickTime;
         pendingFog = fog;
+        if (++dbgDeferred % 600 == 0) {
+            LOG.info("particles deferred {} applied {} flushed {}", dbgDeferred, dbgApplied, dbgFlushed);
+        }
     }
 
     @Redirect(method = "renderLevel",
@@ -71,6 +84,27 @@ public abstract class LevelRendererMixin {
             pendingBuilder = null;
             pendingCamera = null;
             pendingFog = null;
+            dbgApplied++;
         }
+    }
+
+    /**
+     * 云 pass 不一定每帧都被调用（云关闭、维度不同、帧图上没有云时）。没被调用时，
+     * 粒子 pass 会一直挂在 {@code pendingBuilder} 里，等于这一帧不画粒子 —— 而且
+     * 没有任何报错，看起来就是「粒子突然消失」。所以执行帧图之前兜一次底。
+     */
+    @Redirect(method = "renderLevel",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;execute(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder$Inspector;)V"))
+    private void flushPendingBeforeExecute(FrameGraphBuilder builder, GraphicsResourceAllocator allocator,
+                                           FrameGraphBuilder.Inspector inspector) {
+        if (pendingBuilder != null) {
+            this.addParticlesPass(pendingBuilder, pendingCamera, pendingPartialTick, pendingFog);
+            pendingBuilder = null;
+            pendingCamera = null;
+            pendingFog = null;
+            dbgFlushed++;
+        }
+        builder.execute(allocator, inspector);
     }
 }

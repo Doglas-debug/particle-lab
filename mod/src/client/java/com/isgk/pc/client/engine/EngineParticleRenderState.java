@@ -314,6 +314,11 @@ public class EngineParticleRenderState {
     private float basisZ;
     private int rawCount;
 
+    /** 本帧扁平化后写进缓冲的四边形数量；渲染侧用它做诊断。 */
+    public int rawCount() {
+        return this.rawCount;
+    }
+
 
     /**
      * 把这一帧可见的粒子翻译进扁平数组。
