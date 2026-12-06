@@ -11,7 +11,6 @@
   "license": "MIT",
   "environment": "*",
   "accessWidener": "particle-lab.accesswidener",
-  "accessWidener": "particle-lab.accesswidener",
   "entrypoints": {
     "main": [
       "com.isgk.pc.network.ParticleLabNet"
