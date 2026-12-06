@@ -4699,6 +4699,33 @@
    "path": [
     "particlex",
     "engine",
+    "blend"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "blend"
+   ],
+   "args": [
+    {
+     "name": "mode",
+     "type": {
+      "kind": "integer",
+      "min": 0,
+      "max": 2,
+      "def": 1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
     "nodepth"
    ],
    "args": []

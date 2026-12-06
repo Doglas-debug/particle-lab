@@ -8,6 +8,7 @@ import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
 import com.isgk.pc.client.engine.EngineParams;
 import com.isgk.pc.client.engine.EngineParticles;
+import com.isgk.pc.client.engine.EnginePipeline;
 import com.isgk.pc.client.shapes.ParameterShapes;
 import com.isgk.pc.client.engine.EngineSprite;
 import com.isgk.pc.client.engine.ShapeSketch;
@@ -1923,7 +1924,37 @@ public final class EditorScreen extends Screen {
         line(chipX, y, "九套都在自研引擎里，与「轨迹」页的老通道无关。");
         y += 12;
         line(chipX, y, "点第二颗会覆盖第一颗，不是叠一层。「重置整组状态」回到默认。");
+        y += 8;
+
+        line(chipX, y, "混合方式：决定叠在一起的粒子是相加发光还是互相压暗");
+        y += 12;
+        y = chips(chipX, y, chipW, BLEND_LABELS, EngineSprite.blend(), i -> {
+            EngineSprite.setBlend(i);
+            ClientMessages.info("粒子混合：" + EnginePipeline.blendName());
+            this.rebuildWidgets();
+        });
+        line(chipX, y, "1.21.4 没有 26.3 那套按顺序无关的透明合成（OIT），");
+        y += 12;
+        line(chipX, y, "只能靠「按 alpha 加光」近似：叠得多才亮，单颗不会自己发光。");
+        y += 12;
+
+        line(chipX, y, "深度写入：粒子在云之前画，不写深度就会被云盖住");
+        y += 12;
+        y = chips(chipX, y, chipW, DEPTH_LABELS, EngineSprite.noDepthEnabled() ? 1 : 0, i -> {
+            EngineSprite.setNoDepth(i == 1);
+            ClientMessages.info(i == 1
+                    ? "不写深度：叠起来更亮，但天空的云会盖住粒子"
+                    : "写深度：云盖不住，但密集处只剩离你最近的那一层");
+            this.rebuildWidgets();
+        });
+        line(chipX, y, "两者互斥：1.21.4 上「最亮」和「不被云遮」只能选一个。");
     }
+
+    /** 混合三档的名字，与 {@code EnginePipeline.BLEND_NAMES} 的顺序一一对应。 */
+    private static final String[] BLEND_LABELS = {"压暗", "加光", "全额加光"};
+
+    /** 深度两组：0 = 写深度（不被云遮），1 = 不写（叠加更亮但被云遮）。 */
+    private static final String[] DEPTH_LABELS = {"写深度", "不写深度"};
 
     /**
      * 在面板的预览组里跑一套配方。

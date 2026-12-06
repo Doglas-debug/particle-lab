@@ -1109,7 +1109,9 @@ class ExprParser:
 
         if recv.t == 'class':
             cls = recv.name
-            if cls == 'ClientCommands':
+            # 1.21.4 的 Fabric 把 ClientCommands 改名成 ClientCommandManager
+            # （26.3 叫 ClientCommands）。两个名字都认，才能同一份提取器跑两条线。
+            if cls in ('ClientCommands', 'ClientCommandManager'):
                 if name == 'literal':
                     return vbuilder('literal', args[0].v)
                 if name == 'argument':
@@ -1123,7 +1125,7 @@ class ExprParser:
                     if t.t != 'type':
                         raise InterpError('argument 的类型不是描述符: %r' % (t,))
                     return vbuilder('argument', args[0].v, type_=t.desc)
-                raise InterpError('ClientCommands 上不支持 .%s()' % name)
+                raise InterpError('%s 上不支持 .%s()' % (cls, name))
             if cls == 'DefaultedArgumentType.DoubleArg' and name == 'of':
                 return V('type', desc={'kind': 'double',
                                        'min': num(args[0]), 'max': num(args[1]), 'def': num(args[2])})
