@@ -866,6 +866,14 @@ public final class ParticleLabCommand {
     private static final double SPAWN_SIZE = 1.5;
     /** 六种造型共用的默认粒子大小，与 {@link #SPAWN_SIZE} 保持一致。 */
     private static final double SHAPE_SIZE = 1.5;
+
+    /**
+     * 蝴蝶的「每颗大小」默认值。
+     *
+     * <p>比别的形状小一个量级：一只蝴蝶 120 颗挤在半格展长里，用 1.5 的话颗粒自身
+     * 比翅脉还宽，加法混合会把翅膀糊成一根光棒。0.18 时相邻颗粒刚好咬合、边缘还能看出点。
+     */
+    private static final double BUTTERFLY_SIZE = 0.18;
     private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
@@ -1487,6 +1495,38 @@ public final class ParticleLabCommand {
                                                 DefaultedArgumentType.DoubleArg.get(ctx, "size", SHAPE_SIZE), 5)))
                                 .executes(ctx -> spawnShape("star",
                                         DefaultedArgumentType.IntArg.get(ctx, "count", 700), SHAPE_SIZE, 5)));
+        // 蝴蝶：参数顺序与别的形状不同 —— 第一参是「飞区半尺寸」而不是颗数。
+        // 一只蝴蝶固定 120 颗（少于 60 只剩一圈点，多于 200 加法混合糊成一团），
+        // 颗数是这个造型的内部常数，不该让人调；能调的只有「在哪片空里飞」和「每颗多大」。
+        LiteralArgumentBuilder<FabricClientCommandSource> butterfly =
+                ClientCommands.literal("butterfly")
+                        .executes(ctx -> spawnButterfly(1, 0.0, BUTTERFLY_SIZE))
+                        .then(ClientCommands.argument("span",
+                                        DefaultedArgumentType.DoubleArg.of(0.4, 32.0, 1.6))
+                                .then(ClientCommands.argument("size",
+                                                DefaultedArgumentType.DoubleArg.of(0.05, 64.0, BUTTERFLY_SIZE))
+                                        .executes(ctx -> spawnButterfly(1,
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "span", 1.6),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "size", BUTTERFLY_SIZE))))
+                                .executes(ctx -> spawnButterfly(1,
+                                        DefaultedArgumentType.DoubleArg.get(ctx, "span", 1.6), BUTTERFLY_SIZE)));
+        LiteralArgumentBuilder<FabricClientCommandSource> butterflies =
+                ClientCommands.literal("butterflies")
+                        .executes(ctx -> spawnButterfly(8, 0.0, BUTTERFLY_SIZE))
+                        .then(ClientCommands.argument("count", DefaultedArgumentType.IntArg.of(1, 400, 8))
+                                .then(ClientCommands.argument("span",
+                                                DefaultedArgumentType.DoubleArg.of(0.4, 32.0, 3.0))
+                                        .then(ClientCommands.argument("size",
+                                                        DefaultedArgumentType.DoubleArg.of(0.05, 64.0, BUTTERFLY_SIZE))
+                                                .executes(ctx -> spawnButterfly(
+                                                        DefaultedArgumentType.IntArg.get(ctx, "count", 8),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "span", 3.0),
+                                                        DefaultedArgumentType.DoubleArg.get(ctx, "size", BUTTERFLY_SIZE))))
+                                        .executes(ctx -> spawnButterfly(
+                                                DefaultedArgumentType.IntArg.get(ctx, "count", 8),
+                                                DefaultedArgumentType.DoubleArg.get(ctx, "span", 3.0), BUTTERFLY_SIZE)))
+                                .executes(ctx -> spawnButterfly(
+                                        DefaultedArgumentType.IntArg.get(ctx, "count", 8), 0.0, BUTTERFLY_SIZE)));
         LiteralArgumentBuilder<FabricClientCommandSource> lastp = ClientCommands.literal("lastp")
                 .executes(ctx -> {
                     EngineParticle p = EngineParticles.lastCreated;
@@ -1584,7 +1624,8 @@ public final class ParticleLabCommand {
                         .then(group).then(glow).then(breathe).then(look).then(sprite).then(lum).then(sort).then(maxpx).then(atten)
                         .then(trail).then(bbox)
                         .then(radius).then(shell)
-                        .then(ring).then(spiral).then(nebula).then(heart).then(star).then(lastp).then(pulse).then(pulsewave)
+                        .then(ring).then(spiral).then(nebula).then(heart).then(star)
+                        .then(butterfly).then(butterflies).then(lastp).then(pulse).then(pulsewave)
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
                         .then(life).then(rot4d).then(expr).then(nodepth).then(collide).then(prim)
@@ -1762,6 +1803,8 @@ public final class ParticleLabCommand {
             {"nebula", "nebula <count> <size>  星云（三维高斯云）"},
             {"heart", "heart <count> <size>  心形"},
             {"star", "star <count> <size>  五角星"},
+            {"butterfly", "butterfly [span] [size]  一只蝴蝶（扇翅飞行，装饰用）"},
+            {"butterflies", "butterflies [count] [span] [size]  一群蝴蝶，各自相位"},
             {"lastp", "lastp  最近一次 create() 出来的那颗的读数（排查用）"},
             {"pulse", "pulse <percent> <speed>  脉动（只推半径）"},
             {"pulsewave", "pulsewave <0|1>  脉动相位错开成波纹"},
@@ -2856,6 +2899,14 @@ public final class ParticleLabCommand {
                 + " 颗，半径 " + String.format("%.1f", radius)
                 + "，大小 x" + sizeScale + "，图集 " + EngineParticles.spriteKey());
         return spawned;
+    }
+
+    /**
+     * 蝴蝶/蝴蝶群。参数语义与别的形状不同（第一参是只数或飞区半尺寸，不是颗数），
+     * 所以不走 {@link #spawnShape} 那条 switch；具体取景与生成在 {@link ButterflySpawn}。
+     */
+    private static int spawnButterfly(int flocks, double span, double sizeScale) {
+        return ButterflySpawn.spawn(flocks, span, sizeScale);
     }
 
     private static int spawnEngine(int count, int mode, double sizeScale, int lightMode) {

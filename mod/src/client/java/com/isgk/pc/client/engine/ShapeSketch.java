@@ -93,6 +93,20 @@ public final class ShapeSketch {
                 out[1] = lp[1];
                 out[2] = 0.0;
             }
+            case "butterfly" -> {
+                // 与真正生成同一份取点：展向 [-1,1]、前后（负=头）。缩略图只要翅膀，
+                // 身体和触角在这个尺寸下只是几个杂点，会把轮廓糊掉 —— 遇到非翅膀就往后挪一颗。
+                double[] bp = new double[4];
+                for (int k = 0; k < 64; k++) {
+                    EngineParticles.butterflyPoint(i + k * 1013, n, bp);
+                    if (bp[2] < 0.5) {
+                        break;
+                    }
+                }
+                out[0] = bp[0];
+                out[1] = bp[1];
+                out[2] = 0.0;
+            }
             default -> EnginePrims.prim(prim, i, n, 1.0, 13, out);
         }
     }

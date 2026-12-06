@@ -1549,6 +1549,158 @@ public final class EngineParticles {
         return n;
     }
 
+    /** 一只蝴蝶的粒子数。低于 60 颗时翅膀只剩一圈点，高于 200 颗时加法混合糊成一个光团。 */
+    public static final int PER_BUTTERFLY = 120;
+
+    /**
+     * 蝴蝶第 {@code i} 颗的局部坐标。
+     *
+     * <p><b>不画一半再镜像</b>：扇形直接铺整只，左右由 {@code side} 取符号。镜像看着省事，
+     * 但中轴那一列会被两半各写一次、密度翻倍，翼根还会留一条接缝；而扇形本来就左右对称，
+     * 根本不需要第二个坐标系。
+     *
+     * <p>坐标以<b>半展长</b>为单位：{@code out[0]} 是展向 [-1,1]（1 = 翼尖），
+     * {@code out[1]} 是前后（负 = 头）。所以整只的外接盒是 2×1.52，喂给拍翅变换时
+     * 只要乘上实际半展长就够。
+     *
+     * <p>包私有：面板缩略图 {@link ShapeSketch} 与真正生成共用这一份取点 —— 缩略图和铺出来
+     * 不一样是最难发现的那类错（心形/星形当初就是为这个抽出来的）。
+     *
+     * @param out 至少 4 个元素：{@code [0]} 展向、{@code [1]} 前后、{@code [2]} 类别
+     *            （0 翅膀 / 1 身体 / 2 触角）、{@code [3]} 翅膀的外缘距离 [0,1]
+     */
+    static void butterflyPoint(int i, int n, double[] out) {
+        double pick = noise(i, 61);
+        if (pick < 0.78) {
+            // 翅膀：六成前翅、四成后翅，左右各一半。
+            boolean fore = noise(i, 62) < 0.60;
+            int side = noise(i, 63) < 0.5 ? -1 : 1;
+            double t = noise(i, 64);
+            // s 取 sqrt：往外缘挤，轮廓才清楚。均匀分布会在翅根堆成一团、外缘却是虚线。
+            double s = Math.sqrt(noise(i, 65));
+            double ex;
+            double ey;
+            if (fore) {
+                if (t < 0.5) {
+                    double u = t * 2.0;
+                    ex = quad(0.42, 0.86, 1.00, u);
+                    ey = quad(-0.72, -0.76, -0.42, u);
+                } else {
+                    double u = (t - 0.5) * 2.0;
+                    ex = quad(1.00, 0.92, 0.52, u);
+                    ey = quad(-0.42, 0.06, 0.20, u);
+                }
+            } else if (t < 0.55) {
+                double u = t / 0.55;
+                ex = quad(0.10, 0.66, 0.74, u);
+                ey = quad(0.10, 0.34, 0.44, u);
+            } else {
+                double u = (t - 0.55) / 0.45;
+                ex = quad(0.74, 0.66, 0.34, u);
+                ey = quad(0.44, 0.76, 0.62, u);
+            }
+            double rx = fore ? 0.12 : 0.10;
+            double ry = fore ? -0.05 : 0.12;
+            double w = rx + (ex - rx) * s + (noise(i, 66) - 0.5) * 0.035;
+            double v = ry + (ey - ry) * s + (noise(i, 67) - 0.5) * 0.035;
+            out[0] = side * w;
+            out[1] = v;
+            out[2] = 0.0;
+            out[3] = s;
+        } else if (pick < 0.90) {
+            // 身体：沿中轴一条纺锤形，中间粗、两头细。
+            double u = noise(i, 68);
+            double thick = 0.016 + 0.040 * Math.sin(Math.PI * u);
+            out[0] = (noise(i, 69) - 0.5) * 2.0 * thick;
+            out[1] = -0.52 + u * 1.04;
+            out[2] = 1.0;
+            out[3] = 0.0;
+        } else {
+            // 触角：从头部往前外分叉。
+            int side = noise(i, 70) < 0.5 ? -1 : 1;
+            double u = noise(i, 71);
+            out[0] = side * (0.02 + 0.20 * u);
+            out[1] = -0.56 - 0.34 * u;
+            out[2] = 2.0;
+            out[3] = 0.0;
+        }
+    }
+
+    /** 二次贝塞尔的一维展开。轮廓只用到它，另起一个名字是为了不和 {@link #lerp} 混。 */
+    private static double quad(double a, double b, double c, double t) {
+        double u = 1.0 - t;
+        return u * u * a + 2.0 * u * t * b + t * t * c;
+    }
+
+    /**
+     * 一只蝴蝶：在 {@code span} 格的盒子里飞，半展长 {@code wingSpan} 格。
+     */
+    public static int spawnButterfly(ClientLevel level, Vec3 center, double span, double wingSpan,
+                                     int mode, double sizeScale, int lightMode) {
+        return spawnButterflies(level, center, span, 1, wingSpan, mode, sizeScale, lightMode);
+    }
+
+    /**
+     * 一群蝴蝶：{@code flocks} 只，各自在 {@code span} 格的盒子里独立飞。
+     *
+     * <p>每只的飞行都是三条<b>不可公约频率</b>的 Lissajous 叠加 —— 永不重复，但处处平滑，
+     * 而且天然被限制在盒子里。换成逐帧随机游走会急停急转、还会撞出去，看起来像被风吹的纸片。
+     *
+     * <p>每只的相位/频率/拍翅速度都由 {@link #noise} 按只号确定，所以同一批每次生成长得一样
+     * （调参时可比），但彼此完全不同步 —— 群飞的「乱」正是靠这个来的，不是靠随机种子。
+     *
+     * @param span    飞行区域半尺寸（格），竖直方向只用它的 55%
+     * @param wingSpan 每只的半展长（格）
+     */
+    public static int spawnButterflies(ClientLevel level, Vec3 center, double span, int flocks,
+                                       double wingSpan, int mode, double sizeScale, int lightMode) {
+        // 记下这一批的生成中心：默认引力以它为心（吸向整群的飞区中心，不是某一颗）。
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
+        int n = Math.max(1, flocks);
+        double areaSpan = Math.max(0.5, span);
+        double half = Math.max(0.02, wingSpan);
+        double[] pt = new double[4];
+        int spawned = 0;
+        for (int b = 0; b < n; b++) {
+            double phX = noise(b, 101) * Math.PI * 2.0;
+            double phY = noise(b, 102) * Math.PI * 2.0;
+            double phZ = noise(b, 103) * Math.PI * 2.0;
+            // 频率各自落在 0.3~1.2 的实数区间里，彼此不可公约 —— 三条整数频率会周期闭合，
+            // 一群蝴蝶飞着飞着会整体回到出发点，那一下看得出是程序。
+            double fX = 0.52 + 0.46 * noise(b, 104);
+            double fY = 0.31 + 0.55 * noise(b, 105);
+            double fZ = 0.47 + 0.71 * noise(b, 106);
+            double speed = 0.55 + 0.75 * noise(b, 107);
+            // 拍翅 2.6~3.8 Hz。真实的 8~10 Hz 在 20 tick/秒下会变成抖动噪点，
+            // 每几帧才动一次 —— 这里要的是「看得出在扇」，不是「接近真实」。
+            double flapSpeed = Math.PI * 2.0 * (2.6 + 1.2 * noise(b, 108)) / 20.0;
+            double flapPhase = noise(b, 109) * Math.PI * 2.0;
+            for (int i = 0; i < PER_BUTTERFLY; i++) {
+                // 加 b*977 让每只的取点错开：同一个 i 序列铺 100 只就是 100 个一模一样的复制品。
+                butterflyPoint(i + b * 977, PER_BUTTERFLY, pt);
+                EngineParticle p = create(level, center.x, center.y, center.z, mode, sizeScale, lightMode, spawned);
+                int argb;
+                if (pt[2] < 0.5) {
+                    // 翅膀：越靠翼尖越暖越亮，翅根留一点暗色当阴影，轮廓才立得住。
+                    argb = warmRamp(0.24f + 0.52f * (float) pt[3], 0.94f);
+                } else if (pt[2] < 1.5) {
+                    argb = warmRamp(0.12f + 0.18f * noise(spawned, 72), 0.96f);
+                } else {
+                    argb = warmRamp(0.30f, 0.85f);
+                }
+                p.setColor(dim(argb, 0.78f + 0.44f * noise(spawned, 73)));
+                p.setButterfly(center.x, center.y, center.z, areaSpan, speed,
+                        phX, phY, phZ, fX, fY, fZ,
+                        pt[0], pt[1], half, flapPhase, flapSpeed);
+                Minecraft.getInstance().particleEngine.add(p);
+                spawned++;
+            }
+        }
+        return spawned;
+    }
+
 
     /**
      * 展示墙的一项：按名字生成一种效果，参数都调过（半径一致、亮度一致），
