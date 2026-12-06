@@ -154,6 +154,58 @@ public final class EnginePipeline {
         return noDepthFailure;
     }
 
+    /** 原版粒子图集的加光版本；初始化失败返回 {@code null}，调用方回落到原版通道。 */
+    private static RenderType vanillaAdditive;
+    private static boolean vanillaAdditiveTried;
+
+    /**
+     * 把原版粒子图集的半透明通道换成加光。
+     *
+     * <p>原版 {@code PARTICLE_SHEET_TRANSLUCENT} 用的是 {@code translucentParticle}，
+     * 也就是 alpha-over。26.x 上这一条同样被 OIT 接管过（{@code SingleQuadParticle.Layer}
+     * 的 {@code TRANSLUCENT} 带 {@code OIT_PARTICLE}），所以原版粒子在 26.x 上也是
+     * "叠得越亮"；1.21.4 没有 OIT，原版粒子只能平铺。
+     *
+     * <p>深度写入跟随原版（{@code COLOR_DEPTH_WRITE}）：原版粒子写深度，所以它们
+     * 不会被后画的东西（云、天气）盖住。这也是 {@link EngineSprite} 那条自建通道
+     * 默认写深度的同一个理由。
+     */
+    public static RenderType vanillaAdditive() {
+        if (!vanillaAdditiveTried) {
+            vanillaAdditiveTried = true;
+            try {
+                vanillaAdditive = create("particlex_vanilla_additive", true,
+                        net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_PARTICLES);
+            } catch (Throwable t) {
+                LOG.error("原版粒子加光通道初始化失败，保持原版半透明通道", t);
+                vanillaAdditive = null;
+            }
+        }
+        return vanillaAdditive;
+    }
+
+    /**
+     * 把原版粒子的半透明通道换成加光版；其余类型原样返回。
+     *
+     * <p>判定用的是 {@link net.minecraft.client.particle.ParticleRenderType} 这个常量本身，
+     * 而不是它 {@code renderType()} 返回的 {@code RenderType} 实例 ——
+     * {@code RenderType.translucentParticle(...)} 不保证每次返回同一对象，
+     * 用实例比较会在某些版本上静默失效（替换不生效但也不报错）。
+     * {@code ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT} 是 {@code static final} 单例，
+     * {@code ==} 永远可靠。
+     */
+    public static RenderType swapVanillaParticle(
+            net.minecraft.client.particle.ParticleRenderType type, RenderType original) {
+        if (blend == BLEND_ALPHA_OVER) {
+            return original;
+        }
+        if (type != net.minecraft.client.particle.ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT) {
+            return original;
+        }
+        RenderType swapped = vanillaAdditive();
+        return swapped == null ? original : swapped;
+    }
+
     /**
      * 1.21.4 里这条通道不需要"提交前确认还在缓存里"那一步。
      *
@@ -176,7 +228,10 @@ public final class EnginePipeline {
      * @param writeDepth 是否写深度；混合方式由 {@link #setBlend(int)} 决定，不从这里传
      */
     static RenderType create(String name, boolean writeDepth) throws Exception {
-        ResourceLocation texture = EngineSprite.textureId(EngineSprite.profile());
+        return create(name, writeDepth, EngineSprite.textureId(EngineSprite.profile()));
+    }
+
+    static RenderType create(String name, boolean writeDepth, ResourceLocation texture) throws Exception {
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setTextureState(new RenderStateShard.TextureStateShard(texture, TriState.DEFAULT, false))
                 .setShaderState(RenderStateShard.PARTICLE_SHADER)

@@ -117,7 +117,7 @@ public final class EngineSprite {
     /** 每档剖面注册进 TextureManager 的贴图 id；end_rod 档借图集，这里为 null。 */
     private static final ResourceLocation[] TEXTURES = new ResourceLocation[PROFILES];
     /** 是否用"不写深度"的 RenderType；默认开。 */
-    private static boolean noDepthEnabled = true;
+    private static boolean noDepthEnabled = false;
     /**
      * 当前默认档：中核心（32%）。见 {@link #PROFILE_LIGHT_MEDIUM} 的推导。
      */

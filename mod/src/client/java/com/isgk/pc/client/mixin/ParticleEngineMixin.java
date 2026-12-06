@@ -2,8 +2,12 @@ package com.isgk.pc.client.mixin;
 
 import com.isgk.pc.client.IParticle;
 import com.isgk.pc.client.engine.EngineParticleGroup;
+import com.isgk.pc.client.engine.EnginePipeline;
+import net.minecraft.client.Camera;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -58,6 +62,39 @@ public abstract class ParticleEngineMixin {
         EngineParticleGroup group = EngineParticleGroup.current();
         if (group != null) {
             group.beginFrame();
+        }
+    }
+
+    /**
+     * 原版粒子也加光。
+     *
+     * <p>{@code renderParticleType} 里只有一处 {@code bufferSource.getBuffer(type.renderType())}，
+     * 把返回的 {@code RenderType} 换成加光版即可 —— 顶点数据、着色器、贴图图集全不动，
+     * 只换混合因子。26.x 上这一步由 OIT 完成（原版 {@code PARTICLE_SHEET_TRANSLUCENT}
+     * 带 {@code OIT_PARTICLE}），1.21.4 没有 OIT，只能在这里补。
+     */
+    @Redirect(
+            method = "renderParticleType",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/client/particle/ParticleRenderType;"
+                            + "renderType()Lnet/minecraft/client/renderer/RenderType;")
+    )
+    private static RenderType redirectParticleRenderType(
+            net.minecraft.client.particle.ParticleRenderType type) {
+        return EnginePipeline.swapVanillaParticle(type, type.renderType());
+    }
+
+    /**
+     * 收尾：加光类型是我们自己建的，不在原版 {@code endBatch()} 的覆盖范围里
+     * （那只结束 {@code lastSharedType} 与 {@code fixedBuffers}），必须显式 flush，
+     * 否则整批顶点留在 builder 里不画。
+     */
+    @Inject(method = "render", at = @At("TAIL"))
+    private void onRenderTail(Camera camera, float partialTickTime,
+                              MultiBufferSource.BufferSource bufferSource, CallbackInfo ci) {
+        RenderType swapped = EnginePipeline.vanillaAdditive();
+        if (swapped != null) {
+            bufferSource.endBatch(swapped);
         }
     }
 }
