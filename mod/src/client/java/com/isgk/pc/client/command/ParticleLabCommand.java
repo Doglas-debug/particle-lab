@@ -16,6 +16,7 @@ import com.isgk.pc.client.command.arg.Color4ArgumentType;
 import com.isgk.pc.client.command.arg.DefaultedArgumentType;
 import com.isgk.pc.client.command.arg.EnumArgumentType;
 import com.isgk.pc.client.command.arg.Vec3ArgumentType;
+import com.isgk.pc.client.command.arg.WordArgumentType;
 import com.isgk.pc.expr.ExpressionUtil;
 import com.isgk.pc.particle.ParticleSpec;
 import com.isgk.pc.expr.GlobalVariableUtil;
@@ -874,6 +875,14 @@ public final class ParticleLabCommand {
      * 比翅脉还宽，加法混合会把翅膀糊成一根光棒。0.12 时相邻颗粒刚好咬合、边缘还能看出点。
      */
     private static final double BUTTERFLY_SIZE = 0.12;
+    /**
+     * 点云的「每颗大小」默认值。
+     *
+     * <p>只在文件里显式给了 size 列、或者用户手填了 size 参数时才用得上；正常情况
+     * 走 {@link CloudUtil#autoSize}，按实测点距推。
+     */
+    private static final double CLOUD_SIZE = 0.10;
+
     private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {
@@ -1541,6 +1550,9 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> image = engineMedia("image");
         LiteralArgumentBuilder<FabricClientCommandSource> imageText = engineMedia("text");
         LiteralArgumentBuilder<FabricClientCommandSource> imageVideo = engineMedia("video");
+        LiteralArgumentBuilder<FabricClientCommandSource> cloud = engineCloud();
+        LiteralArgumentBuilder<FabricClientCommandSource> clouds =
+                ClientCommandManager.literal("clouds").executes(ctx -> listClouds());
 
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
                 ClientCommandManager.literal("prim")
@@ -1635,7 +1647,7 @@ public final class ParticleLabCommand {
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
                         .then(life).then(rot4d).then(expr).then(blend).then(nodepth).then(collide).then(prim)
-                        .then(image).then(imageText).then(imageVideo)
+                        .then(image).then(imageText).then(imageVideo).then(cloud).then(clouds)
                         .then(origin).then(batch).then(probe);
         root.then(ClientCommandManager.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
         root.then(ClientCommandManager.literal("help").executes(ctx -> runEngineHelp()))
@@ -1835,6 +1847,8 @@ public final class ParticleLabCommand {
             {"collide", "collide <on>  与方块碰撞"},
             {"prim", "prim <形状> <count> <size>  线框图元：cube/tetra/torus/ball/wave/crystal/…"},
             {"image", "image <文件名> [缩放] [每格几颗]  把一张图铺成粒子（放到 particleImages 目录）"},
+            {"cloud", "cloud <文件名> [缩放] [大小]  铺点云（particleClouds 目录，每行 x y z [r g b] [size]）"},
+            {"clouds", "clouds  列出 particleClouds 目录下的点云文件"},
             {"text", "text \"文字\" [缩放] [每格几颗]  把一段字铺成粒子"},
             {"video", "video <文件名> [缩放] [每格几颗]  逐帧铺点：首帧建粒子，之后只改颜色"},
             {"origin", "origin [x y z] | clear  生成中心（默认准星前方）"},
@@ -2715,6 +2729,118 @@ public final class ParticleLabCommand {
         public java.util.Collection<String> getExamples() {
             return java.util.List.of("cat.png", "李伟华.mp4");
         }
+    }
+
+    /** 点云通道：{@code cloud [文件名] [缩放] [大小]}，文件名用 {@link WordArgumentType} 现算补全。 */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> engineCloud() {
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> sizeArg =
+                ClientCommandManager.argument("size", DefaultedArgumentType.DoubleArg.of(0.05, 64.0, CLOUD_SIZE))
+                        .executes(ctx -> spawnEngineCloud(ctx));
+        RequiredArgumentBuilder<FabricClientCommandSource, Double> scaleArg =
+                ClientCommandManager.argument("scale", DefaultedArgumentType.DoubleArg.of(0.01, 64.0, 1.0))
+                        .executes(ctx -> spawnEngineCloud(ctx))
+                        .then(sizeArg);
+        RequiredArgumentBuilder<FabricClientCommandSource, String> sourceArg =
+                ClientCommandManager.argument("path", WordArgumentType.cloudFiles())
+                        .executes(ctx -> spawnEngineCloud(ctx))
+                        .then(scaleArg);
+        return ClientCommandManager.literal("cloud")
+                .executes(ctx -> {
+                    ClientMessages.warn("用法：engine cloud <文件名> [缩放] [大小]，点云放 "
+                            + CloudUtil.CLOUD_DIR.getPath() + " 下。");
+                    return 0;
+                })
+                .then(sourceArg);
+    }
+
+    /** {@code engine clouds}：列出目录里有什么，省得开资源管理器。 */
+    private static int listClouds() {
+        String[] names = CloudUtil.getClouds();
+        if (names.length == 0) {
+            ClientMessages.warn("点云目录是空的：" + CloudUtil.CLOUD_DIR.getPath()
+                    + "（每行一个点：x y z [r g b] [size] [alpha]）");
+            return 0;
+        }
+        java.util.Arrays.sort(names);
+        ClientMessages.info("点云目录 " + CloudUtil.CLOUD_DIR.getPath() + "：");
+        for (String name : names) {
+            ClientMessages.info("  " + name);
+        }
+        return names.length;
+    }
+
+    /**
+     * {@code engine cloud}：把一个点云文件铺成引擎粒子。
+     *
+     * <p>取景不用 {@link #spawnCenter} 那套 2.5R —— 点云可能又高又窄（一栋楼），
+     * 按水平半尺寸算距离会站得太近，整片糊在屏幕上。这里按外接球的半径估：
+     * 距离 = 2.2R + 2，再抬 R×0.4，让底面大致落在视线中间偏下。
+     */
+    private static int spawnEngineCloud(CommandContext<FabricClientCommandSource> ctx) {
+        String path = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "path");
+        double scale = DefaultedArgumentType.DoubleArg.get(ctx, "scale", 1.0);
+        // 不给 size 就按点距自动定：点云密疏由文件决定，写死一个值必然一半场景对不上
+        double askedSize = DefaultedArgumentType.DoubleArg.get(ctx, "size", Double.NaN);
+        if (path == null || path.isEmpty()) {
+            ClientMessages.warn("要给个点云文件名。engine cloud <文件名>。");
+            return 0;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            ClientMessages.warn("不在世界里，没法生成。");
+            return 0;
+        }
+        CloudUtil.Cloud cloud;
+        try {
+            cloud = CloudUtil.read(path);
+        } catch (IOException e) {
+            ClientMessages.warn(e.getMessage());
+            return 0;
+        }
+        if (cloud.count <= 0) {
+            ClientMessages.warn(path + " 里一个点都没有。");
+            return 0;
+        }
+        double radius = cloud.radius() * scale;
+        double sizeScale = Double.isNaN(askedSize) ? CloudUtil.autoSize(cloud) * scale : askedSize;
+        Vec3 center = cloudCenter(mc, radius);
+        int spawned = EngineParticles.spawnCloud(mc.level, center, cloud, scale, ParticleCap.get(),
+                EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL);
+        if (spawned == 0) {
+            ClientMessages.warn(path + " 没铺出任何粒子。");
+            return 0;
+        }
+        ClientMessages.info("自研引擎：" + path + " " + cloud.count + " 个点 → " + spawned + " 颗"
+                + centerNote(mc, center)
+                + String.format("，外接 %.1f×%.1f×%.1f 格", cloud.width() * scale,
+                cloud.height() * scale, cloud.depth() * scale)
+                + String.format("，点距约 %.3f 格", cloud.spacing() * scale)
+                + "，大小 x" + String.format("%.3f", sizeScale)
+                + (Double.isNaN(askedSize) ? "（按点距自动）" : "")
+                + "，图集 " + EngineParticles.spriteKey());
+        int cap = ParticleCap.get();
+        if (spawned >= cap) {
+            ClientMessages.warn("已经到每组 " + cap + " 颗上限，剩下的点没有铺。"
+                    + "用 `particlex cap` 抬上限，或先给文件做抽稀。");
+        } else if (cloud.count > spawned) {
+            ClientMessages.warn("还有 " + (cloud.count - spawned) + " 个点没铺（受每组上限限制）。");
+        }
+        return spawned;
+    }
+
+    /** 点云的取景：按外接球半径退到 2.2R + 2 格，抬 R×0.4。 */
+    private static Vec3 cloudCenter(Minecraft mc, double radius) {
+        Vec3 origin = originNow();
+        if (origin != null) {
+            // 有点云自己的底面：Y 往上抬一点，免得半个模型埋进地里
+            return origin.add(0.0, radius * 0.4, 0.0);
+        }
+        mc.player.setXRot(0.0f);
+        mc.player.setOldPosAndRot();
+        double distance = radius * 2.2 + 2.0;
+        return mc.player.getEyePosition()
+                .add(mc.player.getLookAngle().scale(distance))
+                .add(0.0, radius * 0.4, 0.0);
     }
 
     /** 三种媒体点阵的用法提示：目录不同、文字要引号，共用一个分支会误导。 */

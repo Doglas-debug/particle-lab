@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
+import com.isgk.pc.client.command.CloudUtil;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -1889,6 +1891,44 @@ public final class EngineParticles {
      * <p>视频逐帧改色要用句柄：{@code setColor} 改的是已有粒子，重铺一遍等于每帧新建一批 ——
      * 24fps 下粒子数会以万为单位往上叠。所以这里多开一个出口，铺点逻辑本身不复制第二份。
      */
+    /**
+     * 把一个点云铺成引擎粒子（{@code engine cloud}）。
+     *
+     * <p>与 {@link #spawnImage} 同源：都走 {@link #create}，所以分组、显示距离、亮度、
+     * 表达式、力场默认值全部继承。区别是坐标由文件给，不用先铺到平面上再立起来。
+     *
+     * <p>自转速度给 0：点云摆的是静止结构，转起来就不是那栋楼了。要动靠 {@code expr}
+     * 或力场，和图片那条路一致。
+     */
+    public static int spawnCloud(ClientLevel level, Vec3 center, CloudUtil.Cloud cloud,
+                                 double scale, int maxCount, int mode, double sizeScale, int lightMode) {
+        if (cloud == null || cloud.count <= 0) {
+            return 0;
+        }
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
+        double offsetX = cloud.centerX();
+        double offsetZ = cloud.centerZ();
+        double offsetY = cloud.minY();
+        int n = 0;
+        int limit = Math.min(maxCount, cloud.count);
+        for (int i = 0; i < limit; i++) {
+            double wx = center.x + (cloud.x[i] - offsetX) * scale;
+            double wy = center.y + (cloud.y[i] - offsetY) * scale;
+            double wz = center.z + (cloud.z[i] - offsetZ) * scale;
+            EngineParticle p = create(level, wx, wy, wz, mode, sizeScale, lightMode, n);
+            p.setSize(0.062f * (float) sizeScale * cloud.size[i]);
+            p.setColor(cloud.argb[i]);
+            double rr = Math.hypot(wx - center.x, wz - center.z);
+            double angle = Math.atan2(wz - center.z, wx - center.x);
+            p.setSpin(center.x, center.y, center.z, rr, angle, 0.0, wy - center.y);
+            Minecraft.getInstance().particleEngine.add(p);
+            n++;
+        }
+        return n;
+    }
+
     public static int spawnImageCollect(ClientLevel level, Vec3 center, java.awt.image.BufferedImage image,
                                         double spacing, int maxCount, int mode, double sizeScale, int lightMode,
                                         double rotateDeg, int flip, java.util.List<EngineParticle> sink) {

@@ -391,6 +391,9 @@ TYPE_FACTORIES = {
     ('StringArgumentType', 'word'): 'word',
     # 自定义 AnyWord：非 ASCII 文件名（中文）也能解析，语义与 word 相同（不吞空格）
     ('AnyWord', 'create'): 'word',
+    # 自定义 WordArgumentType：engine cloud 的文件名，不吞空格，语义同 word
+    ('WordArgumentType', 'word'): 'word',
+    ('WordArgumentType', 'cloudFiles'): 'word',
     # greedyString 吃剩下一整段、不带引号（engine expr 就是它），与 string 不是一回事
     ('StringArgumentType', 'greedyString'): 'greedy',
     ('ClientVec3Argument', 'vec3'): 'vec3',

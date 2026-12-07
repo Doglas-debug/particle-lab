@@ -5195,6 +5195,58 @@
    "path": [
     "particlex",
     "engine",
+    "cloud"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "cloud"
+   ],
+   "args": [
+    {
+     "name": "path",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    },
+    {
+     "name": "scale",
+     "type": {
+      "kind": "double",
+      "min": 0.01,
+      "max": 64.0,
+      "def": 1.0
+     },
+     "executes": true
+    },
+    {
+     "name": "size",
+     "type": {
+      "kind": "double",
+      "min": 0.05,
+      "max": 64.0,
+      "def": 0.1
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "clouds"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
     "origin"
    ],
    "args": []
