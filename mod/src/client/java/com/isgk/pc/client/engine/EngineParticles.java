@@ -1712,6 +1712,14 @@ public final class EngineParticles {
                     argb = warmRamp(0.30f, 0.85f);
                 }
                 p.setColor(dim(argb, 0.78f + 0.44f * noise(spawned, 73)));
+                // 亮度增益逐颗抬：warmRamp 末尾按 targetLuminance 归一化，颜色本身已经封顶，
+                // 想在暗处也读成"在发光的虫"只能靠 colorGain 把通道顶到 1 以上。
+                // 范围压在 1.3~1.6：再高就整只泛白，翅脉的暖色会被洗掉。
+                p.setColorGain(1.30f + 0.30f * noise(spawned, 74));
+                // 蝴蝶单独开三层光晕：核心小而实撑住 bloom，外两层大而淡把边界化开。
+                // 全局 glowLayers 是给整场粒子用的，装饰蝴蝶不该为了自己把它调高，
+                // 所以这层覆盖跟着粒子走（其余造型维持全局值）。
+                p.setGlowBoost(3);
                 p.setButterfly(center.x, center.y, center.z, areaSpan, speed,
                         phX, phY, phZ, fX, fY, fZ,
                         pt[0], pt[1], half, flapPhase, flapSpeed);

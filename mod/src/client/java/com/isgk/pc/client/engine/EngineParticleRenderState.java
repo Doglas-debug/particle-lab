@@ -445,7 +445,10 @@ public class EngineParticleRenderState {
         float coverFade = cover <= coverFadeStart ? 1.0f
                 : Math.max(0.0f, 1.0f - (cover - coverFadeStart) / (coverFadeEnd - coverFadeStart));
         a *= coverFade;
-        if (glowLayers >= 3) {
+        // 逐颗覆盖优先于全局：蝴蝶是塞在别的效果中间的小装饰，为它把整场提成三层，
+        // 会连旁边那些本来就该是"实心点"的造型一起糊掉。
+        int layers = p.glowBoost() > 0 ? p.glowBoost() : glowLayers;
+        if (layers >= 3) {
             // 三层的意思不是"叠亮度"，是拆开一件东西的两个职责：
             // 核心负责「亮」（小而实，撑住 bloom 需要的亮源尺寸），
             // 外两层负责「透」（大而极淡，背景能透过来，边界是渐隐的不是一圈硬边）。
