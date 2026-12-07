@@ -17,6 +17,16 @@ import net.minecraft.world.phys.Vec3;
 public final class ButterflySpawn {
 
     /**
+     * 面板切到「蝴蝶」时给「半径」滑杆的初值。
+     *
+     * <p>那根滑杆的默认值是 12 格 —— 给球壳那种十几米宽的几何体定的。蝴蝶一只只有半格展长，
+     * 12 格的飞区等于「三只蝴蝶撒在 24 格见方的操场上」，和指令里 {@code engine butterfly}
+     * 敲出来的东西完全不是一回事。3.0 格对应面板默认 400 颗折出的 3 只，和
+     * {@code engine butterflies 3} 的自动飞区（约 2.55 格）是同一个量级。
+     */
+    public static final double DEFAULT_PANEL_RADIUS = 3.0;
+
+    /**
      * 面板「粒子大小」滑杆到蝴蝶颗粒大小的换算。
      *
      * <p>共用的滑杆量程是给球壳那种几十格的大形状定的（默认 1.5）。蝴蝶只有一格多点，

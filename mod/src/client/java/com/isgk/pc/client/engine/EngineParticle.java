@@ -1692,9 +1692,16 @@ public class EngineParticle extends Particle {
         // 收平、整只顺着速度滑过去，高点时连着扇。每只的包络相位取自 bfPhX，所以一群里
         // 有的在扇、有的在滑，不会整群同时停。
         double glide = 0.675 + 0.325 * Math.sin(sec * this.bfFlapSpeed * 0.18 + this.bfPhX);
-        double beat = this.bfFlapPhase + sec * this.bfFlapSpeed * (1.0 + 0.42 * climb) - lag;
-        double wave = Math.sin(beat) + 0.18 * Math.sin(2.0 * beat);
-        double flap = 0.60 + (0.44 + 0.16 * climb) * glide * wave;
+        // 频率调制必须进「有界项」。上一版写成 sec*(1.0+0.42*climb)，而 climb 自己随时间变，
+        // d(beat)/dt 就不再是常数：实测瞬时频率会在 0.2 Hz 与 43 Hz 之间漂，中途还会倒着扇，
+        // 看起来就是翅膀在抽。∫cos(ay)dt = sin(ay)/(omega*fy) 是有界的，用它做相位补偿，
+        // 节拍就稳在 bfFlapSpeed 附近（同样的取点实测 3.1~3.3 Hz 不变）。
+        double climbPhase = Math.sin(ay) / Math.max(1.0E-6, omega * this.bfFreqY);
+        double beat = this.bfFlapPhase + this.bfFlapSpeed * (sec + 0.42 * climbPhase) - lag;
+        // 二次谐波只留一点点：它让下拍快、上抬慢，但给多了波形会出现尖顶，19 帧一个周期时
+        // 尖顶就是肉眼看到的「一抽一抽」。
+        double wave = Math.sin(beat) + 0.10 * Math.sin(2.0 * beat);
+        double flap = 0.62 + (0.40 + 0.14 * climb) * glide * wave;
         double cs = Math.cos(flap);
         double sn = Math.sin(flap);
         double span = this.bfW * this.bfWingSpan * cs;
