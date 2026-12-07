@@ -870,10 +870,10 @@ public final class ParticleLabCommand {
     /**
      * 蝴蝶的「每颗大小」默认值。
      *
-     * <p>比别的形状小一个量级：一只蝴蝶 120 颗挤在半格展长里，用 1.5 的话颗粒自身
-     * 比翅脉还宽，加法混合会把翅膀糊成一根光棒。0.18 时相邻颗粒刚好咬合、边缘还能看出点。
+     * <p>比别的形状小一个量级：一只蝴蝶 120 颗挤在不到半格展长里，用 1.5 的话颗粒自身
+     * 比翅脉还宽，加法混合会把翅膀糊成一根光棒。0.12 时相邻颗粒刚好咬合、边缘还能看出点。
      */
-    private static final double BUTTERFLY_SIZE = 0.18;
+    private static final double BUTTERFLY_SIZE = 0.12;
     private static final int SPAWN_LIGHT = EngineParticle.LIGHT_FULL;
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> engine() {

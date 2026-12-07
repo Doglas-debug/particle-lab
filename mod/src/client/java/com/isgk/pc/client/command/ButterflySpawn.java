@@ -20,17 +20,17 @@ public final class ButterflySpawn {
      * 面板「粒子大小」滑杆到蝴蝶颗粒大小的换算。
      *
      * <p>共用的滑杆量程是给球壳那种几十格的大形状定的（默认 1.5）。蝴蝶只有一格多点，
-     * 同一根滑杆原样传进来，单颗会有翅长的三分之一宽，120 颗糊成一根光棒。乘 0.12
-     * 让面板默认值 1.5 正好落在指令默认的 0.18 上 —— 从面板铺和从指令敲，出的是同一个东西。
+     * 同一根滑杆原样传进来，单颗会有翅长的三分之一宽，120 颗糊成一根光棒。乘 0.08
+     * 让面板默认值 1.5 落在指令默认的 0.12 上 —— 从面板铺和从指令敲，出的是同一个东西。
      */
     public static double panelSize(double sizeScale) {
-        return sizeScale * 0.12;
+        return sizeScale * 0.08;
     }
 
     /** 一只蝴蝶的半展长（格），随飞区大小一起长，否则大飞区里的蝴蝶会小成一个点。 */
     public static double wingSpan(double span) {
-        double v = span * 0.12 + 0.10;
-        return Math.max(0.30, Math.min(2.50, v));
+        double v = span * 0.085 + 0.07;
+        return Math.max(0.20, Math.min(1.60, v));
     }
 
     /**

@@ -1673,20 +1673,41 @@ public class EngineParticle extends Particle {
             uy /= ul;
             uz /= ul;
         }
-        // 拍翅角：0.62 ± 0.62 弧度 —— 从贴平（0°）抬到约 71°，不是上下对称的 ±71°。
-        // 真实昆虫的翅膀不会翻到身体下方，对称摆会让它看着像螺旋桨。
+        // 爬升相位：ay 的余弦就是这一只在飞区里的升降方向（+1 正在爬、-1 正在落）。
+        // 拍翅的节奏与幅度都跟着它走 —— 上爬时扇得更快更大，下落时收力滑翔。
+        // 少了这一层，每只蝴蝶一辈子只有一个节拍，看着像上发条的玩具。
+        double climb = Math.cos(ay);
+        // 拍翅角：0.60 ± (0.44+0.16·climb) 弧度 —— 从贴平（0°）抬到约 58°~72°，
+        // 不是上下对称的 ±71°。真实昆虫的翅膀不会翻到身体下方，对称摆会让它看着像螺旋桨。
         double lag = Math.abs(this.bfW) * 0.50;
         // 拍翅用同一个秒制时钟（bfFlapSpeed 是弧度/秒），别再用 age —— 两者量纲混用正是上面那个坑。
-        double flap = 0.62 + 0.62 * Math.sin(this.bfFlapPhase + sec * this.bfFlapSpeed - lag);
+        // 再叠一个二次谐波把波形压得不对称：下拍快、上抬慢，节拍才不像节拍器。
+        //
+        // 光有谐波还不够："匀速摆"和"扇几下再滑一段"是两种完全不同的读感，前者像上了发条。
+        // 这里用一个慢包络（周期的 5.5 倍）把振幅压成 0.35~1.0 起伏 —— 包络低谷时翅膀几乎
+        // 收平、整只顺着速度滑过去，高点时连着扇。每只的包络相位取自 bfPhX，所以一群里
+        // 有的在扇、有的在滑，不会整群同时停。
+        double glide = 0.675 + 0.325 * Math.sin(sec * this.bfFlapSpeed * 0.18 + this.bfPhX);
+        double beat = this.bfFlapPhase + sec * this.bfFlapSpeed * (1.0 + 0.42 * climb) - lag;
+        double wave = Math.sin(beat) + 0.18 * Math.sin(2.0 * beat);
+        double flap = 0.60 + (0.44 + 0.16 * climb) * glide * wave;
         double cs = Math.cos(flap);
         double sn = Math.sin(flap);
         double span = this.bfW * this.bfWingSpan * cs;
         double lift = Math.abs(this.bfW) * this.bfWingSpan * sn * 0.85;
         // 前后：翅形轮廓给的纵向偏移。翅膀绕前进轴转，纵向不受拍翅影响。
-        double fore = this.bfV * this.bfWingSpan;
-        this.baseX = px + sx * span + ux * lift + fx * fore;
-        this.baseY = py + sy * span + uy * lift + fy * fore;
-        this.baseZ = pz + sz * span + uz * lift + fz * fore;
+        // bfV 的负值代表头，而 f 是前进方向 —— 少了这个负号，整只会尾朝前飞。
+        double fore = -this.bfV * this.bfWingSpan;
+        // 身体俯仰：爬升时抬头、下滑时低头。永远水平的蝴蝶像一张漂着的纸片，
+        // 有了俯仰才读得出「它在往那边去」。
+        double pitch = 0.30 * climb;
+        double cp = Math.cos(pitch);
+        double sp = Math.sin(pitch);
+        double foreF = fore * cp;
+        double foreU = fore * sp;
+        this.baseX = px + sx * span + ux * (lift + foreU) + fx * foreF;
+        this.baseY = py + sy * span + uy * (lift + foreU) + fy * foreF;
+        this.baseZ = pz + sz * span + uz * (lift + foreU) + fz * foreF;
     }
 
     /** 是否四维形体。 */
@@ -2104,6 +2125,24 @@ public class EngineParticle extends Particle {
 
     public float colorGain() {
         return this.colorGain;
+    }
+
+    /**
+     * 这颗自己的光晕层数覆盖：0 = 跟随全局 {@code engine glow}，1..3 = 按自己来。
+     *
+     * <p>为什么需要逐颗的：全局 {@code glow} 是整场粒子共用的一个开关，调它就是改整场。
+     * 蝴蝶是塞在别的效果中间的小装饰，为了让它发光而把整场都提成三层，
+     * 会把旁边那些本来就该是"实心点"的造型一起糊掉。默认 0 表示不覆盖，
+     * 所以除蝴蝶以外没有任何行为变化。
+     */
+    private int glowBoost;
+
+    public void setGlowBoost(int layers) {
+        this.glowBoost = Math.max(0, Math.min(3, layers));
+    }
+
+    public int glowBoost() {
+        return this.glowBoost;
     }
 
     public int argb() {

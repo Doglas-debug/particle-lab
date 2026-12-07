@@ -3960,7 +3960,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 0.18
+      "def": 0.12
      },
      "executes": true
     }
@@ -4007,7 +4007,7 @@
       "kind": "double",
       "min": 0.05,
       "max": 64.0,
-      "def": 0.18
+      "def": 0.12
      },
      "executes": true
     }
