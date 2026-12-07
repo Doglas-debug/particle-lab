@@ -1,5 +1,6 @@
 package com.isgk.pc.client.engine;
 
+import com.isgk.pc.client.command.CloudUtil;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleGroupRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -1929,6 +1930,48 @@ public final class EngineParticles {
                 }
                 n++;
             }
+        }
+        return n;
+    }
+
+    /**
+     * 铺一个点云文件。
+     *
+     * <p>与 {@link #spawnImageCollect} 的区别是「不进形状层」：点云给的是三维世界坐标，
+     * 不是图片那种「镜头右/上两个方向」的平面。所以这里直接按世界位置摆，再把位置折成
+     * 「绕世界 Y 的圆柱坐标 + 高度」交给形状层存着 —— 角速度给 0，铺完不动；
+     * 要动靠 {@code expr} 或力场，跟图片那条路一致。
+     *
+     * <p>坐标约定：文件里的 x/z 按外接盒居中，y 以最低点为地面。也就是说文件里
+     * {@code 0 0 0} 就是「落地点正中心」，建模软件导出的世界坐标也能直接丢进来。
+     *
+     * @param scale 坐标缩放；文件单位就是格，一般给 1.0
+     */
+    public static int spawnCloud(ClientLevel level, Vec3 center, CloudUtil.Cloud cloud,
+                                 double scale, int maxCount, int mode, double sizeScale, int lightMode) {
+        if (cloud == null || cloud.count <= 0) {
+            return 0;
+        }
+        spawnCenterX = center.x;
+        spawnCenterY = center.y;
+        spawnCenterZ = center.z;
+        double offsetX = cloud.centerX();
+        double offsetZ = cloud.centerZ();
+        double offsetY = cloud.minY();
+        int n = 0;
+        int limit = Math.min(maxCount, cloud.count);
+        for (int i = 0; i < limit; i++) {
+            double wx = center.x + (cloud.x[i] - offsetX) * scale;
+            double wy = center.y + (cloud.y[i] - offsetY) * scale;
+            double wz = center.z + (cloud.z[i] - offsetZ) * scale;
+            EngineParticle p = create(level, wx, wy, wz, mode, sizeScale, lightMode, n);
+            p.setSize(0.062f * (float) sizeScale * cloud.size[i]);
+            p.setColor(cloud.argb[i]);
+            double rr = Math.hypot(wx - center.x, wz - center.z);
+            double angle = Math.atan2(wz - center.z, wx - center.x);
+            p.setSpin(center.x, center.y, center.z, rr, angle, 0.0, wy - center.y);
+            Minecraft.getInstance().particleEngine.add(p);
+            n++;
         }
         return n;
     }
