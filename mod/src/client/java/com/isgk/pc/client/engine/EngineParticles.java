@@ -1676,7 +1676,7 @@ public final class EngineParticles {
             double speed = 1.2 + 0.8 * noise(b, 107);
             // 拍翅 2.6~3.8 Hz。真实的 8~10 Hz 在 20 tick/秒下会变成抖动噪点，
             // 每几帧才动一次 —— 这里要的是「看得出在扇」，不是「接近真实」。
-            double flapSpeed = Math.PI * 2.0 * (2.6 + 1.2 * noise(b, 108));
+            double flapSpeed = Math.PI * 2.0 * (1.8 + 0.7 * noise(b, 108));
             double flapPhase = noise(b, 109) * Math.PI * 2.0;
             for (int i = 0; i < PER_BUTTERFLY; i++) {
                 // 加 b*977 让每只的取点错开：同一个 i 序列铺 100 只就是 100 个一模一样的复制品。

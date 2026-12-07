@@ -1067,7 +1067,15 @@ public final class EditorScreen extends Screen {
         int chipX = contentLeft();
         int chipW = contentW();
         y = chips(chipX, y, chipW, SHAPE_LABELS, this.shapeIndex, v -> {
+            String previous = SHAPES[this.shapeIndex];
             this.shapeIndex = v;
+            // 「半径」这根滑杆的默认值是 12 格，是按球壳那种十几米的形状定的；蝴蝶只有一格多宽，
+            // 直接套 12 就是「三只翅膀一米宽的蝴蝶在 24 格见方的盒子里稀疏地飞」——
+            // 和指令里 engine butterfly 敲出来完全不是一个东西。切到蝴蝶时收一档，
+            // 之后再手动改就听用户的（切走再切回来不会又跳回去）。
+            if (!"butterfly".equals(previous) && "butterfly".equals(SHAPES[v]) && this.radius > 6.0) {
+                this.radius = ButterflySpawn.DEFAULT_PANEL_RADIUS;
+            }
             this.rebuildWidgets();
         });
 
