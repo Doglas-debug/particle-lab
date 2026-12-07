@@ -391,6 +391,8 @@ TYPE_FACTORIES = {
     ('StringArgumentType', 'word'): 'word',
     # greedyString 吃剩下一整段、不带引号（engine expr 就是它），与 string 不是一回事
     ('StringArgumentType', 'greedyString'): 'greedy',
+    # 自定义 AnyWord：非 ASCII 文件名（中文）也能解析，语义与 word 相同（不吞空格）
+    ('AnyWord', 'create'): 'word',
     ('ClientVec3Argument', 'vec3'): 'vec3',
     ('Vec3ArgumentType', 'speed3'): 'speed3',
     ('Vec3ArgumentType', 'range3'): 'range3',

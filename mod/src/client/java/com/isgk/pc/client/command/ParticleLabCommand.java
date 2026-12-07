@@ -2653,7 +2653,7 @@ public final class ParticleLabCommand {
                         .then(dpbArg);
         RequiredArgumentBuilder<FabricClientCommandSource, String> sourceArg = text
                 ? ClientCommands.argument(source, StringArgumentType.string())
-                : ClientCommands.argument(source, StringArgumentType.word());
+                : ClientCommands.argument(source, AnyWord.create());
         sourceArg.executes(ctx -> spawnEngineMedia(ctx, name)).then(scalingArg);
         return ClientCommands.literal(name)
                 .executes(ctx -> {
@@ -2661,6 +2661,42 @@ public final class ParticleLabCommand {
                     return 0;
                 })
                 .then(sourceArg);
+    }
+
+    private static final com.mojang.brigadier.exceptions.SimpleCommandExceptionType EMPTY_NAME =
+            new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
+                    Component.literal("要给个文件名"));
+
+    /**
+     * {@code word()} 的替身：不吞空格，但不限于 ASCII。
+     *
+     * <p>{@link StringArgumentType#word()} 的解析器只认 {@code 0-9A-Za-z_-.+}，中文文件名会在
+     * 参数位置报「参数后应有空格分隔」——文件名明明没空格却解析不过。这里按 Brigadier 的
+     * {@link com.mojang.brigadier.StringReader#isAllowedInUnquotedString} 之外的规则走：
+     * 一直读到空白为止，其余字符一律接收。语义与 {@code word()} 相同（不跨空格）。
+     */
+    private static final class AnyWord implements com.mojang.brigadier.arguments.ArgumentType<String> {
+        static AnyWord create() {
+            return new AnyWord();
+        }
+
+        @Override
+        public String parse(com.mojang.brigadier.StringReader reader)
+                throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+            int start = reader.getCursor();
+            while (reader.canRead() && !Character.isWhitespace(reader.peek())) {
+                reader.skip();
+            }
+            if (reader.getCursor() == start) {
+                throw EMPTY_NAME.createWithContext(reader);
+            }
+            return reader.getString().substring(start, reader.getCursor());
+        }
+
+        @Override
+        public java.util.Collection<String> getExamples() {
+            return java.util.List.of("cat.png", "李伟华.mp4");
+        }
     }
 
     /** 三种媒体点阵的用法提示：目录不同、文字要引号，共用一个分支会误导。 */
