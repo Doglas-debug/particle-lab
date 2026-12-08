@@ -1957,7 +1957,8 @@ public final class EngineParticles {
         spawnCenterZ = center.z;
         double offsetX = cloud.centerX();
         double offsetZ = cloud.centerZ();
-        double offsetY = cloud.minY();
+        // 按中心对齐：底面贴哪里由调用方（cloudCenter）算，这里只负责把模型中心搬到 center
+        double offsetY = cloud.minY() + cloud.height() * 0.5;
         int n = 0;
         int limit = Math.min(maxCount, cloud.count);
         for (int i = 0; i < limit; i++) {
