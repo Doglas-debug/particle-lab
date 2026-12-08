@@ -28,6 +28,73 @@ from PIL import Image
 
 DEFAULT_MODEL = r"E:/Minecraft-Particle/_tools/models/da2-small"
 
+# 预设色。都按"发光粒子"挑的：饱和度高、偏亮，因为渲染是加法混合，暗色叠两下就没了。
+PALETTE = {
+    "white":   (255, 255, 255),
+    "warm":    (255, 235, 200),
+    "red":     (255,  80,  80),
+    "orange":  (255, 150,  60),
+    "gold":    (255, 200,  90),
+    "yellow":  (255, 240, 120),
+    "green":   (120, 255, 140),
+    "mint":    (140, 255, 210),
+    "cyan":    (100, 240, 255),
+    "ice":     (150, 210, 255),
+    "blue":    (110, 150, 255),
+    "purple":  (190, 130, 255),
+    "pink":    (255, 150, 220),
+    "ember":   (255, 110,  50),
+    "soul":    ( 90, 200, 230),
+    "amethyst":(180, 140, 255),
+    "ender":   (140,  80, 255),
+}
+
+
+def color_name(hexish):
+    """找个最近的名字，给日志用。"""
+    best, dist = "?", 1e9
+    for k, v in PALETTE.items():
+        d = sum((a - b) ** 2 for a, b in zip(v, hexish))
+        if d < dist:
+            best, dist = k, d
+    return best
+
+
+def parse_palette(spec):
+    """把 --color 解析成 (kind, a, b)。
+
+    orig            原图颜色
+    <名字>          单色
+    <名字>,<名字>   按深度从 a 渐变到 b
+    heat            黑 → 红 → 黄 → 白 的热图
+    """
+    if not spec or spec == "orig":
+        return ("orig", None, None)
+    if spec == "heat":
+        return ("heat", None, None)
+    parts = [p.strip() for p in spec.replace("/", ",").split(",") if p.strip()]
+
+    def one(p):
+        if p in PALETTE:
+            return np.asarray(PALETTE[p], dtype=np.float32)
+        if p.startswith("#"):
+            p = p[1:]
+            if len(p) != 6:
+                sys.exit(f"颜色 {p} 要 6 位十六进制，如 #ff8040")
+            return np.asarray([int(p[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float32)
+        if p.count(":") == 2:  # 兼容 120:200:255 这种写法
+            p = p.replace(":", ",")
+        bits = p.split()
+        if len(bits) == 3:
+            return np.asarray([float(v) for v in bits], dtype=np.float32)
+        sys.exit(f"不认识的颜色 {p!r}：用 --list-colors 看预设，或写 r,g,b / #rrggbb")
+
+    if len(parts) == 1:
+        return ("solid", one(parts[0]), None)
+    if len(parts) == 2:
+        return ("grad", one(parts[0]), one(parts[1]))
+    sys.exit("--color 最多两个颜色（按深度渐变）")
+
 
 # ---------------------------------------------------------------- 深度估计
 
@@ -83,8 +150,8 @@ def grid_indices(h, w, target, coverage=1.0):
 
 
 def build_points(rgb, disp, mode, target, depth_range, layers,
-                 bg_cut, edge_pct, tint, brightness, invert_depth,
-                 depth_ratio=0.30):
+                 bg_cut, edge_pct, color, brightness, invert_depth,
+                 depth_ratio=0.30, min_lum=0.0, sat=1.0):
     """返回 (N,3) 坐标（米/格）、(N,3) 颜色 0..255、可选的 (N,) size 倍率。
 
     坐标约定与 `engine cloud` 对齐：x 右、y 上、z 朝观众；
@@ -143,11 +210,42 @@ def build_points(rgb, disp, mode, target, depth_range, layers,
 
     coords = np.stack([px, py, pz], axis=1).astype(np.float32)
 
-    # 颜色：取原图，可选染成单色
-    cols = (rgb[yy, xx] * 255.0)
-    if tint is not None:
+    # 颜色：原图 / 单色 / 深度渐变 / 热图
+    cols = rgb[yy, xx] * 255.0
+    depth01 = d[yy, xx]  # 0 = 远，1 = 近
+    kind, ca, cb = color
+    if kind == "solid":
+        # 保留原图明暗，只换色相 —— 全平涂会丢掉立体感
         lum = cols.mean(axis=1, keepdims=True) / 255.0
-        cols = np.asarray(tint, dtype=np.float32)[None, :] * lum
+        cols = ca[None, :] * (0.25 + 0.75 * lum)
+    elif kind == "grad":
+        t = depth01[:, None]
+        cols = ca[None, :] * (1.0 - t) + cb[None, :] * t
+    elif kind == "heat":
+        # 近 = 白热，中 = 黄，远 = 暗红
+        stops = [(0.0, (60, 0, 0)), (0.45, (200, 40, 20)), (0.75, (255, 170, 40)), (1.0, (255, 255, 230))]
+        cols = np.zeros((len(depth01), 3), dtype=np.float32)
+        for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+            m = (depth01 >= p0) & (depth01 <= p1)
+            if not m.any():
+                continue
+            t = ((depth01[m] - p0) / max(1e-6, p1 - p0))[:, None]
+            cols[m] = np.asarray(c0, np.float32)[None, :] * (1 - t) + np.asarray(c1, np.float32)[None, :] * t
+
+    # 亮度保底：原图里的暗部（深色衣服、阴影、夜色背景）在夜里根本看不见。
+    # 等比放大三通道 —— 只提亮度、不动色相和饱和度；上限 3 倍，再高就是拿噪声当颜色。
+    if min_lum > 0:
+        lum = cols.mean(axis=1, keepdims=True)
+        need = np.clip(min_lum / np.maximum(lum, 1e-3), 1.0, 3.0)
+        cols = cols * need
+
+    # 饱和度：很多图（尤其是柔光、冷白调）整体饱和度只有 50/255，
+    # 铺成光点后每一颗都在向白混，看着就是一片白。这里绕灰度轴往外推。
+    # 只对"有颜色"的模式做 —— 单色和渐变本来就是设计好的颜色。
+    if sat != 1.0 and kind == "orig":
+        gray = cols.mean(axis=1, keepdims=True)
+        cols = np.clip(gray + (cols - gray) * sat, 0, 255)
+
     cols = np.clip(cols * brightness, 0, 255).astype(np.uint8)
 
     return coords, cols, None
@@ -169,6 +267,12 @@ def write_cloud(path, coords, cols, sizes=None):
 
 
 def main():
+    if "--list-colors" in sys.argv:  # 不带图片也能查色名
+        for k, v in PALETTE.items():
+            print(f"  {k:<9} #{v[0]:02x}{v[1]:02x}{v[2]:02x}")
+        print("  还有：orig（原图，默认）、heat（深度热图）、两个色名渐变（如 gold,purple）")
+        return
+
     ap = argparse.ArgumentParser(description="图片 → 3D 点云（particleClouds 格式）")
     ap.add_argument("image")
     ap.add_argument("-o", "--out", required=True)
@@ -184,21 +288,31 @@ def main():
                     help="视差低于这个值的算背景丢掉（0..1，0 = 不剪）")
     ap.add_argument("--edge-pct", type=float, default=88.0,
                     help="edge 模式保留梯度最强的百分之多少")
-    ap.add_argument("--tint", default=None, help="统一染色，如 120,200,255")
+    ap.add_argument("--color", default="orig",
+                    help="染色：orig=原图（默认）/ 单色名 / 两个色名按深度渐变（如 gold,purple）/ "
+                         "heat=热图 / 也可写 #ff8040 或 \"120 200 255\"。--list-colors 看全部预设")
+    ap.add_argument("--list-colors", action="store_true", help="列出预设颜色名后退出")
+    ap.add_argument("--tint", default=None, help="旧参数，等同 --color \"r g b\"")
     ap.add_argument("--brightness", type=float, default=1.0)
+    ap.add_argument("--sat", type=float, default=1.0,
+                    help="饱和度倍率（只对 --color orig 生效）。原图偏白、铺成光点后看不出颜色时给 1.5~2.5")
+    ap.add_argument("--min-lum", type=float, default=0.0,
+                    help="亮度保底（0..1，0 = 不动）。原图暗部太多、夜里看不见时给 0.35~0.5，"
+                         "会等比提亮但不改色相，最多 3 倍")
     ap.add_argument("--invert-depth", action="store_true",
                     help="深度图是近白远黑时加这个")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     args = ap.parse_args()
 
+    if args.list_colors:
+        for k, v in PALETTE.items():
+            print(f"  {k:<9} #{v[0]:02x}{v[1]:02x}{v[2]:02x}")
+        return
+
     if not os.path.exists(args.image):
         sys.exit(f"找不到图片：{args.image}")
 
-    tint = None
-    if args.tint:
-        tint = [float(v) for v in args.tint.split(",")]
-        if len(tint) != 3:
-            sys.exit("--tint 要三个数，如 120,200,255")
+    color = parse_palette(args.tint.replace(",", " ") if args.tint else args.color)
 
     print(f"读 {args.image} …")
     rgb, disp = estimate_depth(args.image, args.model)
@@ -206,8 +320,8 @@ def main():
 
     coords, cols, sizes = build_points(
         rgb, disp, args.mode, args.points, args.depth_range, args.layers,
-        args.bg_cut, args.edge_pct, tint, args.brightness, args.invert_depth,
-        args.depth_ratio,
+        args.bg_cut, args.edge_pct, color, args.brightness, args.invert_depth,
+        args.depth_ratio, args.min_lum, args.sat,
     )
     if len(coords) == 0:
         sys.exit("一个点都没留下 —— 把 --bg-cut 调小，或换 --mode")
