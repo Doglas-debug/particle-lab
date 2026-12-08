@@ -1910,7 +1910,9 @@ public final class EngineParticles {
         spawnCenterZ = center.z;
         double offsetX = cloud.centerX();
         double offsetZ = cloud.centerZ();
-        double offsetY = cloud.minY();
+        // 竖直方向按「中心」而不是「底面」对齐：调用方给的 center 是模型中心，
+        // 底面贴地由调用方自己算（不然 20 格高的巨构会整块飘到头顶上）。
+        double offsetY = cloud.minY() + cloud.height() * 0.5;
         int n = 0;
         int limit = Math.min(maxCount, cloud.count);
         for (int i = 0; i < limit; i++) {

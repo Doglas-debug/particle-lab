@@ -2802,8 +2802,9 @@ public final class ParticleLabCommand {
             return 0;
         }
         double radius = cloud.radius() * scale;
+        double height = cloud.height() * scale;
         double sizeScale = Double.isNaN(askedSize) ? CloudUtil.autoSize(cloud) * scale : askedSize;
-        Vec3 center = cloudCenter(mc, radius);
+        Vec3 center = cloudCenter(mc, radius, height);
         int spawned = EngineParticles.spawnCloud(mc.level, center, cloud, scale, ParticleCap.get(),
                 EngineParticles.MODE_BILLBOARD, sizeScale, EngineParticle.LIGHT_FULL);
         if (spawned == 0) {
@@ -2828,19 +2829,23 @@ public final class ParticleLabCommand {
         return spawned;
     }
 
-    /** 点云的取景：按外接球半径退到 2.2R + 2 格，抬 R×0.4。 */
-    private static Vec3 cloudCenter(Minecraft mc, double radius) {
+    /**
+     * 点云的取景：模型中心放在「准星落点上方半个身高」，按外接球半径退到 2.2R + 2 格。
+     *
+     * <p>之前这里抬的是半径的 0.4 倍，对 20 格高的巨构就是抬高 5 格再加整个身高，
+     * 结果整块飘到玩家头顶上方、屏幕里只剩一片光点。底面贴准星落点才对 ——
+     * 巨构就该从地上长出来、要仰头看。
+     */
+    private static Vec3 cloudCenter(Minecraft mc, double radius, double height) {
         Vec3 origin = originNow();
         if (origin != null) {
-            // 有点云自己的底面：Y 往上抬一点，免得半个模型埋进地里
-            return origin.add(0.0, radius * 0.4, 0.0);
+            return origin.add(0.0, height * 0.5, 0.0);
         }
         mc.player.setXRot(0.0f);
         mc.player.setOldPosAndRot();
         double distance = radius * 2.2 + 2.0;
         return mc.player.getEyePosition()
-                .add(mc.player.getLookAngle().scale(distance))
-                .add(0.0, radius * 0.4, 0.0);
+                .add(mc.player.getLookAngle().scale(distance));
     }
 
     /** 三种媒体点阵的用法提示：目录不同、文字要引号，共用一个分支会误导。 */
