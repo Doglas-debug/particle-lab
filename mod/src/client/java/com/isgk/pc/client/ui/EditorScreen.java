@@ -2165,7 +2165,9 @@ public final class EditorScreen extends Screen {
         y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
             // 切到点云时把图名换成一个真存在的点云文件 —— 留着 heart16.png
             // 会让「发送」直接报找不到文件，看起来像面板坏了
-            if (v == 3 && !this.mediaArg.toLowerCase().endsWith(".txt")) {
+            // 只在不叫 .txt 时换：参数导入（panel params）也走这条回调，已经点名的文件不该被顶掉
+            if (v == 3 && (this.mediaArg == null || this.mediaArg.isBlank()
+                    || !this.mediaArg.toLowerCase().endsWith(".txt"))) {
                 String[] clouds = com.isgk.pc.client.command.CloudUtil.getClouds();
                 if (clouds.length > 0) {
                     java.util.Arrays.sort(clouds);
