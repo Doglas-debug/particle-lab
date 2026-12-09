@@ -406,7 +406,7 @@ public final class EditorScreen extends Screen {
     private double oldPosY = 2.0;
     private String oldExpr = "a=t*0.1;x=cos(a)*3;y=0;z=sin(a)*3";
     private String oldContent = "";
-    /** 0 = 图片，1 = 文字。铺图/铺字这一小节走的是自研引擎（engine image / text）。 */
+    /** 0 = 图片，1 = 文字，2 = 视频，3 = 点云。这一小节走的是自研引擎（engine image / text / video / cloud）。 */
     private int mediaKind = 0;
     private String mediaArg = "heart16.png";
     private double mediaScaling = 0.5;
@@ -2150,19 +2150,36 @@ public final class EditorScreen extends Screen {
      * 能接着用力场/表达式/生命周期），与「轨迹」页那条 {@code particlex image ...}
      * 是两套完全不同的东西，写在同一页里必然被当成同一个功能。
      */
+    /**
+     * 面板的媒体页芯片（图片 / 文字 / 视频 / 点云）。
+     *
+     * <p>点云单独一类：它不吃「每格几颗」，吃的是点云文件里的点。硬塞进图片那一档
+     * 会让用户以为有个密度旋钮能改它，其实改不动。
+     */
     private void buildMediaTab(int left, int x, int y, int w) {
         int chipX = contentLeft();
         int chipW = contentW();
 
-        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字 / 视频点阵");
+        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字 / 视频点阵 / 点云");
         y += 12;
         y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
+            // 切到点云时把图名换成一个真存在的点云文件 —— 留着 heart16.png
+            // 会让「发送」直接报找不到文件，看起来像面板坏了
+            if (v == 3 && !this.mediaArg.toLowerCase().endsWith(".txt")) {
+                String[] clouds = com.isgk.pc.client.command.CloudUtil.getClouds();
+                if (clouds.length > 0) {
+                    java.util.Arrays.sort(clouds);
+                    this.mediaArg = clouds[0];
+                }
+            }
             this.mediaKind = v;
             rebuildWidgets();
         });
         EditBox mediaBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal(
                 this.mediaKind == 0 ? "文件名，如 heart16.png"
-                        : (this.mediaKind == 2 ? "文件名，如 test32.mp4（放 particleVideos）" : "要铺成粒子的文字")));
+                        : (this.mediaKind == 2 ? "文件名，如 test32.mp4（放 particleVideos）"
+                        : (this.mediaKind == 3 ? "文件名.txt（放 particleClouds，用 tools/img2cloud.py 生成）"
+                        : "要铺成粒子的文字"))));
         mediaBox.setMaxLength(256);
         mediaBox.setValue(this.mediaArg);
         mediaBox.setResponder(s -> this.mediaArg = s == null ? "" : s);
@@ -2172,19 +2189,32 @@ public final class EditorScreen extends Screen {
         y = startGrid(x, y, w);
         y = slider(x, y, w, "mediascale", "缩放", 0.05, 4.0, this.mediaScaling,
                 v -> String.format("%.2f", v), v -> this.mediaScaling = v);
-        y = slider(x, y, w, "mediadpb", "每格几颗", 0.5, 32.0, this.mediaDpb,
-                v -> String.format("%.1f", v), v -> this.mediaDpb = v);
+        if (this.mediaKind != 3) {
+            // 点云的密度由文件决定，这个滑杆对它无效——不画出来，免得以为拖了会有用
+            y = slider(x, y, w, "mediadpb", "每格几颗", 0.5, 32.0, this.mediaDpb,
+                    v -> String.format("%.1f", v), v -> this.mediaDpb = v);
+        }
         y = endGrid();
 
-        int mw = (w - 6) / 2;
+        int mw = (w - 6) / 3;
         this.addRenderableWidget(Button.builder(Component.literal("发送"), b -> runInOwnGroup(composeMedia()))
                 .bounds(contentLeft(), y, mw, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> Minecraft.getInstance()
-                .keyboardHandler.setClipboard(composeMedia())).bounds(contentLeft() + mw + 6, y, mw, 20).build());
+                .keyboardHandler.setClipboard(composeMedia()))
+                .bounds(contentLeft() + mw + 3, y, mw, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("列出"), b -> runInOwnGroup(
+                        "particlex engine clouds"))
+                .bounds(contentLeft() + (mw + 3) * 2, y, mw, 20).build());
         y += 26;
-        line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
-        y += 12;
-        line(chipX, y, "老通道的 image / text / video 在「轨迹」页，两套互不相干。");
+        if (this.mediaKind == 3) {
+            line(chipX, y, "点云每行一个点；用 tools/img2cloud.py 从一张图生成。");
+            y += 12;
+            line(chipX, y, "「列出」看 particleClouds 目录里有哪些文件。");
+        } else {
+            line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
+            y += 12;
+            line(chipX, y, "老通道的 image / text / video 在「轨迹」页，两套互不相干。");
+        }
     }
 
     /**
@@ -2222,7 +2252,7 @@ public final class EditorScreen extends Screen {
     private static final String[] RECIPE_LABELS = {"环绕", "银河", "喷泉", "呼吸", "隧道",
             "文字(静)", "图片墙(静)", "下雨", "扫过"};
 
-    private static final String[] MEDIA_KIND_LABELS = {"图片", "文字", "视频"};
+    private static final String[] MEDIA_KIND_LABELS = {"图片", "文字", "视频", "点云"};
 
     /**
      * 点一下现成效果芯片。**必须带 particlex 前缀**：{@code runCommand} 不走聊天栏那条
@@ -2247,6 +2277,10 @@ public final class EditorScreen extends Screen {
         }
         if (this.mediaKind == 2) {
             return "particlex engine video " + arg + tail;
+        }
+        if (this.mediaKind == 3) {
+            // 点云只吃缩放：密度是文件里定的，没有"每格几颗"这个参数
+            return "particlex engine cloud " + arg + " " + trim(this.mediaScaling);
         }
         // 文字里有空格就必须带引号，否则后半截会被当成缩放参数
         return "particlex engine text \"" + arg.replace("\"", "") + "\"" + tail;
@@ -3422,6 +3456,12 @@ public final class EditorScreen extends Screen {
             runOldPreview(this.oldBox == null ? "" : this.oldBox.getValue().trim());
             return;
         }
+        if (this.tab == TAB_MEDIA) {
+            // 媒体页同理：这页铺的是图片/文字/视频/点云，底栏「铺」必须发这一行，
+            // 否则落进造型分支，点「铺」出来一批蝴蝶 —— 看着像这一页根本没生效。
+            runInOwnGroup(composeMedia());
+            return;
+        }
         Minecraft mc = this.minecraft;
         if (mc == null || mc.level == null) {
             return;
@@ -4394,6 +4434,18 @@ public final class EditorScreen extends Screen {
     public static boolean onLibPage() {
         Minecraft mc = Minecraft.getInstance();
         return mc.screen instanceof EditorScreen screen && screen.tab == TAB_LIB;
+    }
+
+    /** 面板是不是停在「媒体」页（图片 / 文字 / 视频 / 点云）。 */
+    public static boolean onMediaPage() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.screen instanceof EditorScreen screen && screen.tab == TAB_MEDIA;
+    }
+
+    /** 当前分组名，供指令回显。 */
+    public static String groupName() {
+        EditorScreen screen = open();
+        return screen == null ? "?" : screen.group;
     }
 
     /** 当前形状名（{@code shell/ring/...}），供指令回显。 */

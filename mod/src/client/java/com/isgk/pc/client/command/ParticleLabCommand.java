@@ -577,6 +577,11 @@ public final class ParticleLabCommand {
             return 0;
         }
         int n = screen.spawnNow();
+        if (EditorScreen.onMediaPage()) {
+            // 媒体页铺的是图片/文字/视频/点云，颗数由文件决定，报面板的 count 是错的
+            ClientMessages.info("面板：已把媒体页那一行发出去（组 " + screen.groupName() + "）");
+            return 1;
+        }
         if (EditorScreen.onTrackPage()) {
             // 轨迹页的「铺」发的是页面上那条老通道指令，颗数由引擎按 t 采样，不报面板的 count
             ClientMessages.info("面板：已把轨迹页那行指令发出去（老通道，预览组 panel-cb）");

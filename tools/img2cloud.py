@@ -99,11 +99,17 @@ def parse_palette(spec):
 # ---------------------------------------------------------------- 深度估计
 
 def estimate_depth(image_path, model_dir=DEFAULT_MODEL, device=None):
-    """返回 (rgb float32 [H,W,3] 0..1, disparity float32 [H,W]，越大越近)。"""
+    """返回 (rgb float32 [H,W,3] 0..1, disparity float32 [H,W]，越大越近, alpha 或 None)。"""
     import torch
     from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
-    img = Image.open(image_path).convert("RGB")
+    img = Image.open(image_path)
+    # 透明背景要单独留一份：convert("RGB") 会把透明区变成纯黑，
+    # 铺成粒子就是一片漆黑的光点——占着点数配额，夜里还什么都看不见。
+    alpha = None
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        alpha = np.asarray(img.convert("RGBA"))[..., 3].astype(np.float32) / 255.0
+    img = img.convert("RGB")
     proc = AutoImageProcessor.from_pretrained(model_dir)
     model = AutoModelForDepthEstimation.from_pretrained(model_dir)
 
@@ -122,7 +128,7 @@ def estimate_depth(image_path, model_dir=DEFAULT_MODEL, device=None):
     ).squeeze().cpu().numpy()
 
     rgb = np.asarray(img, dtype=np.float32) / 255.0
-    return rgb, pred.astype(np.float32)
+    return rgb, pred.astype(np.float32), alpha
 
 
 def normalize01(a, lo_pct=1.0, hi_pct=99.0):
@@ -131,6 +137,31 @@ def normalize01(a, lo_pct=1.0, hi_pct=99.0):
     if hi - lo < 1e-6:
         return np.zeros_like(a)
     return np.clip((a - lo) / (hi - lo), 0.0, 1.0)
+
+
+def load_depth_map(path):
+    """读一张外部的深度图：白 = 近。返回 (H,W) float32。
+
+    模型给的是"猜"的视差，深度图给的是"量"的——有真数据就该用真数据。
+    8 位和 16 位都收（16 位才能存住 0.9/0.95 这种细微高差）。
+    """
+    img = Image.open(path)
+    if img.mode in ("RGBA", "LA"):
+        bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        img = Image.alpha_composite(bg, img.convert("RGBA"))
+    if img.mode in ("I;16", "I;16B", "I;16L", "I"):
+        # 16 位灰度：PIL 给的是 0..65535，别再除 255
+        arr = np.asarray(img, dtype=np.float32) / 65535.0
+    else:
+        arr = np.asarray(img.convert("L"), dtype=np.float32) / 255.0
+    return np.clip(arr, 0.0, 1.0)
+
+
+def save_depth_map(path, disp):
+    """把视差存成 16 位灰度 PNG（白 = 近），拿去别的软件里编辑或复用。"""
+    d = normalize01(disp)
+    out = Image.fromarray((d * 65535.0).round().astype(np.uint16), mode="I;16")
+    out.save(path)
 
 
 # ---------------------------------------------------------------- 采样
@@ -151,14 +182,15 @@ def grid_indices(h, w, target, coverage=1.0):
 
 def build_points(rgb, disp, mode, target, depth_range, layers,
                  bg_cut, edge_pct, color, brightness, invert_depth,
-                 depth_ratio=0.30, min_lum=0.0, sat=1.0):
+                 depth_ratio=0.30, min_lum=0.0, sat=1.0, alpha=None):
     """返回 (N,3) 坐标（米/格）、(N,3) 颜色 0..255、可选的 (N,) size 倍率。
 
     坐标约定与 `engine cloud` 对齐：x 右、y 上、z 朝观众；
     调用方不需要自己居中——CloudUtil 会按外接盒居中、把 y 落到地面上。
     """
     h, w = disp.shape
-    d = 1.0 - normalize01(disp) if invert_depth else normalize01(disp)
+    # 外部深度图已经归一化过（白=近），再走一遍分位数截断会把有意留的细微高差抹平
+    d = (1.0 - disp) if invert_depth else disp
     # 深度单独缩放：把图铺成一堵和它一样厚的墙没有意义，浮雕只要薄薄一层起伏
     thick = depth_range * depth_ratio
 
@@ -166,6 +198,9 @@ def build_points(rgb, disp, mode, target, depth_range, layers,
     keep = np.ones((h, w), dtype=bool)
     if bg_cut > 0.0:
         keep &= d > bg_cut
+    # 透明像素不是"背景"，是"没有东西"：留着就是一堆黑点
+    if alpha is not None:
+        keep &= alpha > 0.5
 
     if mode == "edge":
         # Sobel 梯度幅值：建筑的结构线全在梯度大的地方
@@ -301,6 +336,10 @@ def main():
                          "会等比提亮但不改色相，最多 3 倍")
     ap.add_argument("--invert-depth", action="store_true",
                     help="深度图是近白远黑时加这个")
+    ap.add_argument("--depth", default=None,
+                    help="外部深度图（白=近）。给了就不跑深度模型，直接拿它当 z。")
+    ap.add_argument("--save-depth", default=None,
+                    help="把估出来的深度另存成 16 位灰度 PNG（白=近），可复用或拿去修")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     args = ap.parse_args()
 
@@ -315,13 +354,34 @@ def main():
     color = parse_palette(args.tint.replace(",", " ") if args.tint else args.color)
 
     print(f"读 {args.image} …")
-    rgb, disp = estimate_depth(args.image, args.model)
-    print(f"  {disp.shape[1]}×{disp.shape[0]}，视差 {disp.min():.2f}..{disp.max():.2f}")
+    if args.depth:
+        # 外部深度图：不跑模型，颜色照原图取
+        img = Image.open(args.image)
+        alpha = None
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            alpha = np.asarray(img.convert("RGBA"))[..., 3].astype(np.float32) / 255.0
+        rgb = np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
+        disp = load_depth_map(args.depth)
+        if disp.shape != rgb.shape[:2]:
+            sys.exit(f"深度图尺寸 {disp.shape[::-1]} 和图片 {rgb.shape[1::-1]} 不一致，"
+                     f"先把深度图缩放到图片尺寸")
+        # 外部深度图已经是 0..1 的白=近，上面 build_points 不再归一化
+        disp = np.clip(disp, 0.0, 1.0)
+        print(f"  {rgb.shape[1]}×{rgb.shape[0]}，深度来自 {args.depth}")
+    else:
+        rgb, disp, alpha = estimate_depth(args.image, args.model)
+        print(f"  {disp.shape[1]}×{disp.shape[0]}，视差 {disp.min():.2f}..{disp.max():.2f}"
+              + ("，有透明通道（透明像素丢掉）" if alpha is not None else ""))
+        if args.save_depth:
+            save_depth_map(args.save_depth, disp)
+            print(f"  深度图另存 {args.save_depth}")
+        # 模型出的是原始视差，数值范围随图变；按分位数拉成 0..1 再交给 build_points
+        disp = normalize01(disp)
 
     coords, cols, sizes = build_points(
         rgb, disp, args.mode, args.points, args.depth_range, args.layers,
         args.bg_cut, args.edge_pct, color, args.brightness, args.invert_depth,
-        args.depth_ratio, args.min_lum, args.sat,
+        args.depth_ratio, args.min_lum, args.sat, alpha,
     )
     if len(coords) == 0:
         sys.exit("一个点都没留下 —— 把 --bg-cut 调小，或换 --mode")
