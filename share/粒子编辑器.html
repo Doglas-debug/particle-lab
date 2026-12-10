@@ -593,6 +593,21 @@ input[type="range"] { width: 150px; accent-color: var(--accent); }
   font-variant-numeric: tabular-nums;
 }
 
+.event-shape {
+  flex: none;
+  color: #8fc4ff;
+  font-size: 11px;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.event-shape + .event-cmd {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .event-cmd {
   color: var(--dim);
   font-size: 11px;
@@ -623,6 +638,20 @@ input[type="range"] { width: 150px; accent-color: var(--accent); }
   letter-spacing: 0.05em;
 }
 
+/* 选中提示：以前选中只体现在时间轴上一个加白边的点，用户点完不知道「改的是哪条」。
+ * 这行把「图层 · 第几 tick · 活多久」写出来，并且随拖动实时更新。 */
+.sel-label {
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sel-label.on { color: #8fc4ff; }
+
 button.mini {
   padding: 3px 8px;
   font-size: 11.5px;
@@ -635,6 +664,14 @@ button.mini {
 }
 
 button.mini:hover { background: #1c2634; }
+/* 置灰 = 「这条现在做不了」，比点一下弹提示更早地告诉用户。
+ * 之前三个按钮永远可点，点了只回一句「先在时间轴上点一个事件」，
+ * 分不清是没选中还是功能坏了。 */
+button.mini:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
 button.mini.on { background: #1d4f86; border-color: #2b6cae; }
 button.mini.danger:hover { background: #3a1a1f; border-color: #6b2a2a; color: #ffb3b3; }
 button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
@@ -674,6 +711,20 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
 
 .panel-title { font-size: 13px; font-weight: 600; }
 .panel-note { color: var(--dim); font-size: 11.5px; }
+
+/* 参数面板顶部的那句「这组参数是哪来的」。
+ * 只在参数不是用户自己调出来的时候出现（选中一条手改过的事件之类），
+ * 用偏黄的提示色与普通说明文字区分开：它讲的是「别信下面的数值」。 */
+.panel-hint {
+  margin: 6px 0 2px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid #4a3d1f;
+  background: #221d10;
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
 
 /* 参数分组：每组一个折叠头 + 一片网格。
  *
@@ -965,12 +1016,13 @@ button.mini.wide { width: 100%; margin-top: 5px; text-align: left; }
       <div id="timeline-wrap" hidden>
         <div class="timeline-bar">
           <span class="timeline-label">时间轴</span>
+          <span class="sel-label" id="tl-sel"></span>
           <button class="mini" id="tl-add-layer">+ 图层</button>
           <button class="mini" id="tl-shape">造型…</button>
-          <button class="mini" id="tl-add-event">把当前指令加到选中图层</button>
-          <button class="mini" id="tl-apply">替换选中事件</button>
-          <button class="mini danger" id="tl-del-event">删掉选中事件</button>
-          <button class="mini" id="tl-retime">事件挪到播放头</button>
+          <button class="mini" id="tl-add-event">加一条事件</button>
+          <button class="mini" id="tl-apply" disabled>替换选中事件</button>
+          <button class="mini danger" id="tl-del-event" disabled>删掉选中事件</button>
+          <button class="mini" id="tl-retime" disabled>事件挪到播放头</button>
           <span class="spacer"></span>
           <button class="mini" id="tl-export-json">导出场景 JSON</button>
           <button class="mini" id="tl-export-mc">导出 mcfunction</button>
@@ -3919,6 +3971,2862 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
             executes: true
           }
         ]
+      },
+      {
+        path: [
+          "particlex",
+          "cap"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "cap"
+        ],
+        args: [
+          {
+            name: "value",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 131072,
+              def: 16384
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "sweep"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "one"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "one"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 131072,
+              def: 1e3
+            },
+            executes: true
+          },
+          {
+            name: "chars",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 4e3,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "kind",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 5,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "sample"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "stop"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "bench",
+          "expr"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "close"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "list"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "spawn"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "export"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "batch"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "leasecmd"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "mediacmd"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "widgets"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "overlap"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "recipe"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "at"
+        ],
+        args: [
+          {
+            name: "x",
+            type: {
+              kind: "integer",
+              min: -3e7,
+              max: 3e7,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "y",
+            type: {
+              kind: "integer",
+              min: -64,
+              max: 320,
+              def: 64
+            },
+            executes: true
+          },
+          {
+            name: "z",
+            type: {
+              kind: "integer",
+              min: -3e7,
+              max: 3e7,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "applyblock"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "params"
+        ],
+        args: [
+          {
+            name: "line",
+            type: {
+              kind: "greedy"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "wide"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "fade"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "tab"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "tab"
+        ],
+        args: [
+          {
+            name: "index",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 8,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "preset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "preset"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "save"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "del"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "group"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "scroll"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "scroll"
+        ],
+        args: [
+          {
+            name: "pixels",
+            type: {
+              kind: "integer",
+              min: -400,
+              max: 400,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "libidx"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "libidx"
+        ],
+        args: [
+          {
+            name: "index",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 17,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel",
+          "libstr"
+        ],
+        args: [
+          {
+            name: "key",
+            type: {
+              kind: "word"
+            },
+            executes: false
+          },
+          {
+            name: "value",
+            type: {
+              kind: "greedy"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "panel"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: false
+          },
+          {
+            name: "value",
+            type: {
+              kind: "double"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "lease"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "lease",
+          "list"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "lease",
+          "clear"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spawn"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spawn"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 2e5,
+              def: 200
+            },
+            executes: true
+          },
+          {
+            name: "mode",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 2,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.1,
+              max: 20,
+              def: 1.5
+            },
+            executes: true
+          },
+          {
+            name: "light",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 1,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "info"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "clear"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "clear",
+          "all"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "channel"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "channel"
+        ],
+        args: [
+          {
+            name: "id",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 2,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "gallery"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "group",
+          "diag"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "group",
+          "list"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "group",
+          "default"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "group"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "glow"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "glow"
+        ],
+        args: [
+          {
+            name: "layers",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 3,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "breathe"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "breathe"
+        ],
+        args: [
+          {
+            name: "percent",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 50,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "look"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "look"
+        ],
+        args: [
+          {
+            name: "size",
+            type: {
+              kind: "integer",
+              min: 10,
+              max: 400,
+              def: 100
+            },
+            executes: true
+          },
+          {
+            name: "alpha",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 400,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "whiten",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 100,
+              def: 12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "sprite"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "sprite"
+        ],
+        args: [
+          {
+            name: "profile",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 10,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "lum"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "lum"
+        ],
+        args: [
+          {
+            name: "percent",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 4e3,
+              def: 80
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "sort"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "sort"
+        ],
+        args: [
+          {
+            name: "on",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 1,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "maxpx"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "maxpx"
+        ],
+        args: [
+          {
+            name: "pixels",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 400,
+              def: 40
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "atten"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "atten"
+        ],
+        args: [
+          {
+            name: "ref",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 200,
+              def: 12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "trail"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "trail"
+        ],
+        args: [
+          {
+            name: "segments",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 4,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "bbox"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "radius"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "radius"
+        ],
+        args: [
+          {
+            name: "cells",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 256,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "shell"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "shell"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 400
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "ring"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "ring"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 400
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spiral"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spiral"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 600
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          },
+          {
+            name: "turns",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 12,
+              def: 3
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "nebula"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "nebula"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 700
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "heart"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "heart"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 700
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "star"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "star"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 700
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          },
+          {
+            name: "points",
+            type: {
+              kind: "integer",
+              min: 3,
+              max: 12,
+              def: 5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "butterfly"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "butterfly"
+        ],
+        args: [
+          {
+            name: "span",
+            type: {
+              kind: "double",
+              min: 0.4,
+              max: 32,
+              def: 1.6
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 0.12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "butterflies"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "butterflies"
+        ],
+        args: [
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 400,
+              def: 8
+            },
+            executes: true
+          },
+          {
+            name: "span",
+            type: {
+              kind: "double",
+              min: 0.4,
+              max: 32,
+              def: 3
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 0.12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "lastp"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "pulse"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "pulse"
+        ],
+        args: [
+          {
+            name: "percent",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 60,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "speed",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 40,
+              def: 5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "pulsewave"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "pulsewave"
+        ],
+        args: [
+          {
+            name: "on",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 1,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "gravity"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "gravity"
+        ],
+        args: [
+          {
+            name: "accel",
+            type: {
+              kind: "double",
+              min: -20,
+              max: 20,
+              def: 0.05
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "range"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "range",
+          "off"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "range"
+        ],
+        args: [
+          {
+            name: "near",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 4096,
+              def: 64
+            },
+            executes: true
+          },
+          {
+            name: "far",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 4096,
+              def: 80
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "drag"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "drag"
+        ],
+        args: [
+          {
+            name: "keep",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 1,
+              def: 0.96
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "wind"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "wind"
+        ],
+        args: [
+          {
+            name: "x",
+            type: {
+              kind: "double",
+              min: -20,
+              max: 20,
+              def: 0.02
+            },
+            executes: true
+          },
+          {
+            name: "y",
+            type: {
+              kind: "double",
+              min: -20,
+              max: 20,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "z",
+            type: {
+              kind: "double",
+              min: -20,
+              max: 20,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "wave"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "wave"
+        ],
+        args: [
+          {
+            name: "accel",
+            type: {
+              kind: "double",
+              min: -20,
+              max: 20,
+              def: 0.04
+            },
+            executes: true
+          },
+          {
+            name: "speed",
+            type: {
+              kind: "double",
+              min: 1e-3,
+              max: 20,
+              def: 0.1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "attract"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "attract"
+        ],
+        args: [
+          {
+            name: "strength",
+            type: {
+              kind: "double",
+              min: -50,
+              max: 50,
+              def: 0.3
+            },
+            executes: true
+          },
+          {
+            name: "capture",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 64,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "vortex"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "vortex"
+        ],
+        args: [
+          {
+            name: "strength",
+            type: {
+              kind: "double",
+              min: -50,
+              max: 50,
+              def: 0.4
+            },
+            executes: true
+          },
+          {
+            name: "radius",
+            type: {
+              kind: "double",
+              min: 0.1,
+              max: 512,
+              def: 4
+            },
+            executes: true
+          },
+          {
+            name: "reach",
+            type: {
+              kind: "double",
+              min: 0.1,
+              max: 1024,
+              def: 12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "zone"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "zone",
+          "off"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "zone",
+          "at"
+        ],
+        args: [
+          {
+            name: "x",
+            type: {
+              kind: "double",
+              min: -3e7,
+              max: 3e7,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "y",
+            type: {
+              kind: "double",
+              min: -3e7,
+              max: 3e7,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "z",
+            type: {
+              kind: "double",
+              min: -3e7,
+              max: 3e7,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "radius",
+            type: {
+              kind: "double",
+              min: 0.1,
+              max: 512,
+              def: 8
+            },
+            executes: true
+          },
+          {
+            name: "soft",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 1,
+              def: 0.35
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "zone"
+        ],
+        args: [
+          {
+            name: "radius",
+            type: {
+              kind: "double",
+              min: 0.1,
+              max: 512,
+              def: 8
+            },
+            executes: true
+          },
+          {
+            name: "soft",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 1,
+              def: 0.35
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "axis"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "axis",
+          "reset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "axis"
+        ],
+        args: [
+          {
+            name: "x",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "y",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 1
+            },
+            executes: true
+          },
+          {
+            name: "z",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 0
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "orient"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "orient",
+          "reset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "orient"
+        ],
+        args: [
+          {
+            name: "x",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "y",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "z",
+            type: {
+              kind: "double",
+              min: -100,
+              max: 100,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spin"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spin",
+          "off"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "spin"
+        ],
+        args: [
+          {
+            name: "degreesPerSecond",
+            type: {
+              kind: "double",
+              min: -3e3,
+              max: 3e3,
+              def: 12
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "color"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "color",
+          "reset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "color"
+        ],
+        args: [
+          {
+            name: "hue",
+            type: {
+              kind: "double",
+              min: -720,
+              max: 720,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "saturation",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 400,
+              def: 100
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "forces",
+          "clear"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "forces",
+          "check"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "life"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "life"
+        ],
+        args: [
+          {
+            name: "ticks",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 2e5,
+              def: 600
+            },
+            executes: true
+          },
+          {
+            name: "fadein",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 2e5,
+              def: 40
+            },
+            executes: true
+          },
+          {
+            name: "fadeout",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 2e5,
+              def: 120
+            },
+            executes: true
+          },
+          {
+            name: "endscale",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 20,
+              def: 0.35
+            },
+            executes: true
+          },
+          {
+            name: "curve",
+            type: {
+              kind: "enum",
+              choices: [
+                "linear",
+                "smooth",
+                "in",
+                "out"
+              ],
+              error: "argument.life.curve.invalid"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "rot4d"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "rot4d"
+        ],
+        args: [
+          {
+            name: "percent",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 400,
+              def: 100
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr",
+          "mode"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr",
+          "mode",
+          "offset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr",
+          "mode",
+          "world"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr",
+          "mode",
+          "delta"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr",
+          "clear"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "expr"
+        ],
+        args: [
+          {
+            name: "step",
+            type: {
+              kind: "double",
+              min: 0.01,
+              max: 10,
+              def: 1
+            },
+            executes: false
+          },
+          {
+            name: "source",
+            type: {
+              kind: "greedy"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "blend"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "blend"
+        ],
+        args: [
+          {
+            name: "mode",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 2,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "nodepth"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "nodepth"
+        ],
+        args: [
+          {
+            name: "on",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 1,
+              def: 1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "collide"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "collide"
+        ],
+        args: [
+          {
+            name: "on",
+            type: {
+              kind: "integer",
+              min: 0,
+              max: 1,
+              def: 1
+            },
+            executes: true
+          },
+          {
+            name: "bounce",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 4,
+              def: 0.4
+            },
+            executes: true
+          },
+          {
+            name: "scatter",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 20,
+              def: 0.6
+            },
+            executes: true
+          },
+          {
+            name: "friction",
+            type: {
+              kind: "double",
+              min: 0,
+              max: 4,
+              def: 0.55
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "prim"
+        ],
+        args: [
+          {
+            name: "kind",
+            type: {
+              kind: "enum",
+              choices: [
+                "circle",
+                "triangle",
+                "pentagon",
+                "sine",
+                "cube",
+                "tetra",
+                "torus",
+                "ball",
+                "wave",
+                "crystal",
+                "heart3d",
+                "star3d",
+                "tesseract",
+                "cell16",
+                "cell24"
+              ],
+              error: "argument.shape.kind.invalid"
+            },
+            executes: true
+          },
+          {
+            name: "count",
+            type: {
+              kind: "integer",
+              min: 1,
+              max: 1e5,
+              def: 700
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 1.5
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "image"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "image"
+        ],
+        args: [
+          {
+            name: "path",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          },
+          {
+            name: "scaling",
+            type: {
+              kind: "double",
+              min: 0.02,
+              max: 8,
+              def: 0.5
+            },
+            executes: true
+          },
+          {
+            name: "dpb",
+            type: {
+              kind: "double",
+              min: 0.2,
+              max: 64,
+              def: 4
+            },
+            executes: true
+          },
+          {
+            name: "rotate",
+            type: {
+              kind: "double",
+              min: -360,
+              max: 360,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "flip",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "text"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "text"
+        ],
+        args: [
+          {
+            name: "content",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "scaling",
+            type: {
+              kind: "double",
+              min: 0.02,
+              max: 8,
+              def: 0.5
+            },
+            executes: true
+          },
+          {
+            name: "dpb",
+            type: {
+              kind: "double",
+              min: 0.2,
+              max: 64,
+              def: 4
+            },
+            executes: true
+          },
+          {
+            name: "rotate",
+            type: {
+              kind: "double",
+              min: -360,
+              max: 360,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "flip",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "video"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "video"
+        ],
+        args: [
+          {
+            name: "path",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          },
+          {
+            name: "scaling",
+            type: {
+              kind: "double",
+              min: 0.02,
+              max: 8,
+              def: 0.5
+            },
+            executes: true
+          },
+          {
+            name: "dpb",
+            type: {
+              kind: "double",
+              min: 0.2,
+              max: 64,
+              def: 4
+            },
+            executes: true
+          },
+          {
+            name: "rotate",
+            type: {
+              kind: "double",
+              min: -360,
+              max: 360,
+              def: 0
+            },
+            executes: true
+          },
+          {
+            name: "flip",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "cloud"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "cloud"
+        ],
+        args: [
+          {
+            name: "path",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          },
+          {
+            name: "scale",
+            type: {
+              kind: "double",
+              min: 0.01,
+              max: 64,
+              def: 1
+            },
+            executes: true
+          },
+          {
+            name: "size",
+            type: {
+              kind: "double",
+              min: 0.05,
+              max: 64,
+              def: 0.1
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "clouds"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "cloudgen"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "cloudgen"
+        ],
+        args: [
+          {
+            name: "image",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          },
+          {
+            name: "mode",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          },
+          {
+            name: "points",
+            type: {
+              kind: "integer",
+              min: 500,
+              max: 131072,
+              def: 8e3
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "origin"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "origin",
+          "off"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "origin"
+        ],
+        args: [
+          {
+            name: "pos",
+            type: {
+              kind: "vec3"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "batch"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "batch"
+        ],
+        args: [
+          {
+            name: "cmd1",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd2",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd3",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd4",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd5",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd6",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd7",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd8",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd9",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd10",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd11",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd12",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd13",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd14",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd15",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd16",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd17",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd18",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd19",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd20",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd21",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd22",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd23",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          },
+          {
+            name: "cmd24",
+            type: {
+              kind: "string"
+            },
+            executes: true
+          }
+        ]
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "probe"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "probe",
+          "lum"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "probe",
+          "orient"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "probe",
+          "sprite"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "probe",
+          "life"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "reset"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "help"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "recipe"
+        ],
+        args: []
+      },
+      {
+        path: [
+          "particlex",
+          "engine",
+          "recipe"
+        ],
+        args: [
+          {
+            name: "name",
+            type: {
+              kind: "word"
+            },
+            executes: true
+          }
+        ]
       }
     ]
   };
@@ -3942,18 +6850,19 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
   }
   var COMMANDS = spec_generated_default.branches.map(finalize);
   function buildTrie() {
-    const root = { children: /* @__PURE__ */ new Map(), branch: null };
+    const root = { children: /* @__PURE__ */ new Map(), branch: null, branches: [] };
     for (const c of COMMANDS) {
       let n = root;
       for (const lit of c.path) {
         let child = n.children.get(lit);
         if (!child) {
-          child = { children: /* @__PURE__ */ new Map(), branch: null };
+          child = { children: /* @__PURE__ */ new Map(), branch: null, branches: [] };
           n.children.set(lit, child);
         }
         n = child;
       }
-      n.branch = c;
+      n.branches.push(c);
+      if (!n.branch || c.minArgs < n.branch.minArgs) n.branch = c;
     }
     return root;
   }
@@ -4110,6 +7019,12 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
     }
     return withRaw(r, from, s);
   }
+  function readGreedyArg(r) {
+    const from = r.getCursor();
+    const text = r.getRemaining();
+    r.setCursor(r.getCursor() + text.length);
+    return withRaw(r, from, text);
+  }
   function readArg(r, arg2) {
     const t = arg2.type;
     switch (t.kind) {
@@ -4147,8 +7062,13 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
         return readEnumArg(r, t.choices, "argument.flip.invalid");
       case "groupchange":
         return readEnumArg(r, t.choices, "argument.group.change.type.invalid");
+      case "enum":
+        return readEnumArg(r, t.choices, t.error || "argument.enum.invalid");
       case "string":
         return readStringArg(r);
+      // greedyString 吃剩下的一整段，不剥引号也不加引号（engine expr 就是它）
+      case "greedy":
+        return readGreedyArg(r);
       case "word":
         return readWordArg(r);
       case "file":
@@ -4180,27 +7100,36 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
       node = child;
       skipSpaces(r);
     }
-    if (!node || !node.branch) {
+    if (!node || !(node.branches.length || node.branch)) {
       throw new CommandSyntaxException(`\u672A\u77E5\u5B50\u547D\u4EE4: ${path.join(" ")}`, r.getCursor());
     }
-    const branch = node.branch;
-    const args = [];
-    for (const arg2 of branch.args) {
-      if (!r.canRead()) break;
-      skipSpaces(r);
-      if (!r.canRead()) break;
-      const parsed = readArg(r, arg2);
-      args.push({ name: arg2.name, type: arg2.type, ...parsed });
+    const candidates = (node.branches.length ? node.branches : [node.branch]).slice().sort((a, b) => b.maxArgs - a.maxArgs);
+    const start = r.getCursor();
+    let firstError = null;
+    for (const branch of candidates) {
+      r.setCursor(start);
+      try {
+        const args = [];
+        for (const arg2 of branch.args) {
+          skipSpaces(r);
+          if (!r.canRead()) break;
+          const parsed = readArg(r, arg2);
+          args.push({ name: arg2.name, type: arg2.type, ...parsed });
+        }
+        skipSpaces(r);
+        if (r.canRead()) {
+          throw new CommandSyntaxException(`\u591A\u4F59\u7684\u5C3E\u968F\u5185\u5BB9: '${r.getRemaining()}'`, r.getCursor());
+        }
+        const missing = branch.args.slice(args.length).filter((a) => a.required);
+        if (missing.length > 0) {
+          throw new CommandSyntaxException("Unknown or incomplete command, see below for error", r.getCursor());
+        }
+        return { path, branch, args, text: s, reader: r };
+      } catch (e) {
+        if (!firstError) firstError = e;
+      }
     }
-    skipSpaces(r);
-    if (r.canRead()) {
-      throw new CommandSyntaxException(`\u591A\u4F59\u7684\u5C3E\u968F\u5185\u5BB9: '${r.getRemaining()}'`, r.getCursor());
-    }
-    const missing = branch.args.slice(args.length).filter((a) => a.required);
-    if (missing.length > 0) {
-      throw new CommandSyntaxException("Unknown or incomplete command, see below for error", r.getCursor());
-    }
-    return { path, branch, args, text: s, reader: r };
+    throw firstError;
   }
   function readLiteral(r, expected) {
     const save = r.getCursor();
@@ -6325,7 +9254,18 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
     "destory"
   ];
   var EXTRA_FIELDS = ["size", "light", "gravity", "friction"];
-  var FIELD_SET = /* @__PURE__ */ new Set([...FIELDS, ...EXTRA_FIELDS]);
+  var MATRIX_FIELDS = [
+    "m00",
+    "m01",
+    "m02",
+    "m10",
+    "m11",
+    "m12",
+    "m20",
+    "m21",
+    "m22"
+  ];
+  var FIELD_SET = /* @__PURE__ */ new Set([...FIELDS, ...EXTRA_FIELDS, ...MATRIX_FIELDS]);
   function intDiv(l, r) {
     if (r === 0) throw new ArithmeticException("/ by zero");
     return l / r | 0;
@@ -6797,7 +9737,7 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
   };
 
   // src/engine/fastgen.js
-  var FIELD_SET2 = /* @__PURE__ */ new Set([...FIELDS, ...EXTRA_FIELDS]);
+  var FIELD_SET2 = /* @__PURE__ */ new Set([...FIELDS, ...EXTRA_FIELDS, ...MATRIX_FIELDS]);
   var RESERVED = /* @__PURE__ */ new Set([
     "break",
     "case",
@@ -7127,6 +10067,8 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
 
   // src/engine/eval.js
   var EXTRA_DEFAULTS = { size: 1, light: 1, gravity: 0, friction: 1 };
+  var MATRIX_DEFAULTS = {};
+  for (const f of MATRIX_FIELDS) MATRIX_DEFAULTS[f] = f === "m00" || f === "m11" || f === "m22" ? 1 : 0;
   var PROTOCOL_FIELDS = [
     "x",
     "y",
@@ -7164,6 +10106,7 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
       this.cb = 1;
       this.alpha = 1;
       for (const f of EXTRA_FIELDS) this[f] = EXTRA_DEFAULTS[f];
+      for (const f of MATRIX_FIELDS) this[f] = MATRIX_DEFAULTS[f];
       this.__locals = [];
     }
     /** 按协议字段名读一列值（调试 / 对拍用）。 */
@@ -7630,6 +10573,78 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
       this.g = Math.fround(d.cg);
       this.b = Math.fround(d.cb);
       this.a = Math.fround(d.alpha);
+    }
+    /**
+     * 取出「下一步还会读到的」状态。
+     *
+     * 不取的东西分两类，都有理由：
+     *   - spec / exe / data 是不可变的（粒子类型表、编译好的表达式）。存进快照会让它
+     *     变成一份会过期的复制品：改了表达式源码，旧快照还在用旧的编译结果。还原时
+     *     从同一指令新建出来的粒子上继承。
+     *   - data.__locals 每次 invoke 都重置成 0（Java 每次调用是新栈帧），跨 tick 不保留。
+     *     但 data 的其余字段（m00..m22 逐颗朝向矩阵、size/light/gravity/friction）是
+     *     **跨 tick 持久**的：表达式写了 `m00=0.7` 之后每 tick 都该还在，漏拷就是静默
+     *     错位。
+     */
+    snapshot() {
+      const st = {
+        x: this.x,
+        y: this.y,
+        z: this.z,
+        vx: this.vx,
+        vy: this.vy,
+        vz: this.vz,
+        r: this.r,
+        g: this.g,
+        b: this.b,
+        a: this.a,
+        age: this.age,
+        lifetime: this.lifetime,
+        size: this.size,
+        light: this.light,
+        gravity: this.gravity,
+        friction: this.friction,
+        moveT: this.moveT,
+        stopped: this.stopped,
+        dead: this.dead,
+        lastError: this.lastError,
+        // initial* 在 moveT===0 时会被重算，所以要么整组一起存，要么一个都不存
+        initialX: this.initialX,
+        initialY: this.initialY,
+        initialZ: this.initialZ,
+        initialDis: this.initialDis,
+        initialS1: this.initialS1,
+        initialS2: this.initialS2,
+        targetColor: this.targetColor ? this.targetColor.slice() : null
+      };
+      if (this.data) {
+        const d = {};
+        for (const f of EXTRA_FIELDS) d[f] = this.data[f];
+        for (const f of MATRIX_FIELDS) d[f] = this.data[f];
+        st.data = d;
+      }
+      return st;
+    }
+    /** 把 snapshot() 的结果写回来。template 提供不可变的 spec/exe/data 容器。 */
+    restore(st, template) {
+      Object.assign(this, st);
+      this.targetColor = st.targetColor ? st.targetColor.slice() : null;
+      this.spec = template.spec;
+      this.exe = template.exe;
+      this.step = template.step;
+      this.cx = template.cx;
+      this.cy = template.cy;
+      this.cz = template.cz;
+      if (template.data) {
+        this.data = new template.data.constructor();
+        if (st.data) {
+          for (const f of EXTRA_FIELDS) if (st.data[f] !== void 0) this.data[f] = st.data[f];
+          for (const f of MATRIX_FIELDS) if (st.data[f] !== void 0) this.data[f] = st.data[f];
+        }
+      } else {
+        this.data = null;
+      }
+      return this;
     }
   };
   var Simulation = class {
@@ -8382,6 +11397,65 @@ const __INLINE_DATA__ = {"examples.json":{"generatedFrom":"_research/examples_da
     get liveParticles() {
       return this.particles;
     }
+    /**
+     * 取出这条仿真的进度快照。
+     *
+     * 只有这几个量会变，其余（cmd / spec / exe / 各种配置）都不可变，还原时用
+     * `createSimulation` 按同一条指令重建即可。刻意**不**把 cmd 存进快照：那会让
+     * 快照变成第二份指令真值，改指令之后旧快照还能跑，错得很隐蔽。
+     *
+     * `pending` 非空时返回 null：图片/文字还在异步铺点，那一刻的状态还没定，
+     * 存下来就是个半成品。
+     */
+    snapshot() {
+      if (this.pending) return null;
+      return {
+        tickIndex: this.tickIndex,
+        t: this.t,
+        emitted: this.emitted,
+        particleCounter: this.particleCounter,
+        batchFinished: this.batchFinished,
+        done: this.done,
+        rng: {
+          seed: this.scatterRng.seed,
+          haveNextNextGaussian: this.scatterRng.haveNextNextGaussian,
+          nextNextGaussian: this.scatterRng.nextNextGaussian
+        },
+        particles: this.particles.map((p) => p.snapshot())
+      };
+    }
+    /**
+     * 把快照写回来。
+     *
+     * 调用方必须先 `createSimulation` 建一条同指令的仿真（那一步决定了 spec/exe/配置），
+     * 再调这个。粒子的不可变部分从「新建出来的那些粒子」上继承——同一条指令铺出来的
+     * 粒子，spec/exe 必然一样。
+     */
+    restore(snap) {
+      if (!snap) return this;
+      this.tickIndex = snap.tickIndex;
+      this.t = snap.t;
+      this.emitted = snap.emitted;
+      this.particleCounter = snap.particleCounter;
+      this.batchFinished = snap.batchFinished;
+      this.done = snap.done;
+      this.scatterRng.seed = snap.rng.seed;
+      this.scatterRng.haveNextNextGaussian = snap.rng.haveNextNextGaussian;
+      this.scatterRng.nextNextGaussian = snap.rng.nextNextGaussian;
+      const template = this.particles[0] || null;
+      if (!template) {
+        this.particles = [];
+        return this;
+      }
+      const restored = [];
+      for (const st of snap.particles) {
+        const p = Object.create(SimParticle.prototype);
+        p.restore(st, template);
+        restored.push(p);
+      }
+      this.particles = restored;
+      return this;
+    }
   };
   function rotateFlipMat(xRotate, yRotate, zRotate, flipMode, rows, cols) {
     const flip = flipMode !== 0;
@@ -8978,10 +12052,14 @@ void main() {
         return String(arg2.degrees !== void 0 ? arg2.degrees : arg2.value * 90);
       case "flip":
       case "groupchange":
+      case "enum":
         return String(arg2.value);
       case "string":
       case "file":
         return escapeIfRequired(String(arg2.value));
+      // greedyString 原样输出：给表达式加引号就变成另一个东西了
+      case "greedy":
+        return String(arg2.value);
       // word() 不含空格与引号，直接原样输出即可（escapeIfRequired 也不会给它加引号，
       // 但 file 与 string 共用一条分支后必须显式分开，避免以后误改）
       case "word":
@@ -8993,6 +12071,14 @@ void main() {
   function printCommand(cmd2) {
     const head = cmd2.path.join(" ");
     const args = cmd2.args.map(formatArgValue);
+    return args.length ? head + " " + args.join(" ") : head;
+  }
+  function printWithOverrides(cmd2, overrides) {
+    const head = cmd2.path.join(" ");
+    const args = cmd2.args.map((a) => {
+      if (!(a.name in overrides)) return a.raw !== void 0 ? a.raw : formatArgValue(a);
+      return formatArgValue({ ...a, value: overrides[a.name] });
+    });
     return args.length ? head + " " + args.join(" ") : head;
   }
 
@@ -9046,24 +12132,68 @@ void main() {
     layer.events.splice(index, 1);
     return true;
   }
+  function normalizeShape(side) {
+    if (!side || typeof side !== "object") return null;
+    const id = typeof side.id === "string" ? side.id.trim() : "";
+    if (!id) return null;
+    const values = {};
+    if (side.values && typeof side.values === "object" && !Array.isArray(side.values)) {
+      for (const [k, v] of Object.entries(side.values)) {
+        if (typeof v === "number" ? Number.isFinite(v) : typeof v === "string" || typeof v === "boolean") {
+          values[k] = v;
+        }
+      }
+    }
+    return { id, values, stamp: typeof side.stamp === "string" ? side.stamp : "" };
+  }
+  function setEventShape(event, shape) {
+    if (!event) return false;
+    if (!shape) {
+      delete event.shape;
+      return false;
+    }
+    const side = normalizeShape({ ...shape, stamp: canonicalCommand(event.command) });
+    if (!side) {
+      delete event.shape;
+      return false;
+    }
+    event.shape = side;
+    return true;
+  }
   function normalizeEvent(e) {
-    return {
+    const out = {
       tick: Math.max(0, Math.trunc(Number(e.tick) || 0)),
       command: String(e.command || "").trim()
     };
+    const shape = normalizeShape(e.shape);
+    if (shape) out.shape = shape;
+    return out;
+  }
+  function canonicalCommand(text) {
+    const upgraded = upgradeLegacyCommand(text);
+    try {
+      return printCommand(parseCommand(upgraded));
+    } catch {
+      return upgraded;
+    }
+  }
+  function eventShape(event) {
+    if (!event || !event.shape) return null;
+    const side = normalizeShape(event.shape);
+    if (!side) return null;
+    if (side.stamp !== canonicalCommand(event.command)) return null;
+    return side;
   }
   function normalizeScene(scene) {
     const out = { version: SCENE_VERSION, layers: [] };
     for (const layer of scene.layers) {
       const events = [];
       for (const e of layer.events) {
-        const text = upgradeLegacyCommand(e.command);
-        let command = text;
-        try {
-          command = printCommand(parseCommand(text));
-        } catch {
-        }
-        events.push({ tick: e.tick, command });
+        const command = canonicalCommand(e.command);
+        const next = { tick: e.tick, command };
+        const shape = normalizeShape(e.shape);
+        if (shape) next.shape = shape;
+        events.push(next);
       }
       events.sort((a, b) => a.tick - b.tick);
       out.layers.push({
@@ -9207,440 +12337,82 @@ void main() {
     return JSON.stringify(normalizeScene(scene), null, 2);
   }
 
-  // web/scene_ui.js
-  var ROW_H = 22;
-  var AXIS_H = 18;
-  var PAD_L = 84;
-  var PAD_R = 16;
-  var EVENT_R = 4.5;
-  var MIN_AXIS = 120;
-  var SceneUI = class {
-    /**
-     * @param {object} opts
-     * @param {HTMLElement} opts.listEl      左栏容器
-     * @param {HTMLCanvasElement} opts.canvasEl 时间轴画布
-     * @param {(command: string) => void} opts.onPickCommand 点事件时把指令灌进命令框
-     * @param {() => void} opts.onChange     场景结构变了（需要重跑）
-     * @param {() => boolean} [opts.onPreviewCommand] 「替换选中事件」预览时调用：
-     *        返回 true 表示已经就地替换、只重播当前层（不必整场从 0 重跑）
-     */
-    constructor({ listEl: listEl2, canvasEl, onPickCommand, onChange }) {
-      this.listEl = listEl2;
-      this.canvas = canvasEl;
-      this.ctx = canvasEl.getContext("2d");
-      this.onPickCommand = onPickCommand;
-      this.onChange = onChange || (() => {
-      });
-      this.onPreviewCommand = null;
-      this.scene = { version: 1, layers: [] };
-      this.playhead = 0;
-      this.selected = null;
-      this._bindCanvas();
+  // src/scene/lifespan.js
+  function defaultLifetime(particleName) {
+    const t = lookupParticleType(particleName || "");
+    if (Array.isArray(t.lifetime)) return t.lifetime[1];
+    if (t.lifetime && typeof t.lifetime === "object" && typeof t.lifetime.max === "number") {
+      return t.lifetime.max;
     }
-    // -------------------------------------------------------------------------
-    // 场景存取
-    // -------------------------------------------------------------------------
-    setScene(scene) {
-      this.scene = scene;
-      this.selected = null;
-      this.playhead = 0;
-      this.render();
-    }
-    getScene() {
-      return this.scene;
-    }
-    setPlayhead(tick) {
-      if (this.playhead === tick) return;
-      this.playhead = tick;
-      this.drawTimeline();
-    }
-    // -------------------------------------------------------------------------
-    // 操作
-    // -------------------------------------------------------------------------
-    newLayer() {
-      const layer = addLayer(this.scene);
-      this.selected = { layerId: layer.id, index: -1 };
-      this.render();
-      this.onChange();
-      return layer;
-    }
-    deleteLayer(layerId) {
-      if (!removeLayer(this.scene, layerId)) return;
-      if (this.selected && this.selected.layerId === layerId) this.selected = null;
-      this.render();
-      this.onChange();
-    }
-    /**
-     * 往指定图层加一条事件。tick 缺省用当前播放头——这是「在播放头位置插入」的
-     * 直接含义，也省得用户每次手填。
-     */
-    addEventToLayer(layerId, command, tick) {
-      const layer = this.scene.layers.find((l) => l.id === layerId);
-      if (!layer) return null;
-      const event = addEvent(layer, tick === void 0 ? this.playhead : tick, command);
-      this.selected = { layerId, index: layer.events.indexOf(event) };
-      this.render();
-      this.onChange();
-      return event;
-    }
-    deleteSelectedEvent() {
-      if (!this.selected || this.selected.index < 0) return false;
-      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
-      if (!layer) return false;
-      if (!removeEvent(layer, this.selected.index)) return false;
-      this.selected = null;
-      this.render();
-      this.onChange();
-      return true;
-    }
-    /**
-     * 把选中的事件换成新指令。
-     *
-     * `silent` 时不调 onChange：`onChange` 在 app.js 里是「整场从 0 重跑 + 重新
-     * 对准相机」，编辑指令时每敲一个字都那样重建一次太贵，也没必要。静默替换后
-     * 由调用方决定怎么重播（见 applyToSelected）。
-     */
-    replaceSelectedCommand(command, { silent = false } = {}) {
-      if (!this.selected || this.selected.index < 0) return false;
-      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
-      if (!layer || !layer.events[this.selected.index]) return false;
-      layer.events[this.selected.index].command = command;
-      this.render();
-      if (!silent) this.onChange();
-      return true;
-    }
-    /** 当前是否选中了某条事件（不是只选中了图层）。 */
-    hasSelection() {
-      return !!(this.selected && this.selected.index >= 0);
-    }
-    /** 选中事件当前的指令（没选中就是空串）。 */
-    selectedCommand() {
-      if (!this.hasSelection()) return "";
-      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
-      const event = layer && layer.events[this.selected.index];
-      return event ? event.command : "";
-    }
-    /**
-     * 场景模式下「编辑选中的那条事件」的唯一入口。
-     *
-     * 换指令必须走**替换**，不能走「加到图层」——后者是新增事件，同一 tick 会
-     * 留下两条、旧的那条还在跑，用户看到的就是「改了没反应」（这正是修之前
-     * 的行为）。替换本身是静默的，重播交给 onPreviewCommand：它保存播放头位置
-     * 重跑一遍，不重新对准相机，比整场 restart 便宜得多。
-     */
-    applyToSelected(command) {
-      if (!this.hasSelection()) return false;
-      if (!this.replaceSelectedCommand(command, { silent: true })) return false;
-      if (this.onPreviewCommand) this.onPreviewCommand();
-      else this.onChange();
-      return true;
-    }
-    /** 把选中的事件挪到另一个 tick，顺带重排。 */
-    moveSelectedToTick(tick) {
-      if (!this.selected || this.selected.index < 0) return false;
-      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
-      if (!layer) return false;
-      const event = layer.events[this.selected.index];
-      if (!event) return false;
-      event.tick = Math.max(0, Math.trunc(tick));
-      layer.events.sort((a, b) => a.tick - b.tick);
-      this.selected = { layerId: layer.id, index: layer.events.indexOf(event) };
-      this.render();
-      this.onChange();
-      return true;
-    }
-    exportJSON() {
-      return sceneToJSON(this.scene);
-    }
-    importJSON(text) {
-      const raw = JSON.parse(text);
-      this.setScene(sceneFromJSON(raw));
-      this.onChange();
-    }
-    /**
-     * 导出 mcfunction：每个图层一份（给人读、看分段），外加一份能真正按 tick 回放的
-     * `playback.mcfunction`（挂进 tick.json 就能跑，见 `toPlaybackFunction`）。
-     */
-    exportMcfunctions(options = {}) {
-      return [...toMcfunctions(this.scene), toPlaybackFunction(this.scene, options)];
-    }
-    // -------------------------------------------------------------------------
-    // 渲染：左栏图层树
-    // -------------------------------------------------------------------------
-    render() {
-      this.listEl.innerHTML = "";
-      const stats = sceneStats(this.scene);
-      const head = el("div", "scene-head");
-      head.appendChild(el("span", "scene-stat", `${stats.layers} \u56FE\u5C42 / ${stats.events} \u4E8B\u4EF6`));
-      const addBtn = el("button", "mini", "+ \u56FE\u5C42");
-      addBtn.onclick = () => this.newLayer();
-      head.appendChild(addBtn);
-      this.listEl.appendChild(head);
-      if (this.scene.layers.length === 0) {
-        this.listEl.appendChild(el("div", "scene-empty", "\u8FD8\u6CA1\u6709\u56FE\u5C42\u3002\u70B9\u300C+ \u56FE\u5C42\u300D\u5EFA\u4E00\u4E2A\uFF0C\u518D\u5728\u4E0B\u9762\u628A\u547D\u4EE4\u6846\u91CC\u7684\u6307\u4EE4\u52A0\u8FDB\u53BB\u3002"));
-      }
-      for (const layer of this.scene.layers) {
-        const box = el("div", "layer");
-        if (this.selected && this.selected.layerId === layer.id) box.classList.add("on");
-        const row = el("div", "layer-row");
-        const dot = el("span", "dot");
-        dot.style.background = layer.color;
-        dot.title = "\u70B9\u4E00\u4E0B\u6362\u989C\u8272";
-        dot.onclick = (e) => {
-          e.stopPropagation();
-          const i = LAYER_COLORS.indexOf(layer.color);
-          layer.color = LAYER_COLORS[(i + 1) % LAYER_COLORS.length];
-          this.render();
-        };
-        row.appendChild(dot);
-        const name = el("input", "layer-name");
-        name.value = layer.name;
-        name.oninput = () => {
-          layer.name = name.value;
-          this.drawTimeline();
-        };
-        name.onchange = () => this.onChange();
-        row.appendChild(name);
-        const mute = el("button", "mini" + (layer.muted ? " on" : ""), layer.muted ? "\u9759\u97F3" : "\u54CD");
-        mute.title = "\u9759\u97F3\u540E\u8FD9\u4E2A\u56FE\u5C42\u4E0D\u53C2\u4E0E\u64AD\u653E";
-        mute.onclick = (e) => {
-          e.stopPropagation();
-          layer.muted = !layer.muted;
-          this.render();
-          this.onChange();
-        };
-        row.appendChild(mute);
-        const del = el("button", "mini danger", "\xD7");
-        del.title = "\u5220\u9664\u56FE\u5C42";
-        del.onclick = (e) => {
-          e.stopPropagation();
-          this.deleteLayer(layer.id);
-        };
-        row.appendChild(del);
-        box.appendChild(row);
-        const evBox = el("div", "events");
-        if (layer.events.length === 0) {
-          evBox.appendChild(el("div", "events-empty", "\uFF08\u7A7A\uFF09"));
-        }
-        layer.events.forEach((event, index) => {
-          const item = el("div", "event");
-          const isSel = this.selected && this.selected.layerId === layer.id && this.selected.index === index;
-          if (isSel) item.classList.add("on");
-          item.appendChild(el("span", "event-tick", `t${event.tick}`));
-          item.appendChild(el("span", "event-cmd", shortCommand(event.command)));
-          item.title = "\u70B9\u4E00\u4E0B\u628A\u6307\u4EE4\u8F7D\u5165\u547D\u4EE4\u6846\uFF1B\u6539\u5B8C\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\u6216\u76F4\u63A5 Ctrl+\u56DE\u8F66";
-          item.onclick = () => {
-            this.selected = { layerId: layer.id, index };
-            this.render();
-            this.onPickCommand?.(event.command);
-          };
-          evBox.appendChild(item);
-        });
-        box.appendChild(evBox);
-        const addEv = el("button", "mini wide", "\uFF0B \u52A0\u5F53\u524D\u6307\u4EE4\u5230\u6B64\u56FE\u5C42\uFF08\u65B0\u589E\u4E00\u6761\uFF09");
-        addEv.onclick = (e) => {
-          e.stopPropagation();
-          const cmd2 = this.onRequestCommand ? this.onRequestCommand() : "";
-          if (!cmd2) return;
-          this.addEventToLayer(layer.id, cmd2);
-        };
-        box.appendChild(addEv);
-        this.listEl.appendChild(box);
-      }
-      this.drawTimeline();
-    }
-    // -------------------------------------------------------------------------
-    // 渲染：时间轴
-    // -------------------------------------------------------------------------
-    _bindCanvas() {
-      let dragging = false;
-      let pendingTick = null;
-      let raf = 0;
-      const xToTick = (clientX) => {
-        const rect = this.canvas.getBoundingClientRect();
-        const tick = Math.round(this._xToTick(clientX - rect.left));
-        return Number.isFinite(tick) && tick >= 0 ? tick : null;
-      };
-      const flush = () => {
-        raf = 0;
-        if (pendingTick === null) return;
-        const tick = pendingTick;
-        pendingTick = null;
-        this.onSeek?.(tick);
-      };
-      this.canvas.addEventListener("pointerdown", (e) => {
-        const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        const hit = this._hitTest(x, y);
-        if (hit && hit.event) {
-          this.selected = { layerId: hit.layer.id, index: hit.index };
-          this.render();
-          this.onPickCommand?.(hit.event.command);
-          return;
-        }
-        dragging = true;
-        this.canvas.setPointerCapture?.(e.pointerId);
-        const tick = xToTick(e.clientX);
-        if (tick !== null) this.onSeek?.(tick);
-      });
-      this.canvas.addEventListener("pointermove", (e) => {
-        if (!dragging) {
-          const rect = this.canvas.getBoundingClientRect();
-          this.canvas.style.cursor = e.clientY - rect.top < AXIS_H ? "ew-resize" : "default";
-          return;
-        }
-        pendingTick = xToTick(e.clientX);
-        if (pendingTick === null || raf) return;
-        raf = requestAnimationFrame(flush);
-      });
-      const endDrag = (e) => {
-        if (!dragging) return;
-        dragging = false;
-        if (raf) {
-          cancelAnimationFrame(raf);
-          raf = 0;
-        }
-        const tick = xToTick(e.clientX);
-        if (tick !== null) this.onSeek?.(tick);
-        pendingTick = null;
-      };
-      this.canvas.addEventListener("pointerup", endDrag);
-      this.canvas.addEventListener("pointercancel", endDrag);
-      this.canvas.addEventListener("dblclick", (e) => {
-        const rect = this.canvas.getBoundingClientRect();
-        const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top);
-        if (hit && hit.event) this.onSeek?.(hit.event.tick);
-      });
-      const ro = new ResizeObserver(() => this.drawTimeline());
-      ro.observe(this.canvas);
-    }
-    _layout() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const rect = this.canvas.getBoundingClientRect();
-      const w = Math.max(1, Math.round(rect.width));
-      const h = Math.max(1, Math.round(rect.height));
-      if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
-        this.canvas.width = Math.round(w * dpr);
-        this.canvas.height = Math.round(h * dpr);
-        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      this.width = w;
-      this.height = h;
-    }
-    /** tick → 画布 x。轴范围留一点余量，最后一个事件不贴着右边缘。 */
-    _tickToX(tick) {
-      const span = Math.max(20, this._axisMax());
-      return PAD_L + (this.width - PAD_L - PAD_R) * tick / span;
-    }
-    _xToTick(x) {
-      const span = Math.max(20, this._axisMax());
-      return (x - PAD_L) / Math.max(1, this.width - PAD_L - PAD_R) * span;
-    }
-    _axisMax() {
-      const d = Math.max(MIN_AXIS, sceneDuration(this.scene));
-      const step = niceTickStep(d);
-      return Math.ceil(d / step) * step + step;
-    }
-    drawTimeline() {
-      this._layout();
-      const { ctx, width, height } = this;
-      ctx.fillStyle = "#0e141c";
-      ctx.fillRect(0, 0, width, height);
-      const layers = this.scene.layers;
-      const axisMax = this._axisMax();
-      const rows = Math.max(1, layers.length);
-      const step = niceTickStep(axisMax);
-      ctx.strokeStyle = "rgba(120,150,190,0.16)";
-      ctx.fillStyle = "#6d7f93";
-      ctx.font = '10px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
-      ctx.textBaseline = "top";
-      ctx.lineWidth = 1;
-      for (let t = 0; t <= axisMax; t += step) {
-        const x = this._tickToX(t);
-        if (x > width - 4) break;
-        ctx.beginPath();
-        ctx.moveTo(x, AXIS_H);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-        ctx.fillText(String(t), x + 2, 3);
-      }
-      if (layers.length === 0) {
-        ctx.fillStyle = "#6d7f93";
-        ctx.fillText("\u65F6\u95F4\u8F74\uFF1A\u5148\u5EFA\u4E00\u4E2A\u56FE\u5C42", PAD_L, AXIS_H + 10);
-        return;
-      }
-      layers.forEach((layer, i) => {
-        const y = AXIS_H + i * ROW_H + ROW_H / 2;
-        ctx.fillStyle = layer.muted ? "rgba(120,140,160,0.5)" : layer.color;
-        ctx.font = '11px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
-        ctx.textBaseline = "middle";
-        ctx.fillText(clip(layer.name, 12), 6, y);
-        if (i % 2 === 1) {
-          ctx.fillStyle = "rgba(255,255,255,0.02)";
-          ctx.fillRect(PAD_L, AXIS_H + i * ROW_H, width - PAD_L - PAD_R, ROW_H);
-        }
-        for (const event of layer.events) {
-          const x = this._tickToX(event.tick);
-          const isSel = this.selected && this.selected.layerId === layer.id && this.selected.index === layer.events.indexOf(event);
-          ctx.beginPath();
-          ctx.arc(x, y, isSel ? EVENT_R + 1.6 : EVENT_R, 0, Math.PI * 2);
-          ctx.fillStyle = layer.muted ? "#4a5563" : layer.color;
-          ctx.fill();
-          if (isSel) {
-            ctx.strokeStyle = "#fff";
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            ctx.lineWidth = 1;
-          }
-        }
-      });
-      const px = this._tickToX(this.playhead);
-      ctx.strokeStyle = "rgba(255,120,120,0.85)";
-      ctx.beginPath();
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, height);
-      ctx.stroke();
-      ctx.fillStyle = "rgba(255,120,120,0.95)";
-      ctx.fillRect(px - 1, 0, 3, 3);
-    }
-    _hitTest(x, y) {
-      if (y < AXIS_H) return null;
-      const i = Math.floor((y - AXIS_H) / ROW_H);
-      const layers = this.scene.layers;
-      if (i < 0 || i >= layers.length) return null;
-      const layer = layers[i];
-      const rowY = AXIS_H + i * ROW_H + ROW_H / 2;
-      let best = null;
-      layer.events.forEach((event, index) => {
-        const ex = this._tickToX(event.tick);
-        const d = Math.hypot(x - ex, y - rowY);
-        if (d <= EVENT_R + 4 && (!best || d < best.d)) best = { d, event, index, layer };
-      });
-      return best;
-    }
-  };
-  function el(tag, cls, text) {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== void 0) n.textContent = text;
-    return n;
+    return 0;
   }
-  function clip(s, n) {
-    const str = String(s);
-    return str.length <= n ? str : str.slice(0, n - 1) + "\u2026";
+  function eventLifespan(command) {
+    const key2 = String(command || "");
+    if (lifespanCache.has(key2)) return lifespanCache.get(key2);
+    const value = computeLifespan(key2);
+    if (lifespanCache.size >= LIFESPAN_CACHE_MAX) lifespanCache.clear();
+    lifespanCache.set(key2, value);
+    return value;
   }
-  function shortCommand(cmd2) {
-    const s = String(cmd2).replace(/^\/?(particleex|particlex)\s+/, "");
-    return s.length <= 34 ? s : s.slice(0, 33) + "\u2026";
-  }
-  function niceTickStep(span) {
-    const raw = Math.max(1, span) / 6;
-    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-    for (const m of [1, 2, 5, 10]) {
-      if (pow * m >= raw) return Math.max(1, Math.round(pow * m));
+  var LIFESPAN_CACHE_MAX = 1e3;
+  var lifespanCache = /* @__PURE__ */ new Map();
+  function computeLifespan(command) {
+    let cmd2;
+    try {
+      cmd2 = parseCommand(upgradeLegacyCommand(String(command || "")));
+    } catch {
+      return null;
     }
-    return Math.max(1, Math.round(pow * 10));
+    const ageArg = (cmd2.args || []).find((a) => a.name === "age");
+    if (!ageArg) return null;
+    const age = Number(ageArg.value);
+    if (!Number.isFinite(age)) return null;
+    if (age === -1) {
+      return { ticks: Infinity, age, streaming: false, infinite: true, source: "age = -1\uFF08\u65E0\u9650\uFF09" };
+    }
+    if (age > 0) {
+      return { ticks: age, age, streaming: isStreaming(cmd2), infinite: false, source: `age = ${age}` };
+    }
+    const nameArg = (cmd2.args || []).find((a) => a.name === "name");
+    const fallback = defaultLifetime(nameArg ? nameArg.value : "");
+    if (!fallback) return null;
+    return {
+      ticks: fallback,
+      age: 0,
+      streaming: isStreaming(cmd2),
+      infinite: false,
+      source: `age = 0\uFF0C\u6309\u7C92\u5B50\u7C7B\u578B ${nameArg ? nameArg.value : "?"} \u7684\u4E0A\u754C ${fallback}`
+    };
+  }
+  function isStreaming(cmd2) {
+    const head = (cmd2.path || []).join(" ");
+    return /tick-/.test(head);
+  }
+  function withLifespan(command, age) {
+    let cmd2;
+    try {
+      cmd2 = parseCommand(upgradeLegacyCommand(String(command || "")));
+    } catch {
+      return null;
+    }
+    if (!(cmd2.args || []).some((a) => a.name === "age")) return null;
+    const n = Math.trunc(Number(age));
+    if (!Number.isFinite(n)) return null;
+    return printWithOverrides(cmd2, { age: Math.max(-1, n) });
+  }
+  function sceneReach(scene) {
+    let max = 0;
+    for (const layer of scene.layers) {
+      if (layer.muted) continue;
+      for (const e of layer.events) {
+        const span = eventLifespan(e.command);
+        if (!span) continue;
+        if (span.infinite) continue;
+        const reach = e.tick + span.ticks;
+        if (reach > max) max = reach;
+      }
+    }
+    return max;
   }
 
   // web/shapes.js
@@ -9849,6 +12621,10 @@ void main() {
     // 这是实测发现的——第一版叫 flow，跑出来 15 个形状里只有波纹面的指令变了。
     glow: 0,
     // 流光：亮带对比度，0 = 不启用
+    // 流光的方式：相位从哪来。四种都只改亮度、不改几何，差别只在「什么东西决定
+    // 一颗粒子此刻亮不亮」——形状坐标 / 方位角 / 到中心的距离 / 什么都不看。
+    // 后三种几乎不动 size，专门给「半径小、粒子一放大就挤成一团」的形状用。
+    glowMode: "flow",
     // 流动快慢：**弧度/tick**，与光的旋臂的 `pattern` 同一量纲（那个是 0.05）。
     //
     // 第一版写成「每秒几圈」，默认 0.25 → 0.25*2π*20 = 31.4 弧度/秒，
@@ -9934,17 +12710,37 @@ void main() {
     // 混沌球半径 6、点距 0.11，比球面密，k 略放大
     chaos: () => "flp=0.8*(x+y+z)"
   };
+  var GLOW_NOTE = {
+    flow: "\u6D41\u5149",
+    sweep: "\u7ED5\u5708\u706F\u5854",
+    ripple: "\u540C\u5FC3\u6D9F\u6F2A",
+    pulse: "\u6574\u4F53\u547C\u5438"
+  };
   function hasFlowPhase(shapeId) {
     return Boolean(FLOW_PHASE[shapeId]);
   }
-  function appendFlow(command, phase, amt, speed) {
+  function appendFlow(command, phase, amt, speed, mode) {
     const matches = [...command.matchAll(/"([^"]*)"/g)];
     if (matches.length < 2) return command;
     const last = matches[matches.length - 1];
     const seed = last[1] === "null" ? "vx=0;vy=0;vz=0" : last[1];
     const rate = speed ?? 0.05;
-    const base = fmt(0.15 + 0.34 * amt);
-    const lines = [
+    const lines = flowLines(phase, amt, rate, mode);
+    const speedExpr = `"${seed};${lines}"`;
+    return command.slice(0, last.index) + speedExpr + command.slice(last.index + last[0].length);
+  }
+  function flowLines(phase, amt, rate, mode) {
+    const base = fmt(0.25 + 0.34 * amt);
+    if (mode === "sweep") {
+      return "flw=sin(s1+t*" + fmt(rate) + `);flw=max(flw,0);flw=flw*flw*flw;alpha=min(${base}+${fmt(0.78 * amt)}*flw,1);size=${fmt(0.9 + 0.2 * amt)}+${fmt(0.35 * amt)}*flw`;
+    }
+    if (mode === "ripple") {
+      return "flr=sin((dis+1.2*dy)*1.6-t*" + fmt(rate * 2) + `);flr=max(flr,0);flr=flr*flr*flr;alpha=min(${base}+${fmt(0.78 * amt)}*flr,1);size=${fmt(0.9 + 0.2 * amt)}+${fmt(0.35 * amt)}*flr`;
+    }
+    if (mode === "pulse") {
+      return "flq=0.5+0.5*sin(t*" + fmt(rate * 2) + `);alpha=${base}+${fmt(1 - Number(base))}*flq`;
+    }
+    return [
       phase,
       `fls=sin(flp+t*${fmt(rate)})`,
       "flb=max(fls,0)",
@@ -9968,9 +12764,7 @@ void main() {
       `alpha=min(${base}+${fmt(0.78 * amt)}*flb+${fmt(0.62 * amt)}*flh,1)`,
       // 尺寸跟着亮度走，亮部才显得大。上限 4.0：再大 WebGL 里会裁成方块。
       `size=${fmt(0.8 + 0.4 * amt)}+${fmt(1.5 * amt)}*flb+${fmt(1 * amt)}*flh`
-    ];
-    const speedExpr = `"${seed};${lines.join(";")}"`;
-    return command.slice(0, last.index) + speedExpr + command.slice(last.index + last[0].length);
+    ].join(";");
   }
   function speedExpression(p, edgeR, override) {
     const parts = [];
@@ -11151,14 +13945,810 @@ void main() {
     const p = { ...defaultValues(shape), ...values };
     let { command, note } = shape.build(p);
     const phase = FLOW_PHASE[shape.id];
-    if (phase && p.glow > 0) {
-      command = appendFlow(command, phase(p), p.glow, p.glowSpeed);
-      note = [note, "\u6D41\u5149"].filter(Boolean).join(" \xB7 ");
+    const mode = p.glowMode || "flow";
+    if (p.glow > 0 && (phase || mode !== "flow")) {
+      command = appendFlow(command, phase ? phase(p) : null, p.glow, p.glowSpeed, mode);
+      note = [note, GLOW_NOTE[mode] || "\u6D41\u5149"].filter(Boolean).join(" \xB7 ");
     }
     return { command, note: [note, motionHint(p)].filter(Boolean).join(" \xB7 "), shape };
   }
   function motionHint() {
     return "";
+  }
+
+  // web/shape_id.js
+  function normalize3(stmt) {
+    return stmt.replace(/-?\d+(?:\.\d+)?/g, "#").replace(/\s+/g, "");
+  }
+  function statementSet(command) {
+    const out = /* @__PURE__ */ new Set();
+    for (const m of String(command).matchAll(/"([^"]*)"/g)) {
+      for (const stmt of m[1].split(";")) {
+        const s = normalize3(stmt);
+        if (s && s.includes("=")) out.add(s);
+      }
+    }
+    return out;
+  }
+  var BRANCH_KEYS = ["strands", "turns", "depth", "rings", "arms", "petals", "sides", "mode"];
+  function variantsOf(shape) {
+    const baseValues = defaultValues(shape);
+    const out = [baseValues];
+    for (const spec of shape.params || []) {
+      const key2 = spec.key;
+      if (!(key2 in baseValues) || !Array.isArray(spec.options)) continue;
+      for (const opt of spec.options) {
+        const value = Array.isArray(opt) ? opt[0] : opt && typeof opt === "object" ? opt.value ?? opt.id : opt;
+        if (value !== void 0) out.push({ ...baseValues, [key2]: value });
+      }
+    }
+    for (const key2 of BRANCH_KEYS) {
+      const current = baseValues[key2];
+      if (typeof current !== "number") continue;
+      for (const value of [1, 2, 5, Math.round(current * 3)]) {
+        if (value !== current && value > 0) out.push({ ...baseValues, [key2]: value });
+      }
+    }
+    return out;
+  }
+  var table = null;
+  function profiles() {
+    if (table) return table;
+    const unions = /* @__PURE__ */ new Map();
+    const variants = /* @__PURE__ */ new Map();
+    for (const shape of SHAPES) {
+      const union = /* @__PURE__ */ new Set();
+      const perVariant = [];
+      for (const values of variantsOf(shape)) {
+        try {
+          const set = statementSet(buildShapeCommand(shape.id, values).command);
+          for (const stmt of set) union.add(stmt);
+          perVariant.push(set);
+        } catch {
+        }
+      }
+      unions.set(shape.id, union);
+      variants.set(shape.id, perVariant);
+    }
+    const df = /* @__PURE__ */ new Map();
+    for (const set of unions.values()) for (const stmt of set) df.set(stmt, (df.get(stmt) || 0) + 1);
+    const core = /* @__PURE__ */ new Map();
+    for (const [id, set] of unions) core.set(id, new Set([...set].filter((stmt) => df.get(stmt) === 1)));
+    table = { unions, core, variants };
+    return table;
+  }
+  function coverage(baseSet, candidate) {
+    if (baseSet.size === 0) return 0;
+    let hit = 0;
+    for (const stmt of baseSet) if (candidate.has(stmt)) hit++;
+    return hit / baseSet.size;
+  }
+  var MIN_SCORE = 0.75;
+  var HITS = /* @__PURE__ */ new Map();
+  var HIT_CACHE_MAX = 2e3;
+  var FALLBACK = 0.9;
+  function scoreOf(id, candidate) {
+    const { unions, core, variants } = profiles();
+    const coreSet = core.get(id);
+    let best = 0;
+    if (coreSet.size > 0) {
+      for (const set of variants.get(id) || []) {
+        const local = new Set([...set].filter((stmt) => coreSet.has(stmt)));
+        if (local.size === 0) continue;
+        const score = coverage(local, candidate);
+        if (score > best) best = score;
+      }
+    }
+    if (best > 0) return best;
+    for (const set of variants.get(id) || []) {
+      const score = coverage(set, candidate) * FALLBACK;
+      if (score > best) best = score;
+    }
+    return best;
+  }
+  function identifyShape(command) {
+    if (!command) return null;
+    const cached = HITS.get(command);
+    if (cached !== void 0) return cached;
+    const result = identify(command);
+    if (HITS.size >= HIT_CACHE_MAX) HITS.clear();
+    HITS.set(command, result);
+    return result;
+  }
+  function identify(command) {
+    const candidate = statementSet(command);
+    if (candidate.size === 0) return null;
+    let bestId = null;
+    let bestScore = 0;
+    for (const shape2 of SHAPES) {
+      const score = scoreOf(shape2.id, candidate);
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = shape2.id;
+      }
+    }
+    if (!bestId || bestScore < MIN_SCORE) return null;
+    const shape = SHAPES.find((s) => s.id === bestId);
+    if (!shape) return null;
+    return { id: shape.id, name: shape.name, family: shape.family || "basic", score: bestScore };
+  }
+
+  // web/scene_ui.js
+  var ROW_H = 22;
+  var AXIS_H = 18;
+  var PAD_L = 84;
+  var PAD_R = 16;
+  var EVENT_R = 4.5;
+  var MIN_AXIS = 120;
+  var EDGE_GRAB = 5;
+  var DRAG_THRESHOLD = 3;
+  var SceneUI = class {
+    /**
+     * @param {object} opts
+     * @param {HTMLElement} opts.listEl      左栏容器
+     * @param {HTMLCanvasElement} opts.canvasEl 时间轴画布
+     * @param {(command: string) => void} opts.onPickCommand 点事件时把指令灌进命令框
+     * @param {() => void} opts.onChange     场景结构变了（需要重跑）
+     * @param {() => boolean} [opts.onPreviewCommand] 「替换选中事件」预览时调用：
+     *        返回 true 表示已经就地替换、只重播当前层（不必整场从 0 重跑）
+     */
+    constructor({ listEl: listEl2, canvasEl, onPickCommand, onChange, selEl }) {
+      this.listEl = listEl2;
+      this.canvas = canvasEl;
+      this.ctx = canvasEl.getContext("2d");
+      this.onPickCommand = onPickCommand;
+      this.onChange = onChange || (() => {
+      });
+      this.selEl = selEl || null;
+      this.onPreviewCommand = null;
+      this.onEdit = null;
+      this.onSelectEvent = null;
+      this._notified = null;
+      this.scene = { version: 1, layers: [] };
+      this.playhead = 0;
+      this.selected = null;
+      this._bindCanvas();
+    }
+    // -------------------------------------------------------------------------
+    // 场景存取
+    // -------------------------------------------------------------------------
+    setScene(scene) {
+      this.scene = scene;
+      this.selected = null;
+      this.playhead = 0;
+      this.render();
+    }
+    getScene() {
+      return this.scene;
+    }
+    setPlayhead(tick) {
+      if (this.playhead === tick) return;
+      this.playhead = tick;
+      this.drawTimeline();
+    }
+    // -------------------------------------------------------------------------
+    // 操作
+    // -------------------------------------------------------------------------
+    newLayer() {
+      const layer = addLayer(this.scene);
+      this.selected = { layerId: layer.id, index: -1 };
+      this.render();
+      this.onChange();
+      return layer;
+    }
+    deleteLayer(layerId) {
+      if (!removeLayer(this.scene, layerId)) return;
+      if (this.selected && this.selected.layerId === layerId) this.selected = null;
+      this.render();
+      this.onChange();
+    }
+    /**
+     * 往指定图层加一条事件。tick 缺省用当前播放头——这是「在播放头位置插入」的
+     * 直接含义，也省得用户每次手填。
+     */
+    addEventToLayer(layerId, command, tick, shape) {
+      const layer = this.scene.layers.find((l) => l.id === layerId);
+      if (!layer) return null;
+      const event = addEvent(layer, tick === void 0 ? this.playhead : tick, command);
+      if (shape) setEventShape(event, shape);
+      this.selected = { layerId, index: layer.events.indexOf(event) };
+      this.render();
+      this.onChange();
+      this.onSelectEvent?.(event);
+      return event;
+    }
+    deleteSelectedEvent() {
+      if (!this.selected || this.selected.index < 0) return false;
+      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+      if (!layer) return false;
+      if (!removeEvent(layer, this.selected.index)) return false;
+      this.selected = null;
+      this.render();
+      this.onChange();
+      return true;
+    }
+    /**
+     * 把选中的事件换成新指令。
+     *
+     * `silent` 时不调 onChange：`onChange` 在 app.js 里是「整场从 0 重跑 + 重新
+     * 对准相机」，编辑指令时每敲一个字都那样重建一次太贵，也没必要。静默替换后
+     * 由调用方决定怎么重播（见 applyToSelected）。
+     */
+    replaceSelectedCommand(command, { silent = false, shape } = {}) {
+      if (!this.selected || this.selected.index < 0) return false;
+      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+      if (!layer || !layer.events[this.selected.index]) return false;
+      const event = layer.events[this.selected.index];
+      event.command = command;
+      if (shape) setEventShape(event, shape);
+      else delete event.shape;
+      this.render();
+      if (!silent) this.onChange();
+      return true;
+    }
+    /** 当前是否选中了某条事件（不是只选中了图层）。 */
+    hasSelection() {
+      return !!(this.selected && this.selected.index >= 0);
+    }
+    /** 选中事件当前的指令（没选中就是空串）。 */
+    selectedCommand() {
+      if (!this.hasSelection()) return "";
+      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+      const event = layer && layer.events[this.selected.index];
+      return event ? event.command : "";
+    }
+    /**
+     * 场景模式下「编辑选中的那条事件」的唯一入口。
+     *
+     * 换指令必须走**替换**，不能走「加到图层」——后者是新增事件，同一 tick 会
+     * 留下两条、旧的那条还在跑，用户看到的就是「改了没反应」（这正是修之前
+     * 的行为）。替换本身是静默的，重播交给 onPreviewCommand：它保存播放头位置
+     * 重跑一遍，不重新对准相机，比整场 restart 便宜得多。
+     */
+    applyToSelected(command, { shape } = {}) {
+      if (!this.hasSelection()) return false;
+      if (!this.replaceSelectedCommand(command, { silent: true, shape })) return false;
+      if (this.onPreviewCommand) this.onPreviewCommand();
+      else this.onChange();
+      return true;
+    }
+    /** 把选中的事件挪到另一个 tick，顺带重排。 */
+    moveSelectedToTick(tick) {
+      if (!this.selected || this.selected.index < 0) return false;
+      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+      if (!layer) return false;
+      const event = layer.events[this.selected.index];
+      if (!event) return false;
+      event.tick = Math.max(0, Math.trunc(tick));
+      layer.events.sort((a, b) => a.tick - b.tick);
+      this.selected = { layerId: layer.id, index: layer.events.indexOf(event) };
+      this.render();
+      this.onChange();
+      return true;
+    }
+    exportJSON() {
+      return sceneToJSON(this.scene);
+    }
+    importJSON(text) {
+      const raw = JSON.parse(text);
+      this.setScene(sceneFromJSON(raw));
+      this.onChange();
+    }
+    /**
+     * 导出 mcfunction：每个图层一份（给人读、看分段），外加一份能真正按 tick 回放的
+     * `playback.mcfunction`（挂进 tick.json 就能跑，见 `toPlaybackFunction`）。
+     */
+    exportMcfunctions(options = {}) {
+      return [...toMcfunctions(this.scene), toPlaybackFunction(this.scene, options)];
+    }
+    // -------------------------------------------------------------------------
+    // 渲染：左栏图层树
+    // -------------------------------------------------------------------------
+    render() {
+      this.listEl.innerHTML = "";
+      this._syncSelLabel();
+      const stats = sceneStats(this.scene);
+      const head = el("div", "scene-head");
+      head.appendChild(el("span", "scene-stat", `${stats.layers} \u56FE\u5C42 / ${stats.events} \u4E8B\u4EF6`));
+      const addBtn = el("button", "mini", "+ \u56FE\u5C42");
+      addBtn.onclick = () => this.newLayer();
+      head.appendChild(addBtn);
+      this.listEl.appendChild(head);
+      if (this.scene.layers.length === 0) {
+        this.listEl.appendChild(el("div", "scene-empty", "\u8FD8\u6CA1\u6709\u56FE\u5C42\u3002\u70B9\u300C+ \u56FE\u5C42\u300D\u5EFA\u4E00\u4E2A\uFF0C\u518D\u5728\u4E0B\u9762\u628A\u547D\u4EE4\u6846\u91CC\u7684\u6307\u4EE4\u52A0\u8FDB\u53BB\u3002"));
+      }
+      for (const layer of this.scene.layers) {
+        const box = el("div", "layer");
+        if (this.selected && this.selected.layerId === layer.id) box.classList.add("on");
+        const row = el("div", "layer-row");
+        const dot = el("span", "dot");
+        dot.style.background = layer.color;
+        dot.title = "\u70B9\u4E00\u4E0B\u6362\u989C\u8272";
+        dot.onclick = (e) => {
+          e.stopPropagation();
+          const i = LAYER_COLORS.indexOf(layer.color);
+          layer.color = LAYER_COLORS[(i + 1) % LAYER_COLORS.length];
+          this.render();
+        };
+        row.appendChild(dot);
+        const name = el("input", "layer-name");
+        name.value = layer.name;
+        name.oninput = () => {
+          layer.name = name.value;
+          this.drawTimeline();
+        };
+        name.onchange = () => this.onChange();
+        row.appendChild(name);
+        const mute = el("button", "mini" + (layer.muted ? " on" : ""), layer.muted ? "\u9759\u97F3" : "\u54CD");
+        mute.title = "\u9759\u97F3\u540E\u8FD9\u4E2A\u56FE\u5C42\u4E0D\u53C2\u4E0E\u64AD\u653E";
+        mute.onclick = (e) => {
+          e.stopPropagation();
+          layer.muted = !layer.muted;
+          this.render();
+          this.onChange();
+        };
+        row.appendChild(mute);
+        const del = el("button", "mini danger", "\xD7");
+        del.title = "\u5220\u9664\u56FE\u5C42";
+        del.onclick = (e) => {
+          e.stopPropagation();
+          this.deleteLayer(layer.id);
+        };
+        row.appendChild(del);
+        box.appendChild(row);
+        const evBox = el("div", "events");
+        if (layer.events.length === 0) {
+          evBox.appendChild(el("div", "events-empty", "\uFF08\u7A7A\uFF09"));
+        }
+        layer.events.forEach((event, index) => {
+          const item = el("div", "event");
+          const isSel = this.selected && this.selected.layerId === layer.id && this.selected.index === index;
+          if (isSel) item.classList.add("on");
+          item.appendChild(el("span", "event-tick", `t${event.tick}`));
+          const shapeName = shapeLabel(event.command);
+          if (shapeName) item.appendChild(el("span", "event-shape", shapeName));
+          item.appendChild(el("span", "event-cmd", shortCommand(event.command)));
+          item.title = shapeName ? `\u300C${shapeName}\u300D
+${event.command}
+\u70B9\u4E00\u4E0B\u628A\u6307\u4EE4\u8F7D\u5165\u547D\u4EE4\u6846\uFF1B\u6539\u5B8C\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\u6216\u76F4\u63A5 Ctrl+\u56DE\u8F66` : `\u70B9\u4E00\u4E0B\u628A\u6307\u4EE4\u8F7D\u5165\u547D\u4EE4\u6846\uFF1B\u6539\u5B8C\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\u6216\u76F4\u63A5 Ctrl+\u56DE\u8F66`;
+          item.onclick = () => {
+            this.selected = { layerId: layer.id, index };
+            this.render();
+            this.onPickCommand?.(event.command);
+            this.onSelectEvent?.(event);
+          };
+          evBox.appendChild(item);
+        });
+        box.appendChild(evBox);
+        const addEv = el("button", "mini wide", "\uFF0B \u52A0\u5F53\u524D\u6307\u4EE4\u5230\u6B64\u56FE\u5C42\uFF08\u65B0\u589E\u4E00\u6761\uFF09");
+        addEv.onclick = (e) => {
+          e.stopPropagation();
+          const cmd2 = this.onRequestCommand ? this.onRequestCommand() : "";
+          if (!cmd2) return;
+          this.addEventToLayer(layer.id, cmd2);
+        };
+        box.appendChild(addEv);
+        this.listEl.appendChild(box);
+      }
+      this.drawTimeline();
+    }
+    /** 选中事件（不是只选图层）时返回 {layer, event, index}，否则 null。 */
+    _selection() {
+      if (!this.selected || this.selected.index < 0) return null;
+      const layer = this.scene.layers.find((l) => l.id === this.selected.layerId);
+      if (!layer) return null;
+      const event = layer.events[this.selected.index];
+      if (!event) return null;
+      return { layer, event, index: this.selected.index };
+    }
+    /**
+     * 工具栏那行「正在编辑：图层 1 · t20 · 活 60」。
+     *
+     * 以前选中只表现为时间轴上一个加白边的点，用户点完不知道「现在改的到底是哪条」，
+     * 而命令框里的内容又随时在变——这是「点不明白」的主要来源之一。
+     */
+    /**
+     * 把「现在能点什么」同步到工具栏。
+     *
+     * 三个按钮（替换 / 删掉 / 挪到播放头）都要求先选中一条事件，但以前它们永远
+     * 可点，点了只弹一句「先在时间轴上点一个事件」——用户分不清是自己没选中还是
+     * 功能坏了。置灰之后，「不能点」本身就是说明。
+     */
+    _syncToolbar() {
+      const has = this.hasSelection();
+      for (const id of ["tl-apply", "tl-del-event", "tl-retime"]) {
+        const btn = document.getElementById(id);
+        if (btn) btn.disabled = !has;
+      }
+    }
+    _syncSelLabel() {
+      this._syncToolbar();
+      if (!this.selEl) return;
+      const sel = this._selection();
+      if (!sel) {
+        this.selEl.textContent = "\u672A\u9009\u4E2D\u4E8B\u4EF6\uFF08\u70B9\u65F6\u95F4\u8F74\u4E0A\u7684\u5706\u70B9\u9009\u4E2D\uFF0C\u62D6\u5706\u70B9\u6539\u65F6\u95F4\uFF0C\u62D6\u6761\u5C3E\u6539\u5BFF\u547D\uFF09";
+        this.selEl.classList.remove("on");
+        return;
+      }
+      const span = eventLifespan(sel.event.command);
+      let life;
+      if (!span) life = "\u65E0\u5BFF\u547D\u53C2\u6570";
+      else if (span.infinite) life = "\u65E0\u9650";
+      else life = `\u6D3B ${span.ticks} tick`;
+      const shapeName = shapeLabel(sel.event.command);
+      const head = shapeName ? `${shapeName} \xB7 ` : "";
+      this.selEl.textContent = `\u6B63\u5728\u7F16\u8F91\uFF1A${head}${sel.layer.name} \xB7 t${sel.event.tick} \xB7 ${life}`;
+      this.selEl.classList.add("on");
+    }
+    // -------------------------------------------------------------------------
+    // 渲染：时间轴
+    // -------------------------------------------------------------------------
+    _bindCanvas() {
+      let dragging = false;
+      let pendingTick = null;
+      let raf = 0;
+      let evDrag = null;
+      const posOf = (clientX, clientY) => {
+        const rect = this.canvas.getBoundingClientRect();
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      };
+      const xToTick = (clientX) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const tick = Math.round(this._xToTick(clientX - rect.left));
+        return Number.isFinite(tick) && tick >= 0 ? tick : null;
+      };
+      const flush = () => {
+        raf = 0;
+        if (pendingTick === null) return;
+        const tick = pendingTick;
+        pendingTick = null;
+        this.onSeek?.(tick);
+      };
+      const retimeEvent = (layer, event, tick) => {
+        event.tick = Math.max(0, Math.trunc(tick));
+        layer.events.sort((a, b) => a.tick - b.tick);
+        return layer.events.indexOf(event);
+      };
+      this.canvas.addEventListener("pointerdown", (e) => {
+        const { x, y } = posOf(e.clientX, e.clientY);
+        const sel = this._selection();
+        if (sel) {
+          const span = eventLifespan(sel.event.command);
+          if (span && !span.infinite && span.ticks > 0) {
+            const rowY = AXIS_H + this.scene.layers.indexOf(sel.layer) * ROW_H + ROW_H / 2;
+            const edgeX = Math.min(this.width - PAD_R, this._tickToX(sel.event.tick + span.ticks));
+            if (Math.abs(y - rowY) <= 6 && Math.abs(x - edgeX) <= EDGE_GRAB) {
+              evDrag = {
+                layer: sel.layer,
+                event: sel.event,
+                index: sel.index,
+                mode: "resize",
+                startX: x,
+                startY: y,
+                startAge: span.age > 0 ? span.age : span.ticks
+              };
+              this._freezeAxis();
+              this.canvas.setPointerCapture?.(e.pointerId);
+              return;
+            }
+          }
+        }
+        const hit = this._hitTest(x, y);
+        if (hit && hit.event) {
+          this.selected = { layerId: hit.layer.id, index: hit.index };
+          this.render();
+          this.onPickCommand?.(hit.event.command);
+          this.onSelectEvent?.(hit.event);
+          evDrag = {
+            layer: hit.layer,
+            event: hit.event,
+            index: hit.index,
+            mode: "pending",
+            startX: x,
+            startY: y,
+            startTick: hit.event.tick
+          };
+          this._freezeAxis();
+          this.canvas.setPointerCapture?.(e.pointerId);
+          return;
+        }
+        dragging = true;
+        this.canvas.setPointerCapture?.(e.pointerId);
+        const tick = xToTick(e.clientX);
+        if (tick !== null) this.onSeek?.(tick);
+      });
+      this.canvas.addEventListener("pointermove", (e) => {
+        const { x, y } = posOf(e.clientX, e.clientY);
+        if (evDrag) {
+          const dx = x - evDrag.startX;
+          if (evDrag.mode === "pending") {
+            if (Math.hypot(dx, y - evDrag.startY) < DRAG_THRESHOLD) return;
+            evDrag.mode = "move";
+          }
+          if (evDrag.mode === "move") {
+            const tick = Math.round(this._xToTick(x));
+            if (!Number.isFinite(tick)) return;
+            evDrag.index = retimeEvent(evDrag.layer, evDrag.event, tick);
+            this.selected = { layerId: evDrag.layer.id, index: evDrag.index };
+            this._syncSelLabel();
+            this.drawTimeline();
+            this.canvas.style.cursor = "grabbing";
+            return;
+          }
+          if (evDrag.mode === "resize") {
+            const tick = Math.round(this._xToTick(x));
+            if (!Number.isFinite(tick)) return;
+            const age = Math.max(1, tick - evDrag.event.tick);
+            const text = withLifespan(evDrag.event.command, age);
+            if (!text) return;
+            evDrag.event.command = text;
+            delete evDrag.event.shape;
+            this._syncSelLabel();
+            this.drawTimeline();
+            this.canvas.style.cursor = "ew-resize";
+            return;
+          }
+          return;
+        }
+        if (!dragging) {
+          this.canvas.style.cursor = this._cursorAt(x, y);
+          return;
+        }
+        pendingTick = xToTick(e.clientX);
+        if (pendingTick === null || raf) return;
+        raf = requestAnimationFrame(flush);
+      });
+      const endDrag = (e) => {
+        if (evDrag) {
+          const wasEdit = evDrag.mode === "move" || evDrag.mode === "resize";
+          evDrag = null;
+          this._thawAxis();
+          if (wasEdit) {
+            this.render();
+            if (this.onEdit) this.onEdit();
+            else this.onChange();
+          }
+          return;
+        }
+        if (!dragging) return;
+        dragging = false;
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        const tick = xToTick(e.clientX);
+        if (tick !== null) this.onSeek?.(tick);
+        pendingTick = null;
+      };
+      this.canvas.addEventListener("pointerup", endDrag);
+      this.canvas.addEventListener("pointercancel", endDrag);
+      this.canvas.addEventListener("dblclick", (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const hit = this._hitTest(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit && hit.event) this.onSeek?.(hit.event.tick);
+      });
+      const ro = new ResizeObserver(() => this.drawTimeline());
+      ro.observe(this.canvas);
+    }
+    _layout() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = this.canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
+        this.canvas.width = Math.round(w * dpr);
+        this.canvas.height = Math.round(h * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      this.width = w;
+      this.height = h;
+    }
+    /**
+     * 当前这次绘制用的轴长。
+     *
+     * 不能直接在 `_tickToX` 里调 `_axisMax()`：它要遍历全场景算 sceneReach，
+     * 200 条事件是 0.8ms，而画一次时间轴要转 400 多次坐标（每条事件三次），
+     * 合计 1.7 秒——拖播放头时整页卡死。轴长在一次 drawTimeline 里是常量，
+     * 算一次存下来即可；命中测试也必须用同一份，否则「点哪儿跳哪儿」会错位。
+     */
+    _span() {
+      if (this._axisNow) return this._axisNow;
+      this._axisNow = Math.max(20, this._axisMax());
+      return this._axisNow;
+    }
+    /** tick → 画布 x。轴范围留一点余量，最后一个事件不贴着右边缘。 */
+    _tickToX(tick) {
+      const span = this._span();
+      return PAD_L + (this.width - PAD_L - PAD_R) * tick / span;
+    }
+    _xToTick(x) {
+      const span = this._span();
+      return (x - PAD_L) / Math.max(1, this.width - PAD_L - PAD_R) * span;
+    }
+    _axisMax() {
+      if (this._frozenAxis) return this._frozenAxis;
+      const d = Math.max(MIN_AXIS, sceneDuration(this.scene), sceneReach(this.scene));
+      const step = niceTickStep(d);
+      return Math.ceil(d / step) * step + step;
+    }
+    /** 开始拖事件时冻住轴长；松手后放开并按新内容重算。 */
+    _freezeAxis() {
+      if (!this._frozenAxis) this._frozenAxis = this._axisMax();
+      this._axisNow = this._frozenAxis;
+    }
+    _thawAxis() {
+      this._frozenAxis = 0;
+      this._axisNow = 0;
+    }
+    drawTimeline() {
+      this._layout();
+      const frozen = this._frozenAxis;
+      this._axisNow = frozen || Math.max(20, this._axisMax());
+      const { ctx, width, height } = this;
+      ctx.fillStyle = "#0e141c";
+      ctx.fillRect(0, 0, width, height);
+      const layers = this.scene.layers;
+      const axisMax = this._axisNow;
+      const rows = Math.max(1, layers.length);
+      const step = niceTickStep(axisMax);
+      ctx.strokeStyle = "rgba(120,150,190,0.16)";
+      ctx.fillStyle = "#6d7f93";
+      ctx.font = '10px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+      ctx.textBaseline = "top";
+      ctx.lineWidth = 1;
+      for (let t = 0; t <= axisMax; t += step) {
+        const x = this._tickToX(t);
+        if (x > width - 4) break;
+        ctx.beginPath();
+        ctx.moveTo(x, AXIS_H);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+        ctx.fillText(String(t), x + 2, 3);
+      }
+      if (layers.length === 0) {
+        ctx.fillStyle = "#6d7f93";
+        ctx.fillText("\u65F6\u95F4\u8F74\uFF1A\u5148\u5EFA\u4E00\u4E2A\u56FE\u5C42", PAD_L, AXIS_H + 10);
+        return;
+      }
+      layers.forEach((layer, i) => {
+        const y = AXIS_H + i * ROW_H + ROW_H / 2;
+        ctx.fillStyle = layer.muted ? "rgba(120,140,160,0.5)" : layer.color;
+        ctx.font = '11px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+        ctx.textBaseline = "middle";
+        ctx.fillText(clip(layer.name, 12), 6, y);
+        if (i % 2 === 1) {
+          ctx.fillStyle = "rgba(255,255,255,0.02)";
+          ctx.fillRect(PAD_L, AXIS_H + i * ROW_H, width - PAD_L - PAD_R, ROW_H);
+        }
+        layer.events.forEach((event, index) => {
+          const isSel = this.selected && this.selected.layerId === layer.id && this.selected.index === index;
+          this._drawEvent(ctx, layer, event, y, isSel, width);
+        });
+      });
+      const px = this._tickToX(this.playhead);
+      ctx.strokeStyle = "rgba(255,120,120,0.85)";
+      ctx.beginPath();
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, height);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,120,120,0.95)";
+      ctx.fillRect(px - 1, 0, 3, 3);
+    }
+    /**
+     * 画一条事件：生命线条 + 圆点 + 右端抓手。
+     *
+     * 条从事件 tick 画到 tick+age，颜色是图层色但透明度低——它表示「这段有粒子」，
+     * 不该比「这条指令在这儿被触发」的圆点更抢眼。
+     */
+    _drawEvent(ctx, layer, event, y, isSel, width) {
+      const x0 = this._tickToX(event.tick);
+      const span = eventLifespan(event.command);
+      const color = layer.muted ? "#4a5563" : layer.color;
+      const right = width - PAD_R;
+      if (span && span.ticks > 0) {
+        const x1 = span.infinite ? right : Math.min(right, this._tickToX(event.tick + span.ticks));
+        if (x1 > x0 + 1) {
+          ctx.fillStyle = hexAlpha(color, layer.muted ? 0.1 : isSel ? 0.34 : 0.2);
+          ctx.fillRect(x0, y - 3, x1 - x0, 6);
+          if (span.streaming) {
+            ctx.save();
+            ctx.strokeStyle = hexAlpha(color, 0.5);
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x0, y - 3.5);
+            ctx.lineTo(x1, y - 3.5);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (span.infinite) {
+            ctx.fillStyle = hexAlpha(color, 0.55);
+            ctx.beginPath();
+            ctx.moveTo(right - 5, y - 4);
+            ctx.lineTo(right, y);
+            ctx.lineTo(right - 5, y + 4);
+            ctx.closePath();
+            ctx.fill();
+          }
+          if (isSel && !span.infinite) {
+            ctx.fillStyle = hexAlpha(color, 0.9);
+            ctx.fillRect(x1 - 1.5, y - 4.5, 3, 9);
+          }
+        }
+      }
+      ctx.beginPath();
+      ctx.arc(x0, y, isSel ? EVENT_R + 1.6 : EVENT_R, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (isSel) {
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+    }
+    /** 鼠标形状：能拖什么就给什么提示。 */
+    _cursorAt(x, y) {
+      if (y < AXIS_H) return "ew-resize";
+      const sel = this._selection();
+      if (sel) {
+        const span = eventLifespan(sel.event.command);
+        if (span && !span.infinite && span.ticks > 0) {
+          const rowY = AXIS_H + this.scene.layers.indexOf(sel.layer) * ROW_H + ROW_H / 2;
+          const edgeX = Math.min(this.width - PAD_R, this._tickToX(sel.event.tick + span.ticks));
+          if (Math.abs(y - rowY) <= 6 && Math.abs(x - edgeX) <= EDGE_GRAB) return "ew-resize";
+        }
+      }
+      const hit = this._hitTest(x, y);
+      if (hit && hit.event) return "grab";
+      return "crosshair";
+    }
+    _hitTest(x, y) {
+      if (y < AXIS_H) return null;
+      const i = Math.floor((y - AXIS_H) / ROW_H);
+      const layers = this.scene.layers;
+      if (i < 0 || i >= layers.length) return null;
+      const layer = layers[i];
+      const rowY = AXIS_H + i * ROW_H + ROW_H / 2;
+      let best = null;
+      layer.events.forEach((event, index) => {
+        const ex = this._tickToX(event.tick);
+        const d = Math.hypot(x - ex, y - rowY);
+        if (d <= EVENT_R + 4 && (!best || d < best.d)) best = { d, event, index, layer };
+      });
+      return best;
+    }
+  };
+  function hexAlpha(hex, a) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+    if (!m) return `rgba(120,150,190,${a})`;
+    const n = parseInt(m[1], 16);
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+  }
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== void 0) n.textContent = text;
+    return n;
+  }
+  function clip(s, n) {
+    const str = String(s);
+    return str.length <= n ? str : str.slice(0, n - 1) + "\u2026";
+  }
+  function shapeLabel(command) {
+    const hit = identifyShape(command);
+    return hit ? hit.name : "";
+  }
+  function shortCommand(cmd2) {
+    const s = String(cmd2).replace(/^\/?(particleex|particlex)\s+/, "");
+    return s.length <= 34 ? s : s.slice(0, 33) + "\u2026";
+  }
+  function niceTickStep(span) {
+    const raw = Math.max(1, span) / 6;
+    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 5, 10]) {
+      if (pow * m >= raw) return Math.max(1, Math.round(pow * m));
+    }
+    return Math.max(1, Math.round(pow * 10));
   }
 
   // web/shape_thumb.js
@@ -11357,8 +14947,22 @@ void main() {
       this.values = {};
       this.groupOpen = Object.fromEntries(GROUPS.map((g) => [g.id, g.open]));
       this.familyOpen = Object.fromEntries(FAMILIES.map((f) => [f.id, f.open]));
+      this._hint = "";
       this._renderList();
       this.select(this.shapeId);
+    }
+    /**
+     * 面板顶部那句「这组参数是哪来的」。
+     *
+     * <p>只在「参数不是用户自己调出来的」时才有内容：比如选中一条手改过指令的
+     * 事件，形状认得出、参数只能给默认值——不说清楚，用户会以为自己上次调好的
+     * 数值被代码改回去了。
+     */
+    setHint(text) {
+      const next = String(text || "");
+      if (next === this._hint) return;
+      this._hint = next;
+      this._renderPanel();
     }
     _renderList() {
       this.listEl.innerHTML = "";
@@ -11408,6 +15012,22 @@ void main() {
       this.cancelThumbs?.();
       this.cancelThumbs = paintThumbs(thumbs);
     }
+    /**
+     * 把面板切到「某个已存在的事件」上：形状 + 参数都按事件里记的来。
+     *
+     * <p>与 `select()` 的区别是**不 emit**。`select()` 代表「用户在列表里挑了一个
+     * 形状」这个动作，场景模式下会直接落一条事件；而这里是「用户点了已有事件」，
+     * 再生一条就成了复制。真正把新参数写回事件，靠用户接着拖滑杆时的那次 emit。
+     */
+    loadFrom(id, values) {
+      const shape = findShape(id);
+      this.shapeId = shape.id;
+      this.values = { ...defaultValues(shape), ...values || {} };
+      for (const n of this.listEl.querySelectorAll(".item")) {
+        n.classList.toggle("on", n.dataset.shape === this.shapeId);
+      }
+      this._renderPanel();
+    }
     select(id) {
       this.shapeId = findShape(id).id;
       const keepGroup = this.values.group;
@@ -11417,7 +15037,7 @@ void main() {
         n.classList.toggle("on", n.dataset.shape === this.shapeId);
       }
       this._renderPanel();
-      this.emit(true);
+      this.emit(true, "select");
     }
     /**
      * 双击标签复位。
@@ -11617,6 +15237,7 @@ void main() {
       head.appendChild(el2("span", "panel-title", shape.name));
       head.appendChild(el2("span", "panel-note", shape.note));
       this.panelEl.appendChild(head);
+      if (this._hint) this.panelEl.appendChild(el2("div", "panel-hint", this._hint));
       const bodies = {};
       const counts = {};
       for (const g of GROUPS) {
@@ -11812,20 +15433,32 @@ void main() {
         queueMicrotask(() => this._renderPanel());
       });
       const glowOk = hasFlowPhase(shape.id);
-      const glowHint = glowOk ? "" : "\uFF08\u8FD9\u4E2A\u5F62\u72B6\u81EA\u5E26\u4EAE\u5EA6\u903B\u8F91\uFF0C\u4E0D\u7528\u901A\u7528\u6D41\u5149\uFF09";
+      const glowHint = glowOk ? "" : "\uFF08\u8FD9\u4E2A\u5F62\u72B6\u81EA\u5E26\u4EAE\u5EA6\u903B\u8F91\uFF0C\u300C\u6D41\u52A8\u4EAE\u5E26\u300D\u7528\u4E0D\u4E86\uFF0C\u53E6\u4E09\u79CD\u53EF\u4EE5\uFF09";
       const glowWrap = this._slider("glow", { label: "\u6D41\u5149" + glowHint, min: 0, max: 1, step: 0.05 });
       const glowSpeedWrap = this._slider("glowSpeed", { label: "\u6D41\u52A8\u5FEB\u6162", min: 0.01, max: 0.3, step: 0.01 });
+      const glowModeWrap = this._select("glowMode", {
+        label: "\u6D41\u5149\u65B9\u5F0F",
+        options: [
+          ["flow", "\u6D41\u52A8\u4EAE\u5E26"],
+          ["sweep", "\u7ED5\u5708\u706F\u5854"],
+          ["ripple", "\u540C\u5FC3\u6D9F\u6F2A"],
+          ["pulse", "\u6574\u4F53\u547C\u5438"]
+        ],
+        value: "flow"
+      });
       if (!glowOk) {
-        for (const w of [glowWrap, glowSpeedWrap]) {
-          const r = w.querySelector("input[type=range]");
-          if (r) {
-            r.disabled = true;
-            r.style.opacity = "0.45";
-          }
+        const sel = glowModeWrap.querySelector("select");
+        const opt = sel && sel.querySelector("option[value=flow]");
+        if (opt) {
+          opt.disabled = true;
+          opt.textContent = "\u6D41\u52A8\u4EAE\u5E26\uFF08\u6B64\u5F62\u72B6\u4E0D\u53EF\u7528\uFF09";
         }
+        if (sel && sel.value === "flow") sel.value = "sweep";
+        if (sel && sel.value === "sweep" && this.values.glowMode === "flow") this.values.glowMode = "sweep";
       }
       add("motion", glowWrap);
       add("motion", glowSpeedWrap);
+      add("motion", glowModeWrap);
       add("orient", this._slider("stand", { label: "\u7ACB\u8D77\u6765\xB0", min: 0, max: 180, step: 5 }));
       add("orient", this._slider("facing", { label: "\u671D\u5411\xB0", min: -180, max: 180, step: 5 }));
       add("orient", this._slider("tiltX", { label: "\u503E\u659C X\xB0", min: -180, max: 180, step: 5 }));
@@ -11842,12 +15475,18 @@ void main() {
       this.scaleNote = el2("div", "panel-scale");
       this.panelEl.appendChild(this.scaleNote);
     }
-    /** 生成一次指令。run=true 时才真的交给外面去跑。 */
-    emit(runNow) {
-      const { command, note } = buildShapeCommand(this.shapeId, this.values);
+    /**
+     * 生成一次指令。run=true 时才真的交给外面去跑。
+     *
+     * `source` 说明这次是「在列表里挑了一个形状」（select）还是「在拖参数」
+     * （tune）。场景模式要区分这两件事：挑形状是一次明确的动作，可以直接落一条
+     * 事件；拖滑杆则是连续调参，每松一次手都落一条会让场景迅速变成垃圾堆。
+     */
+    emit(runNow, source = "tune") {
+      const { command, note, shape } = buildShapeCommand(this.shapeId, this.values);
       this.lastCommand = command;
       if (this.scaleNote) this.scaleNote.textContent = note || "";
-      this.onCommand?.(command, runNow);
+      this.onCommand?.(command, runNow, { shape, source });
     }
     /** 界面上的「换一组随机的参数」，用来快速碰运气找形状。 */
     randomize() {
@@ -12128,6 +15767,87 @@ void main() {
       if (this.running.length > 0) return false;
       const flat = _ScenePlayer.flatten(this.scene);
       return flat.every(({ layer, index }) => this.fired.has(`${layer.id}#${index}`));
+    }
+    /**
+     * 取出当前进度快照。
+     *
+     * 快照只记「还会被后续 tick 读到的量」，不记 scene 本身——scene 是外部改的，
+     * 存进快照就等于存了第二份真值，改完事件后旧快照还能用，错得很隐蔽。调用方
+     * 自己负责在场景变了之后丢掉快照。
+     *
+     * 有仿真还在异步铺点（图片/文字/视频）时返回 null：那一刻的状态还没定。
+     */
+    snapshot() {
+      const sims = [];
+      for (const r of this.running) {
+        if (r.sim) {
+          const s = r.sim.snapshot();
+          if (!s) return null;
+          sims.push({ layerId: r.layerId, index: sims.length, sim: s });
+        } else {
+          sims.push({ layerId: r.layerId, index: sims.length, sim: null });
+        }
+      }
+      return {
+        tick: this.tick,
+        fired: Array.from(this.fired),
+        control: this.control,
+        errors: this.errors.slice(),
+        warnings: this.warnings.slice(),
+        // running 的顺序就是渲染顺序，必须原样保留
+        running: this.running.map((r, i) => ({
+          layerId: r.layerId,
+          layerName: r.layerName,
+          color: r.color,
+          tick: r.tick,
+          command: r.command,
+          startedAt: r.startedAt,
+          sim: sims[i].sim
+        }))
+      };
+    }
+    /**
+     * 把快照写回来。
+     *
+     * 仿真的不可变部分（cmd / spec / exe）从「按同一条指令新建出来的仿真」上继承，
+     * 所以还原要先把指令重新解析一遍。解析失败就跳过那一条，不让一条坏指令毁掉
+     * 整次还原——它本来在正向播放里也只是进 errors 然后不跑。
+     */
+    restore(snap) {
+      if (!snap) return this;
+      this.tick = snap.tick;
+      this.fired = new Set(snap.fired);
+      this.control = snap.control;
+      this.errors = snap.errors.slice();
+      this.warnings = snap.warnings.slice();
+      this.running = [];
+      for (const r of snap.running) {
+        let sim2 = null;
+        if (r.sim) {
+          let parsed;
+          try {
+            parsed = parseCommand(upgradeLegacyCommand(r.command));
+          } catch (e) {
+            this.errors.push(`${r.layerName} \xB7 tick ${r.tick}\uFF1A\u5FEB\u7167\u8FD8\u539F\u65F6\u6307\u4EE4\u89E3\u6790\u5931\u8D25`);
+            continue;
+          }
+          try {
+            sim2 = createSimulation(parsed, { origin: this.origin, seed: this.seed });
+            sim2.restore(r.sim);
+          } catch (e) {
+            this.errors.push(`${r.layerName} \xB7 tick ${r.tick}\uFF1A\u5FEB\u7167\u8FD8\u539F\u5931\u8D25\uFF08${e && e.message || e}\uFF09`);
+            continue;
+          }
+        }
+        const ev = new RunningEvent(
+          { id: r.layerId, name: r.layerName, color: r.color },
+          { tick: r.tick, command: r.command },
+          sim2
+        );
+        ev.startedAt = r.startedAt;
+        this.running.push(ev);
+      }
+      return this;
     }
     /** 场景总时长估算：最后一个事件的 tick + 该事件的粒子寿命上界。 */
     estimateTicks() {
@@ -12663,6 +16383,7 @@ void main() {
     if (check.errors.length > 5) addNotice(`\u2026\u8FD8\u6709 ${check.errors.length - 5} \u6761\u9519\u8BEF`, true);
     player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
     simTicks = 0;
+    seekKeys.clear();
     sceneUI.setPlayhead(0);
     statusEl.innerHTML = `\u573A\u666F \xB7 <span class="n">0</span> \u7C92\u5B50`;
     tickbox.textContent = "tick 0 / ~0";
@@ -12699,6 +16420,7 @@ void main() {
     }
     player.step();
     simTicks = player.tick;
+    storeSeekKey(player);
     sceneUI.setPlayhead(player.tick);
     const n = player.particles.length;
     statusEl.innerHTML = `\u573A\u666F \xB7 <span class="n">${n}</span> \u7C92\u5B50 \xB7 ${player.running.length} \u4E2A\u4EFF\u771F`;
@@ -12711,9 +16433,10 @@ void main() {
     if (!sceneMode) return;
     const saved = saveScene(sceneUI.getScene());
     if (!saved.ok) addNotice(saved.error, true);
+    dropSeekKeys();
     restartScene();
   }
-  function applyCommandToSelected(cmd2, { strict = true } = {}) {
+  function applyCommandToSelected(cmd2, { strict = true, shape = null } = {}) {
     if (!sceneMode) return false;
     if (!sceneUI.hasSelection()) {
       if (strict) addNotice("\u5148\u5728\u65F6\u95F4\u8F74\u4E0A\u70B9\u4E00\u4E2A\u4E8B\u4EF6\uFF0C\u518D\u6539\u6307\u4EE4\u6216\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\u3002", true);
@@ -12731,12 +16454,42 @@ void main() {
       if (strict) addNotice(`\u6307\u4EE4\u8FD8\u4E0D\u5B8C\u6574\uFF1A${e.message}`, true);
       return false;
     }
-    if (!sceneUI.applyToSelected(upgraded)) {
+    const side = shape ? { id: shape.id, values: { ...shapeUI.values } } : null;
+    if (!sceneUI.applyToSelected(upgraded, { shape: side })) {
       addNotice("\u66FF\u6362\u5931\u8D25\uFF1A\u9009\u4E2D\u7684\u4E8B\u4EF6\u5DF2\u7ECF\u4E0D\u5728\u4E86\u3002", true);
       return false;
     }
     const saved = saveScene(sceneUI.getScene());
     if (!saved.ok) addNotice(saved.error, true);
+    return true;
+  }
+  function addShapeEvent(cmd2, shape) {
+    const text = upgradeLegacyCommand(String(cmd2 || "").trim());
+    if (!text) {
+      addNotice("\u8FD9\u4E2A\u9020\u578B\u6CA1\u6709\u751F\u6210\u6307\u4EE4\u3002", true);
+      return false;
+    }
+    try {
+      parseCommand(text);
+    } catch (e) {
+      addNotice(`\u8FD9\u4E2A\u9020\u578B\u7684\u6307\u4EE4\u89E3\u6790\u4E0D\u4E86\uFF1A${e.message}`, true);
+      return false;
+    }
+    const current = sceneUI.getScene();
+    const pick = sceneUI.selected ? current.layers.find((l) => l.id === sceneUI.selected.layerId) : null;
+    let target = pick || current.layers[0];
+    if (!target) target = sceneUI.newLayer();
+    const side = shape ? { id: shape.id, values: { ...shapeUI.values } } : null;
+    const event = sceneUI.addEventToLayer(target.id, text, void 0, side);
+    if (!event) {
+      addNotice("\u6CA1\u80FD\u52A0\u8FDB\u56FE\u5C42\u3002", true);
+      return false;
+    }
+    const saved = saveScene(sceneUI.getScene());
+    if (!saved.ok) addNotice(saved.error, true);
+    setShapePanel(false);
+    commandBox.value = text;
+    addNotice(`\u5DF2\u52A0\u5230\u300C${target.name}\u300D\u7684 t${event.tick}\uFF1A${shape?.name || "\u9020\u578B"}\u3002\u62D6\u53F3\u680F\u6ED1\u6746\u7EE7\u7EED\u8C03\u3002`, false);
     return true;
   }
   function previewSceneCommand() {
@@ -12751,14 +16504,26 @@ void main() {
     const target = Math.max(0, simTicks);
     const my = ++seekSeq;
     const scene = sceneUI.getScene();
+    const hit = findSeekKey(target);
     player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
     simTicks = 0;
-    for (let t = 0; t < target; t++) {
+    if (hit) {
+      try {
+        player.restore(hit.entry);
+        simTicks = player.tick;
+      } catch (e) {
+        seekKeys.clear();
+        player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+        simTicks = 0;
+      }
+    }
+    while (player.tick < target) {
       const pend2 = player.pending;
       if (pend2) await pend2;
       if (my !== seekSeq) return;
       if (player.finished) break;
       player.step();
+      storeSeekKey(player);
     }
     const pend = player.pending;
     if (pend) await pend;
@@ -12909,22 +16674,22 @@ void main() {
       return;
     }
     const scene = sceneUI.getScene();
-    const target = sceneUI.selected ? scene.layers.find((l) => l.id === sceneUI.selected.layerId) : scene.layers[0];
-    if (!target) {
-      addNotice("\u8FD8\u6CA1\u6709\u56FE\u5C42\uFF0C\u5148\u70B9\u300C+ \u56FE\u5C42\u300D\u3002", true);
-      return;
-    }
+    let target = sceneUI.selected ? scene.layers.find((l) => l.id === sceneUI.selected.layerId) : scene.layers[0];
+    if (!target) target = sceneUI.newLayer();
     sceneUI.addEventToLayer(target.id, upgradeLegacyCommand(cmd2));
   };
+  function setShapePanel(open) {
+    sceneShapeOpen = open;
+    $("shape-panel").classList.toggle("scene-mode", open);
+    $("shape-list").hidden = !open;
+    $("scene-list").hidden = open;
+  }
   $("tl-shape").onclick = () => {
-    sceneShapeOpen = !sceneShapeOpen;
-    $("shape-panel").classList.toggle("scene-mode", sceneShapeOpen);
-    $("shape-list").hidden = !sceneShapeOpen;
-    $("scene-list").hidden = sceneShapeOpen;
+    setShapePanel(!sceneShapeOpen);
     if (sceneShapeOpen && shapeUI) {
       shapeUI.emit(false);
       addNotice(
-        sceneUI.hasSelection() ? "\u9009\u597D\u9020\u578B\u540E\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\uFF0C\u6216\u6539\u6ED1\u6746\u4F1A\u5373\u65F6\u9884\u89C8\u3002" : "\u9009\u597D\u9020\u578B\u540E\u70B9\u300C\u628A\u5F53\u524D\u6307\u4EE4\u52A0\u5230\u9009\u4E2D\u56FE\u5C42\u300D\uFF0C\u6216\u5728\u65F6\u95F4\u8F74\u4E0A\u70B9\u4E00\u4E2A\u4E8B\u4EF6\u518D\u66FF\u6362\u3002",
+        sceneUI.hasSelection() ? "\u9009\u597D\u9020\u578B\u540E\u70B9\u300C\u66FF\u6362\u9009\u4E2D\u4E8B\u4EF6\u300D\uFF0C\u6216\u6539\u6ED1\u6746\u4F1A\u5373\u65F6\u9884\u89C8\u3002" : "\u5728\u9020\u578B\u5217\u8868\u91CC\u70B9\u4E00\u4E0B\u5C31\u843D\u4E00\u6761\u4E8B\u4EF6\uFF1B\u6216\u5148\u5728\u65F6\u95F4\u8F74\u4E0A\u70B9\u4E00\u4E2A\u4E8B\u4EF6\u518D\u6362\u3002",
         false
       );
     }
@@ -12990,15 +16755,38 @@ void main() {
     sceneUI = new SceneUI({
       listEl: $("scene-list"),
       canvasEl: $("timeline"),
+      selEl: $("tl-sel"),
       onPickCommand: (cmd2) => {
         commandBox.value = cmd2;
         if (!sceneMode) run(cmd2);
       },
       onChange: () => onSceneChanged()
     });
+    sceneUI.onSelectEvent = (event) => {
+      if (!shapeUI) return;
+      const side = eventShape(event);
+      if (side) {
+        shapeUI.loadFrom(side.id, side.values);
+        shapeUI.setHint("");
+        return;
+      }
+      const guess = identifyShape(event.command);
+      if (guess) {
+        shapeUI.loadFrom(guess.id, null);
+        shapeUI.setHint("\u8FD9\u6761\u4E8B\u4EF6\u6CA1\u8BB0\u4F4F\u53C2\u6570\uFF08\u6307\u4EE4\u88AB\u624B\u6539\u8FC7\u6216\u6765\u81EA\u5BFC\u5165\uFF09\uFF0C\u4E0B\u9762\u663E\u793A\u7684\u662F\u9ED8\u8BA4\u503C\u3002");
+      } else {
+        shapeUI.setHint("\u8BA4\u4E0D\u51FA\u8FD9\u6761\u6307\u4EE4\u662F\u54EA\u4E2A\u9020\u578B\uFF0C\u53C2\u6570\u9762\u677F\u4FDD\u6301\u539F\u6837\u3002");
+      }
+    };
     sceneUI.onRequestCommand = () => commandBox.value.trim();
     sceneUI.onSeek = (tick) => seekScene(tick);
     sceneUI.onPreviewCommand = () => {
+      replaySceneToTick();
+    };
+    sceneUI.onEdit = () => {
+      const saved = saveScene(sceneUI.getScene());
+      if (!saved.ok) addNotice(saved.error, true);
+      dropSeekKeys();
       replaySceneToTick();
     };
     const restored = loadScene();
@@ -13008,11 +16796,18 @@ void main() {
     shapeUI = new ShapeUI({
       listEl: $("shape-list"),
       panelEl: $("shape-panel"),
-      onCommand: (cmd2, runNow) => {
+      onCommand: (cmd2, runNow, info) => {
         commandBox.value = cmd2;
         if (!runNow) return;
         if (sceneMode) {
-          if (sceneUI.hasSelection()) applyCommandToSelected(cmd2);
+          if (sceneUI.hasSelection()) {
+            applyCommandToSelected(cmd2, { shape: info?.shape || null });
+            if (info?.source === "select") {
+              addNotice(`\u5DF2\u6362\u6210\u300C${info.shape?.name || "\u8FD9\u4E2A\u9020\u578B"}\u300D\uFF0C\u62D6\u53F3\u680F\u6ED1\u6746\u7EE7\u7EED\u8C03\u3002`, false);
+            }
+            return;
+          }
+          if (info?.source === "select") addShapeEvent(cmd2, info.shape);
           return;
         }
         run(cmd2);
@@ -13043,18 +16838,57 @@ void main() {
     requestAnimationFrame(frame);
   })();
   var seekSeq = 0;
+  var SEEK_KEY_STEP = 30;
+  var SEEK_KEY_LIMIT = 24;
+  var sceneEpoch = 0;
+  var seekKeys = /* @__PURE__ */ new Map();
+  function dropSeekKeys() {
+    sceneEpoch++;
+    seekKeys.clear();
+  }
+  function findSeekKey(target) {
+    let best = null;
+    for (const [tick, entry] of seekKeys) {
+      if (tick <= target && (best === null || tick > best.tick)) best = { tick, entry };
+    }
+    return best;
+  }
+  function storeSeekKey(player2) {
+    const tick = player2.tick;
+    if (tick % SEEK_KEY_STEP !== 0) return;
+    const snap = player2.snapshot();
+    if (!snap) return;
+    seekKeys.set(tick, snap);
+    if (seekKeys.size <= SEEK_KEY_LIMIT) return;
+    const keep = Array.from(seekKeys.keys()).sort((a, b) => Math.abs(a - tick) - Math.abs(b - tick));
+    for (const k of keep.slice(SEEK_KEY_LIMIT)) seekKeys.delete(k);
+  }
   async function seekScene(target) {
     if (!sceneMode) return;
     const my = ++seekSeq;
     const scene = sceneUI.getScene();
+    const hit = findSeekKey(target);
+    const epoch = sceneEpoch;
     player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
     simTicks = 0;
-    for (let t = 0; t < target; t++) {
+    if (hit) {
+      try {
+        player.restore(hit.entry);
+        simTicks = player.tick;
+      } catch (e) {
+        seekKeys.clear();
+        player = new ScenePlayer(scene, { origin: [0, 0, 0], seed: 12345 });
+        simTicks = 0;
+      }
+    }
+    while (player.tick < target) {
       const pend2 = player.pending;
       if (pend2) await pend2;
       if (my !== seekSeq) return;
       if (player.finished) break;
       player.step();
+      if (sceneEpoch !== epoch) return;
+      storeSeekKey(player);
     }
     const pend = player.pending;
     if (pend) await pend;
