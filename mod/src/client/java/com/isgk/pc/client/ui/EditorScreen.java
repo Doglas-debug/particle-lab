@@ -2,8 +2,12 @@ package com.isgk.pc.client.ui;
 
 import com.isgk.pc.client.ClientMessages;
 import com.isgk.pc.client.command.ButterflySpawn;
+import com.isgk.pc.client.command.CloudGen;
+import com.isgk.pc.client.command.CloudUtil;
+import com.isgk.pc.client.command.ImageUtil;
 import com.isgk.pc.client.command.ParticleLabCommand;
 import com.isgk.pc.client.command.ParticleRunner;
+import com.isgk.pc.client.command.VideoUtil;
 import com.isgk.pc.client.engine.EngineDefaults;
 import com.isgk.pc.client.engine.EngineParticle;
 import com.isgk.pc.client.engine.EngineParticleRenderState;
@@ -411,6 +415,13 @@ public final class EditorScreen extends Screen {
     private String mediaArg = "heart16.png";
     private double mediaScaling = 0.5;
     private double mediaDpb = 4.0;
+    /** 媒体目录扫描的节流：img2cloud 写出来的文件要能在 1 秒内自己出现在列表里。 */
+    private static final long MEDIA_SCAN_MS = 800;
+    private long mediaScannedAt;
+    private String mediaSig = "";
+    /** 点云生成块选中的图与模式（不落盘：每次开面板默认第一张、第一种）。 */
+    private String cloudGenImage = "";
+    private int cloudGenMode;
 
     public EditorScreen() {
         super(Component.literal("粒子面板"));
@@ -2160,23 +2171,41 @@ public final class EditorScreen extends Screen {
         int chipX = contentLeft();
         int chipW = contentW();
 
-        line(chipX, y, "用自研引擎铺（EG）：图片 / 文字 / 视频点阵 / 点云");
-        y += 12;
         y = chips(chipX, y, chipW, MEDIA_KIND_LABELS, this.mediaKind, v -> {
-            // 切到点云时把图名换成一个真存在的点云文件 —— 留着 heart16.png
-            // 会让「发送」直接报找不到文件，看起来像面板坏了
-            // 只在不叫 .txt 时换：参数导入（panel params）也走这条回调，已经点名的文件不该被顶掉
-            if (v == 3 && (this.mediaArg == null || this.mediaArg.isBlank()
-                    || !this.mediaArg.toLowerCase().endsWith(".txt"))) {
-                String[] clouds = com.isgk.pc.client.command.CloudUtil.getClouds();
-                if (clouds.length > 0) {
-                    java.util.Arrays.sort(clouds);
-                    this.mediaArg = clouds[0];
+            // 换类目时，当前文件名在新目录里不存在就退回本目录第一个文件 —— 留着上一类的
+            // 名字，点「发送」只会报找不到文件，看起来像面板坏了。参数导入（panel params）
+            // 也走这条回调，它给的文件名确实存在，不会被顶掉。
+            if (v != 1 && !mediaFileExists(v, this.mediaArg)) {
+                String[] files = mediaFiles(v);
+                if (files.length > 0) {
+                    this.mediaArg = files[0];
                 }
             }
             this.mediaKind = v;
             rebuildWidgets();
         });
+
+        if (this.mediaKind == 3) {
+            // 选图 / 选模式 / 生成 放在文件名框前面：生成完会自己把名字填进去
+            y = buildCloudGenBlock(chipX, y, chipW);
+        }
+
+        // 目录里的文件直接列出来点。以前只能手敲文件名，记错一个字符就是「找不到文件」。
+        if (this.mediaKind != 1) {
+            String[] files = mediaFiles(this.mediaKind);
+            if (files.length == 0) {
+                line(chipX, y, "目录是空的：" + mediaDirName(this.mediaKind) + "（放进文件后会自动出现）");
+                y += 12;
+            } else {
+                String[] shown = files.length > MEDIA_CHIPS_MAX
+                        ? java.util.Arrays.copyOf(files, MEDIA_CHIPS_MAX) : files;
+                y = chips(chipX, y, chipW, shown, mediaFileIndex(shown, this.mediaArg), i -> {
+                    this.mediaArg = files[i];
+                    rebuildWidgets();
+                });
+            }
+        }
+
         EditBox mediaBox = new EditBox(this.font, chipX, y, chipW, 18, Component.literal(
                 this.mediaKind == 0 ? "文件名，如 heart16.png"
                         : (this.mediaKind == 2 ? "文件名，如 test32.mp4（放 particleVideos）"
@@ -2204,19 +2233,166 @@ public final class EditorScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("复制"), b -> Minecraft.getInstance()
                 .keyboardHandler.setClipboard(composeMedia()))
                 .bounds(contentLeft() + mw + 3, y, mw, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("列出"), b -> runInOwnGroup(
-                        "particlex engine clouds"))
+        this.addRenderableWidget(Button.builder(Component.literal("刷新"), b -> {
+                    // 同名文件被覆盖时缓存里的旧图不会自己失效，手动刷新时顺手清掉
+                    ImageUtil.clear();
+                    this.mediaSig = mediaSignature();
+                    this.rebuildWidgets();
+                })
                 .bounds(contentLeft() + (mw + 3) * 2, y, mw, 20).build());
         y += 26;
         if (this.mediaKind == 3) {
-            line(chipX, y, "点云每行一个点；用 tools/img2cloud.py 从一张图生成。");
-            y += 12;
-            line(chipX, y, "「列出」看 particleClouds 目录里有哪些文件。");
+            line(chipX, y, "点数与高度在 config/particle-lab/cloudgen.properties 里调；生成完自动填文件名。");
         } else {
             line(chipX, y, "铺出来的是自研引擎粒子（算进 engineParticles），朝向跟 orient。");
             y += 12;
             line(chipX, y, "老通道的 image / text / video 在「轨迹」页，两套互不相干。");
         }
+    }
+
+    /**
+     * 点云生成块：选图 → 选模式 → 生成。
+     *
+     * <p>算法仍在 {@code tools/img2cloud.py} 里 —— 面板只把「选图 + 跑脚本 + 填文件名」
+     * 串起来，不重写一份深度模型。生成在后台线程跑，进度与失败原因都在聊天栏。
+     */
+    private int buildCloudGenBlock(int x, int y, int width) {
+        String[] images = ImageUtil.getImages();
+        java.util.Arrays.sort(images);
+        if (images.length == 0) {
+            line(x, y, "particleImages 里没有图片：" + ImageUtil.IMAGE_DIR.getPath());
+            return y + 12;
+        }
+        if (mediaFileIndex(images, this.cloudGenImage) < 0) {
+            this.cloudGenImage = images[0];
+        }
+        String[] shown = images.length > MEDIA_CHIPS_MAX
+                ? java.util.Arrays.copyOf(images, MEDIA_CHIPS_MAX) : images;
+        y = chips(x, y, width, shown, mediaFileIndex(shown, this.cloudGenImage), i -> {
+            this.cloudGenImage = images[i];
+            rebuildWidgets();
+        });
+        y = chips(x, y, width, CloudGen.MODE_LABELS, this.cloudGenMode, i -> {
+            this.cloudGenMode = i;
+            rebuildWidgets();
+        });
+        boolean busy = CloudGen.isRunning();
+        this.addRenderableWidget(Button.builder(
+                        Component.literal(busy ? "正在生成…（进度看聊天栏）" : "生成点云"),
+                        b -> startCloudGen())
+                .bounds(x, y, Math.min(width, 150), 20).build());
+        return y + 24;
+    }
+
+    private void startCloudGen() {
+        int mode = Math.max(0, Math.min(this.cloudGenMode, CloudGen.MODES.length - 1));
+        // 点数/高度传 0：按 cloudgen.properties 里的默认值，面板上不再摆两个不常改的滑杆
+        CloudGen.start(this.cloudGenImage, CloudGen.MODES[mode], 0, 0.0, name -> {
+            // 回调经 Minecraft.execute 回到主线程，此时面板可能已经关了
+            if (Minecraft.getInstance().screen == this) {   // 1.21.4 是字段，不是 gui.screen()
+                this.mediaKind = 3;
+                this.mediaArg = name;
+                this.rebuildWidgets();
+            }
+        });
+    }
+
+    /** 当前类目目录下的文件名（排过序）；文字页没有目录。 */
+    private static String[] mediaFiles(int kind) {
+        String[] names = switch (kind) {
+            case 2 -> VideoUtil.getVideos();
+            case 3 -> CloudUtil.getClouds();
+            default -> ImageUtil.getImages();
+        };
+        java.util.Arrays.sort(names);
+        return names;
+    }
+
+    private static String mediaDirName(int kind) {
+        return switch (kind) {
+            case 2 -> "particleVideos";
+            case 3 -> "particleClouds";
+            default -> "particleImages";
+        };
+    }
+
+    private static java.io.File mediaDir(int kind) {
+        return switch (kind) {
+            case 2 -> VideoUtil.VIDEO_DIR;
+            case 3 -> CloudUtil.CLOUD_DIR;
+            default -> ImageUtil.IMAGE_DIR;
+        };
+    }
+
+    /** 当前类目的文件名在目录里是否真的存在（换类目时用来判断要不要顶掉）。 */
+    private static boolean mediaFileExists(int kind, String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        return new java.io.File(mediaDir(kind), name.trim()).isFile();
+    }
+
+    /** 文件名在列表里的下标（Windows 大小写不敏感），找不到 {@code -1}。 */
+    private static int mediaFileIndex(String[] files, String name) {
+        if (name == null) {
+            return -1;
+        }
+        for (int i = 0; i < files.length; i++) {
+            if (files[i].equalsIgnoreCase(name.trim())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 三个媒体目录的「文件名 + 大小 + 修改时间」拼成的签名。
+     *
+     * <p>只看文件名不够：{@code img2cloud.py} 覆盖同名点云时名字没变、内容变了，
+     * 光看名字会一直用缓存里的旧图。
+     */
+    private static String mediaSignature() {
+        StringBuilder out = new StringBuilder();
+        for (int kind : new int[]{0, 2, 3}) {
+            java.io.File[] files = mediaDir(kind).listFiles();
+            if (files == null) {
+                continue;
+            }
+            java.util.Arrays.sort(files);
+            for (java.io.File file : files) {
+                if (file.isFile()) {
+                    out.append(file.getName()).append('|').append(file.length()).append('|')
+                            .append(file.lastModified()).append('\n');
+                }
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * 媒体页的目录扫描：每 {@link #MEDIA_SCAN_MS} 看一次三个目录，有变化就重建控件。
+     *
+     * <p>为什么必须轮询：{@code img2cloud.py} 在后台把文件写进 particleClouds，
+     * 面板不重建就看不见它 —— 以前要么切一次页，要么自己把文件名敲进框里。
+     * 不用 WatchService：文件事件常常连着来好几个（创建 / 写内容 / 改时间），
+     * 合并完再重建这一点比事件语义更省事。
+     */
+    private void syncMediaScan() {
+        if (this.tab != TAB_MEDIA) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - this.mediaScannedAt < MEDIA_SCAN_MS) {
+            return;
+        }
+        this.mediaScannedAt = now;
+        String sig = mediaSignature();
+        if (sig.equals(this.mediaSig)) {
+            return;
+        }
+        this.mediaSig = sig;
+        ImageUtil.clear();
+        this.rebuildWidgets();
     }
 
     /**
@@ -2255,6 +2431,13 @@ public final class EditorScreen extends Screen {
             "文字(静)", "图片墙(静)", "下雨", "扫过"};
 
     private static final String[] MEDIA_KIND_LABELS = {"图片", "文字", "视频", "点云"};
+
+    /**
+     * 媒体页最多列多少个文件芯片。
+     *
+     * <p>目录里堆到几百个文件时不该把整页顶穿；超出部分仍然能手敲文件名（框还在）。
+     */
+    private static final int MEDIA_CHIPS_MAX = 40;
 
     /**
      * 点一下现成效果芯片。**必须带 particlex 前缀**：{@code runCommand} 不走聊天栏那条
@@ -2805,6 +2988,8 @@ public final class EditorScreen extends Screen {
     public void tick() {
         super.tick();
         this.syncParams();
+        // 媒体目录可能被外部改动（img2cloud 写完、用户丢文件进目录），面板要自己长出来
+        this.syncMediaScan();
     }
 
     /**

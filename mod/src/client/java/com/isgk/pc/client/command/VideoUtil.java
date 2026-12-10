@@ -65,6 +65,12 @@ public final class VideoUtil {
     private VideoUtil() {
     }
 
+    /** {@link #VIDEO_DIR} 下的文件名（跳过隐藏文件），供补全与面板列表用。 */
+    public static String[] getVideos() {
+        String[] names = VIDEO_DIR.list((dir, name) -> new File(dir, name).isFile() && !name.startsWith("."));
+        return names == null ? new String[0] : names;
+    }
+
     /**
      * 播放 {@link #VIDEO_DIR} 下的一个视频，每一帧都交给 {@code consumer}。
      *

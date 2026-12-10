@@ -1558,6 +1558,7 @@ public final class ParticleLabCommand {
         LiteralArgumentBuilder<FabricClientCommandSource> cloud = engineCloud();
         LiteralArgumentBuilder<FabricClientCommandSource> clouds =
                 ClientCommandManager.literal("clouds").executes(ctx -> listClouds());
+        LiteralArgumentBuilder<FabricClientCommandSource> cloudgen = engineCloudGen();
 
         LiteralArgumentBuilder<FabricClientCommandSource> prim =
                 ClientCommandManager.literal("prim")
@@ -1652,7 +1653,7 @@ public final class ParticleLabCommand {
                         .then(gravity).then(range).then(drag).then(wind).then(wave).then(attract).then(vortex).then(zone)
                         .then(axis).then(orient).then(spin).then(color).then(forces)
                         .then(life).then(rot4d).then(expr).then(blend).then(nodepth).then(collide).then(prim)
-                        .then(image).then(imageText).then(imageVideo).then(cloud).then(clouds)
+                        .then(image).then(imageText).then(imageVideo).then(cloud).then(clouds).then(cloudgen)
                         .then(origin).then(batch).then(probe);
         root.then(ClientCommandManager.literal("reset").executes(ctx -> resetEngine(ctx.getSource())));
         root.then(ClientCommandManager.literal("help").executes(ctx -> runEngineHelp()))
@@ -1854,6 +1855,8 @@ public final class ParticleLabCommand {
             {"image", "image <文件名> [缩放] [每格几颗]  把一张图铺成粒子（放到 particleImages 目录）"},
             {"cloud", "cloud <文件名> [缩放] [大小]  铺点云（particleClouds 目录，每行 x y z [r g b] [size]）"},
             {"clouds", "clouds  列出 particleClouds 目录下的点云文件"},
+            {"cloudgen", "cloudgen <图片> [模式] [点数]  调本机 python 从图片生成点云（模式 "
+                    + "edge/layer/relief/silhouette，点数默认取 cloudgen.properties）"},
             {"text", "text \"文字\" [缩放] [每格几颗]  把一段字铺成粒子"},
             {"video", "video <文件名> [缩放] [每格几颗]  逐帧铺点：首帧建粒子，之后只改颜色"},
             {"origin", "origin [x y z] | clear  生成中心（默认准星前方）"},
@@ -2772,6 +2775,56 @@ public final class ParticleLabCommand {
             ClientMessages.info("  " + name);
         }
         return names.length;
+    }
+
+    /**
+     * {@code engine cloudgen <图片> [模式] [点数]}：在游戏里跑 {@code tools/img2cloud.py} 生成点云。
+     *
+     * <p>生成要几秒到几十秒、还得本机有 python + torch，所以失败原因留在聊天栏里，
+     * 面板只负责「选图 → 点一下 → 名字自动填进文件名框」。
+     * 点数与高度不常改，省略时取 {@code cloudgen.properties} 里的 points / height。
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> engineCloudGen() {
+        RequiredArgumentBuilder<FabricClientCommandSource, Integer> pointsArg =
+                ClientCommandManager.argument("points",
+                                DefaultedArgumentType.IntArg.of(500, 131072, CloudGen.DEFAULT_POINTS))
+                        .executes(ctx -> runCloudGen(ctx));
+        RequiredArgumentBuilder<FabricClientCommandSource, String> modeArg =
+                ClientCommandManager.argument("mode", StringArgumentType.word())
+                        .executes(ctx -> runCloudGen(ctx))
+                        .then(pointsArg);
+        RequiredArgumentBuilder<FabricClientCommandSource, String> imageArg =
+                ClientCommandManager.argument("image", AnyWord.create())
+                        .executes(ctx -> runCloudGen(ctx))
+                        .then(modeArg);
+        return ClientCommandManager.literal("cloudgen")
+                .executes(ctx -> {
+                    ClientMessages.warn("用法：engine cloudgen <图片> [模式] [点数]；模式 = "
+                            + String.join("/", CloudGen.MODES) + "。图片放 "
+                            + ImageUtil.IMAGE_DIR.getPath() + " 下。");
+                    return 0;
+                })
+                .then(imageArg);
+    }
+
+    /** 校验参数并起一次生成；返回值只用于命令结果（1 起了 / 0 没起）。 */
+    private static int runCloudGen(CommandContext<FabricClientCommandSource> ctx) {
+        String image = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "image");
+        if (image == null || image.isEmpty()) {
+            ClientMessages.warn("要给个图片文件名。engine cloudgen <图片>。");
+            return 0;
+        }
+        String mode = DefaultedArgumentType.DoubleArg.getStringOrNull(ctx, "mode");
+        if (mode == null) {
+            mode = CloudGen.MODES[0];
+        } else if (java.util.Arrays.asList(CloudGen.MODES).indexOf(mode) < 0) {
+            ClientMessages.warn("不认识的模式：" + mode + "；可选 " + String.join("/", CloudGen.MODES) + "。");
+            return 0;
+        }
+        // points 省略时给 0，让 CloudGen 去读配置里的默认值 —— 命令层不猜配置
+        int points = DefaultedArgumentType.IntArg.get(ctx, "points", 0);
+        // 命令行调用没有面板可刷，成功后的文件名已经在聊天栏里；面板那条路自己带回调
+        return CloudGen.start(image, mode, points, 0.0, null) ? 1 : 0;
     }
 
     /**

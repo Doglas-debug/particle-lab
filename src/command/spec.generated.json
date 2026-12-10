@@ -5247,6 +5247,47 @@
    "path": [
     "particlex",
     "engine",
+    "cloudgen"
+   ],
+   "args": []
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
+    "cloudgen"
+   ],
+   "args": [
+    {
+     "name": "image",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    },
+    {
+     "name": "mode",
+     "type": {
+      "kind": "word"
+     },
+     "executes": true
+    },
+    {
+     "name": "points",
+     "type": {
+      "kind": "integer",
+      "min": 500,
+      "max": 131072,
+      "def": 8000
+     },
+     "executes": true
+    }
+   ]
+  },
+  {
+   "path": [
+    "particlex",
+    "engine",
     "origin"
    ],
    "args": []
